@@ -11076,7 +11076,7 @@ void MainWindow::showAbout()
 {
     modal::about(this, "About Phoenix",
         QString("<b>Phoenix</b> %1<br><br>Vector Animation Production Software.<br><br>"
-                "<a href=\"https://github.com/brendan-duncan/phoenix\">github.com/brendan-duncan/phoenix</a>")
+                "<a href=\"https://phoenixanimate.com\">phoenixanimate.com</a>")
             .arg(Updater::currentVersion()));
 }
 

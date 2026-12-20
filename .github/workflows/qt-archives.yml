@@ -159,9 +159,12 @@ jobs:
       - name: Pin the hashes
         run: python tools/qt/pin_qt_hashes.py "${{ inputs.qt_version }}" dist/*.sha256
 
+      # In the public release repository, where builds download them from
+      # (this one is private); see the Release workflow for the token.
       - name: Publish the release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PHOENIX_RELEASE_TOKEN }}
+          GH_REPO: brendan-duncan/phoenix_release
         run: |
           tag="qt-${{ inputs.qt_version }}"
           gh release view "$tag" >/dev/null 2>&1 || \

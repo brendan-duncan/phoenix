@@ -117,6 +117,8 @@ python tools/web/deploy_web.py         # put that build on phoenixanimate.com/we
 
 Releases are built by the Release workflow (`.github/workflows/release.yml`) when a `v*` tag is pushed. It builds on each platform with `-DPHOENIX_FFMPEG_REQUIRED=ON`, runs the tests, and packs installers with Velopack's `vpk` tool, which must be the version pinned in `cmake/PhoenixVelopack.cmake`. The version comes from `project(Phoenix VERSION ...)` in `CMakeLists.txt`; `tools/sync_docs_version.py` copies it into the guide.
 
+This repository is private. Releases, and the Qt and ffmpeg archives that builds download, are published in the public [brendan-duncan/phoenix_release](https://github.com/brendan-duncan/phoenix_release) repository. The workflows publish there with the `PHOENIX_RELEASE_TOKEN` secret, a fine-grained token with Contents read and write on that repository. Nothing links to it for updates directly: installed copies check `https://phoenixanimate.com/updates/` and the site's download links go through `https://phoenixanimate.com/download/`. The web server redirects both to that repository's releases, so it can move without changing the app.
+
 ## The guide
 
 The website and guide are plain HTML in `website/`. Open `website/index.html` in a browser, or serve the folder (`python -m http.server --directory website`). `tools/build_changelog.py` makes `website/changelog.html` from `CHANGELOG.md`.

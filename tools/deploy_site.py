@@ -24,8 +24,9 @@ wherever the pages show it (tools/sync_docs_version.py), and the What's New
 page, website/changelog.html, is made again from CHANGELOG.md
 (tools/build_changelog.py), so the site has every release.
 
-The site analytics client, analytics/phoenix_analytics.js, goes up with it as
-assets/analytics.js, stamped with the commit it was deployed from. The
+The schema of the .phx format, docs/phoenix_format.proto, goes up with it,
+for website/phx-format.html to link to. So does the site analytics client,
+analytics/phoenix_analytics.js, as assets/analytics.js, stamped with the commit it was deployed from. The
 collector it reports to is deployed separately by tools/deploy_analytics.py.
 """
 
@@ -55,6 +56,10 @@ SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 # loads on phoenixanimate.com only (see analytics/README.md).
 ANALYTICS_CLIENT = ROOT / "analytics" / "phoenix_analytics.js"
 ANALYTICS_PATH = "assets/analytics.js"
+
+# The .phx schema, which website/phx-format.html links to.
+PROTO = ROOT / "docs" / "phoenix_format.proto"
+PROTO_PATH = "phoenix_format.proto"
 
 TEMPLATE = """\
 ; Where tools/deploy_site.py copies website/. Kept out of the repository.
@@ -161,13 +166,14 @@ def main():
     files = list(site_files())
     if not files:
         sys.exit(f"Nothing in {SITE}")
-    extra = {ANALYTICS_PATH: analytics_client()}
-    print(f"{len(files)} files from {SITE} and {ANALYTICS_PATH} -> "
+    extra = {ANALYTICS_PATH: analytics_client(), PROTO_PATH: PROTO.read_bytes()}
+    print(f"{len(files)} files from {SITE}, {ANALYTICS_PATH} and {PROTO_PATH} -> "
           f"{config['user']}@{config['host']}:{config['dir']}")
     if args.dry_run:
         for path in files:
             print("  " + path.relative_to(SITE).as_posix())
         print(f"  {ANALYTICS_PATH} (from {ANALYTICS_CLIENT.relative_to(ROOT).as_posix()})")
+        print(f"  {PROTO_PATH} (from {PROTO.relative_to(ROOT).as_posix()})")
         return
 
     archive = make_archive(files, extra)

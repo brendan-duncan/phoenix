@@ -25,7 +25,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/FfmpegArchives.cmake)
 set(PHOENIX_FFMPEG_EXECUTABLE "" CACHE FILEPATH "An ffmpeg program to ship instead of the pinned archive's")
 set(PHOENIX_FFMPEG_ARCHIVE_DIR "" CACHE PATH "A folder already holding the ffmpeg archive, used instead of downloading")
 set(PHOENIX_FFMPEG_BASE_URL
-    "https://github.com/brendan-duncan/phoenix/releases/download/ffmpeg-${PHOENIX_FFMPEG_VERSION}"
+    "https://github.com/brendan-duncan/phoenix_release/releases/download/ffmpeg-${PHOENIX_FFMPEG_VERSION}"
     CACHE STRING "Where the ffmpeg archives are downloaded from")
 option(PHOENIX_FETCH_FFMPEG "Download the ffmpeg archive when it is not unpacked yet" ON)
 option(PHOENIX_FFMPEG_REQUIRED "Fail when there is no ffmpeg to ship (release builds)" OFF)

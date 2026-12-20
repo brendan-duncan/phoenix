@@ -210,9 +210,9 @@ version 2 or later (COPYING.GPLv2.txt). It is a separate program from Phoenix,
 which is under its own MIT license.
 
 The exact source it was built from is published with it:
-https://github.com/brendan-duncan/phoenix/releases/tag/ffmpeg-$FFMPEG_VERSION
-(ffmpeg-$FFMPEG_VERSION.tar.xz and x264-$X264_COMMIT.tar.gz), and the steps are
-tools/ffmpeg/build_ffmpeg.sh in Phoenix's repository.
+https://github.com/brendan-duncan/phoenix_release/releases/tag/ffmpeg-$FFMPEG_VERSION
+(ffmpeg-$FFMPEG_VERSION.tar.xz and x264-$X264_COMMIT.tar.gz), with the script
+that built it, build_ffmpeg.sh.
 EOF
 
     local name="ffmpeg-$FFMPEG_VERSION-$target"

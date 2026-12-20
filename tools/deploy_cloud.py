@@ -198,7 +198,7 @@ def run_tests():
 def latest_appimage(folder):
     """The latest release's Linux AppImage, downloaded with the GitHub CLI."""
     print("Downloading the latest release's AppImage...")
-    result = subprocess.run(["gh", "release", "download", "--repo", "brendan-duncan/phoenix", "--pattern", "Phoenix-linux-x64.AppImage",
+    result = subprocess.run(["gh", "release", "download", "--repo", "brendan-duncan/phoenix_release", "--pattern", "Phoenix-linux-x64.AppImage",
                              "--dir", str(folder), "--clobber"], cwd=ROOT)
     path = Path(folder) / "Phoenix-linux-x64.AppImage"
     if result.returncode != 0 or not path.exists():

@@ -123,16 +123,20 @@ jobs:
       - name: Pin the hashes
         run: python tools/ffmpeg/pin_ffmpeg_hashes.py "${{ needs.sources.outputs.version }}" dist/*.sha256
 
+      # In the public release repository, where builds download them from
+      # (this one is private); see the Release workflow for the token.
       - name: Publish the release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.PHOENIX_RELEASE_TOKEN }}
+          GH_REPO: brendan-duncan/phoenix_release
         run: |
           version="${{ needs.sources.outputs.version }}"
           tag="ffmpeg-$version"
           gh release view "$tag" >/dev/null 2>&1 || \
             gh release create "$tag" --latest=false --title "ffmpeg $version for Phoenix" \
-              --notes "The ffmpeg program Phoenix ships beside itself, for each platform, built by tools/ffmpeg/build_ffmpeg.sh: FFmpeg $version with x264, under the GPL version 2 or later. The source tarballs here are the exact sources the programs were built from. The build downloads these archives; see cmake/PhoenixFfmpeg.cmake."
-          gh release upload "$tag" --clobber dist/*
+              --notes "The ffmpeg program Phoenix ships beside itself, for each platform, built by build_ffmpeg.sh, attached: FFmpeg $version with x264, under the GPL version 2 or later. The source tarballs here are the exact sources the programs were built from. Phoenix's build downloads these archives."
+          # The script that built them is part of their source.
+          gh release upload "$tag" --clobber dist/* tools/ffmpeg/build_ffmpeg.sh
 
       - name: Open the pin pull request
         env:
