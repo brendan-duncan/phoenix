@@ -638,7 +638,6 @@ dl.defs dd { margin: 0; color: var(--text); }
   h1, .hero h1 { font-size: 32px; }
   .brand span { display: none; }
   .search { width: auto; flex: 1; min-width: 0; }
-  .github-link { display: none; }
   .header-spacer { display: none; }
   .site-header { gap: 10px; padding: 0 16px; }
   dl.defs { grid-template-columns: 1fr; gap: 2px; }

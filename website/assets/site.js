@@ -122,10 +122,10 @@ const ICONS = {
   menu: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 6h16M4 12h16M4 18h16"/></svg>',
   sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
   moon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>',
-  github: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>',
 };
 
-const REPO = "https://github.com/brendan-duncan/phoenix_release";
+// Where people report bugs: a form on Phoenix Cloud, no account needed.
+const REPORT_BUG = "https://cloud.phoenixanimate.com/report";
 const CONTACT = {
   email: "brendan.duncan@gmail.com",
   mastodon: "https://mastodon.gamedev.place/@brendan",
@@ -168,8 +168,7 @@ function buildHeader() {
       <input type="search" placeholder="Search the guide" aria-label="Search the guide" autocomplete="off">
       <div class="search-results" hidden></div>
     </div>
-    <button class="icon-button theme-button" aria-label="Toggle dark mode"></button>
-    <a class="icon-button github-link" href="${REPO}" aria-label="Phoenix on GitHub">${ICONS.github}</a>`;
+    <button class="icon-button theme-button" aria-label="Toggle dark mode"></button>`;
   document.body.prepend(header);
 
   const themeButton = header.querySelector(".theme-button");
@@ -252,7 +251,7 @@ function buildFooter(content) {
   const footer = document.createElement("footer");
   footer.className = "site-footer";
   footer.innerHTML =
-    `<p>Phoenix ${VERSION} (<a href="changelog.html">what's new</a>). Found a mistake in this guide? <a href="${REPO}/issues">Open an issue</a>.</p>` +
+    `<p>Phoenix ${VERSION} (<a href="changelog.html">what's new</a>). Found a bug, or a mistake in this guide? <a href="${REPORT_BUG}">Report it</a>.</p>` +
     `<p class="contact">` +
     `<a href="mailto:${CONTACT.email}">${ICONS.mail}<span>${CONTACT.email}</span></a>` +
     //`<a href="${CONTACT.mastodon}" rel="me">${ICONS.mastodon}<span>Mastodon</span></a>` +
