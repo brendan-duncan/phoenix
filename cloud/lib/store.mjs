@@ -443,6 +443,45 @@ CREATE TABLE app_codes (
   expires_at INTEGER NOT NULL
 );
 `,
+  // v11: bug reports (lib/api/bugs.mjs), which anyone may file. The address
+  // a report came from is kept only as a keyed hash, to count and block by.
+  `
+CREATE TABLE bug_reports (
+  id INTEGER PRIMARY KEY,
+  title TEXT NOT NULL,
+  description TEXT NOT NULL,
+  steps TEXT NOT NULL DEFAULT '',
+  version TEXT NOT NULL DEFAULT '',
+  platform TEXT NOT NULL DEFAULT '',
+  email TEXT,
+  reporter_id TEXT REFERENCES users (id) ON DELETE SET NULL,
+  address_hash TEXT NOT NULL DEFAULT '',
+  user_agent TEXT NOT NULL DEFAULT '',
+  status TEXT NOT NULL DEFAULT 'new',
+  note TEXT NOT NULL DEFAULT '',
+  upload_token_hash TEXT,
+  upload_until INTEGER,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX bug_reports_status ON bug_reports (status, id);
+CREATE INDEX bug_reports_address ON bug_reports (address_hash);
+
+CREATE TABLE bug_attachments (
+  id INTEGER PRIMARY KEY,
+  report_id INTEGER NOT NULL REFERENCES bug_reports (id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX bug_attachments_report ON bug_attachments (report_id);
+
+CREATE TABLE bug_blocks (
+  address_hash TEXT PRIMARY KEY,
+  blocked_by TEXT,
+  created_at INTEGER NOT NULL
+) WITHOUT ROWID;
+`,
 ];
 
 /** Settings an admin changes at runtime; stored as JSON in `settings`. */
@@ -468,6 +507,9 @@ export const SETTING_DEFAULTS = {
   // Admins use their admin powers only once they have two-step sign-in on.
   adminsNeedTwoStep: true,
   banner: '',
+  // Who may file a bug report (lib/api/bugs.mjs): 'anyone', 'members'
+  // (people signed in) or 'off'.
+  bugReports: 'anyone',
 };
 
 export class Store {

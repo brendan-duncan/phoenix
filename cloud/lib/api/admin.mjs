@@ -14,6 +14,7 @@ import { deleteAccount } from '../ownership.mjs';
 import { turnOff } from '../twostep.mjs';
 import { effectivePlan, PLANS, validPlan } from '../plans.mjs';
 import { SETTING_DEFAULTS } from '../store.mjs';
+import { BUG_REPORTS } from './bugs.mjs';
 import { usageBytes } from '../storage.mjs';
 
 const NEW_ACCOUNTS = ['open', 'email', 'admin'];
@@ -69,6 +70,11 @@ function validateSettings(input) {
         throw badRequest('The quota is a whole number of MB from 1 to 1000000.');
       }
       out[key] = n;
+    } else if (key === 'bugReports') {
+      if (!BUG_REPORTS.includes(value)) {
+        throw badRequest(`Bug reports are open to one of ${BUG_REPORTS.join(', ')}.`);
+      }
+      out[key] = value;
     } else if (key === 'banner') {
       out[key] = String(value ?? '').slice(0, 300);
     }

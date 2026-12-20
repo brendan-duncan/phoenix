@@ -134,6 +134,14 @@ export function loadConfig(env = process.env, overrides = {}) {
     // New accounts an hour: from one address, and on the whole site.
     signupsPerAddressPerHour: envInt(env, 'PHOENIX_CLOUD_SIGNUPS_PER_ADDRESS_PER_HOUR', 3),
     signupsPerHour: envInt(env, 'PHOENIX_CLOUD_SIGNUPS_PER_HOUR', 30),
+    // Bug reports (lib/api/bugs.mjs), which anyone may file: so many an hour
+    // from one address and on the whole site, and the files each may carry,
+    // within a cap on what all reports' files take on disk.
+    bugReportsPerAddressPerHour: envInt(env, 'PHOENIX_CLOUD_BUGS_PER_ADDRESS_PER_HOUR', 5),
+    bugReportsPerHour: envInt(env, 'PHOENIX_CLOUD_BUGS_PER_HOUR', 60),
+    bugMaxFiles: envInt(env, 'PHOENIX_CLOUD_BUG_MAX_FILES', 3),
+    bugMaxFileBytes: envInt(env, 'PHOENIX_CLOUD_BUG_MAX_FILE_MB', 50) * 1024 * 1024,
+    bugStorageBytes: envInt(env, 'PHOENIX_CLOUD_BUG_STORAGE_MB', 5000) * 1024 * 1024,
     maxJsonBytes: 256 * 1024,
     sessionDays: 30,
     loginStateMinutes: 10,

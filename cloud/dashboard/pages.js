@@ -3,6 +3,7 @@
 
 import { api, del, get, patch, post, send } from './api.js';
 import { navigate, refreshMe, reloadShell, rerender, state } from './app.js';
+import { adminBugs } from './bugs.js';
 import { renderListing } from './files.js';
 import { adminReports, messagingPanel, newMessageDialog, openGroupChat } from './messages.js';
 import {
@@ -1002,7 +1003,7 @@ const STATUS_LABELS = {
 };
 
 function adminTabs(tab, waiting) {
-  return h('div', { class: 'tabs' }, [['users', waiting ? `Accounts (${waiting} waiting)` : 'Accounts'], ['invites', 'Invites'], ['settings', 'Settings'], ['reports', 'Reports'], ['fonts', 'Fonts'], ['email', 'Email'], ['audit', 'Activity']]
+  return h('div', { class: 'tabs' }, [['users', waiting ? `Accounts (${waiting} waiting)` : 'Accounts'], ['invites', 'Invites'], ['settings', 'Settings'], ['reports', 'Reports'], ['bugs', 'Bugs'], ['fonts', 'Fonts'], ['email', 'Email'], ['audit', 'Activity']]
     .map(([t, label]) => h('a', { href: `/admin/${t}`, class: tab === t ? 'active' : null }, label)));
 }
 
@@ -1197,6 +1198,9 @@ async function adminSettings() {
   const lockMessage = h('textarea', { rows: 2, maxlength: 500, placeholder: 'Phoenix Cloud is closed for maintenance for a while. Try again later.' }, settings.lockMessage);
   const quota = h('input', { type: 'number', min: 1, value: settings.defaultQuotaMB });
   const banner = h('input', { type: 'text', value: settings.banner, maxlength: 300, placeholder: 'A message at the top of every page' });
+  const bugReports = h('select', {},
+    [['anyone', 'Anyone, with or without an account'], ['members', 'Only people signed in'], ['off', 'No one: the form is closed']]
+      .map(([value, label]) => h('option', { value, selected: settings.bugReports === value }, label)));
   const form = h('form', { class: 'panel stack cards-form' },
     h('h2', {}, 'New accounts'),
     h('label', { class: 'check' }, registration, 'People can register (off: only invites and accounts you make)'),
@@ -1209,6 +1213,9 @@ async function adminSettings() {
     h('label', { class: 'check' }, beta, 'Public and link-shared documents only for people who are signed in; ask search engines not to index'),
     h('label', { class: 'field' }, h('span', {}, 'Storage for each account and group, in MB'), quota),
     h('label', { class: 'field' }, h('span', {}, 'Banner'), banner),
+    h('h2', {}, 'Bug reports'),
+    h('label', { class: 'field' }, h('span', {}, 'Who can report a bug at /report'), bugReports),
+    h('p', { class: 'muted small flush' }, 'If spam gets through, ask for an account, or close the form for a while. Reports come in under Bugs.'),
     h('h2', {}, 'Admins'),
     h('label', { class: 'check' }, adminsNeedTwoStep, 'Admins need two-step sign-in on to use the admin tools'),
     h('h2', {}, 'Lock the site'),
@@ -1226,7 +1233,7 @@ async function adminSettings() {
       }
       await patch('/api/admin/settings', {
         newAccounts, registration: registration.checked, defaultPlan: defaultPlan.value, beta: beta.checked, defaultQuotaMB: Number(quota.value), banner: banner.value,
-        locked: locked.checked, lockMessage: lockMessage.value.trim(), adminsNeedTwoStep: adminsNeedTwoStep.checked,
+        locked: locked.checked, lockMessage: lockMessage.value.trim(), adminsNeedTwoStep: adminsNeedTwoStep.checked, bugReports: bugReports.value,
       });
       await reloadShell();
       toast('Saved.');
@@ -1453,7 +1460,7 @@ export async function renderAdmin(target, tab) {
     clear(target, h('div', { class: 'empty' }, icon('lock'), h('h2', {}, 'Admins only')));
     return;
   }
-  const build = { users: adminUsers, invites: adminInvites, settings: adminSettings, reports: () => adminReports(change), fonts: adminFonts, email: adminEmail, audit: adminAudit }[tab] ?? adminUsers;
+  const build = { users: adminUsers, invites: adminInvites, settings: adminSettings, reports: () => adminReports(change), bugs: () => adminBugs(change), fonts: adminFonts, email: adminEmail, audit: adminAudit }[tab] ?? adminUsers;
   const [content, stats] = await Promise.all([build(), get('/api/admin/stats')]);
   if (target.isConnected) {
     clear(target, h('div', { class: 'page-head' }, h('h1', {}, 'Admin')), adminTabs(tab, stats.waiting), content);

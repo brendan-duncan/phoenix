@@ -634,3 +634,12 @@ input.rename { width: 100%; height: 26px; font-weight: 600; }
 .qr img { background: #fff; padding: 6px; border-radius: 8px; image-rendering: pixelated; }
 code.secret { font-size: 13px; letter-spacing: .04em; word-break: break-all; }
 pre.codes { font-size: 15px; line-height: 1.7; padding: 12px 16px; border-radius: var(--radius); background: var(--surface-2); column-count: 2; margin: 0; }
+
+/* ── Bug reports (bugs.js) ──────────────────────────────────────────────── */
+
+.signin.report-card { width: min(640px, 100%); }
+.signin.report-card p { text-align: left; }
+.signin.report-card textarea { width: 100%; resize: vertical; }
+.report-pair > .field { flex: 1 1 200px; }
+.bug-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bug textarea { width: 100%; resize: vertical; }

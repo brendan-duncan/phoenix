@@ -216,6 +216,8 @@
 #include <QPlainTextEdit>
 #include "process.h"
 #include <QDesktopServices>
+#include <QSysInfo>
+#include <QUrlQuery>
 #include <QFileSystemWatcher>
 #include <QJsonObject>
 #include <QGuiApplication>
@@ -8883,6 +8885,19 @@ void MainWindow::setupMenus()
     checkForUpdatesAction->setStatusTip("Look for a newer version of Phoenix");
     connect(checkForUpdatesAction, &QAction::triggered, this, [this]() { _updater->checkForUpdates(true); });
     helpMenu->addAction(checkForUpdatesAction);
+
+    // The bug report form on Phoenix Cloud, which needs no account, with
+    // this version and system filled in.
+    QAction* reportBugAction = helpMenu->addAction("&Report a Bug...");
+    reportBugAction->setStatusTip("Tell Phoenix's developers about a problem, in your browser");
+    connect(reportBugAction, &QAction::triggered, this, []() {
+        QUrl url("https://cloud.phoenixanimate.com/report");
+        QUrlQuery query;
+        query.addQueryItem("version", Updater::currentVersion());
+        query.addQueryItem("os", QSysInfo::prettyProductName() + " (" + QSysInfo::currentCpuArchitecture() + ")");
+        url.setQuery(query);
+        QDesktopServices::openUrl(url);
+    });
 
     helpMenu->addSeparator();
 

@@ -2,6 +2,11 @@
 
 What changed in each release of Phoenix, newest first.
 
+## Unreleased
+
+- Help > Report a Bug opens a form for telling Phoenix's developers about a problem, with your version and system filled in. No account is needed, and you can attach a screenshot or the file that shows the problem
+- About Phoenix links to phoenixanimate.com
+
 ## 0.25.1
 
 - File > Phoenix Cloud is in the downloaded Phoenix: 0.25.0's downloads were built without it. Movies in Test Movie can load from the web there too

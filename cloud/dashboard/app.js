@@ -6,6 +6,7 @@ import { newDocumentDialog, renderDocument, renderListing, UPLOAD_TYPES, uploadF
 import {
   newGroupDialog, renderAccount, renderAdmin, renderAdminUser, renderConfirm, renderDesktop, renderForgot, renderGroupPage, renderInvite, renderLocked, renderPlayer, renderRegister, renderReset, renderSignin,
 } from './pages.js';
+import { renderReport } from './bugs.js';
 import { renderMessages, renderNotifications } from './messages.js';
 import { avatar, clear, closeMenu, h, icon, popup, promptDialog, showError, timeAgo, toast } from './ui.js';
 
@@ -288,7 +289,8 @@ async function route() {
   // A share link's token rides along on the document page only.
   setLink(path.startsWith('/d/') ? params.get('link') : null);
 
-  const outside = { '/signin': renderSignin, '/register': renderRegister, '/forgot': renderForgot };
+  // /report is for everyone, signed in or not, and while the site is locked.
+  const outside = { '/signin': renderSignin, '/register': renderRegister, '/forgot': renderForgot, '/report': renderReport };
   if (outside[path] || path.startsWith('/invite/') || path.startsWith('/confirm/') || path.startsWith('/reset/')) {
     shell = null;
     place.drop = false;

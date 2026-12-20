@@ -117,6 +117,7 @@ export function registerAuth(router, app) {
         banner: settings.banner,
         locked: settings.locked,
         lockMessage: settings.lockMessage,
+        bugReports: settings.bugReports,
       },
       providers: Object.values(config.providers).map((p) => ({ id: p.id, name: p.name })),
       editor: editorAvailable(config),

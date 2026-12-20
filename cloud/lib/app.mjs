@@ -8,6 +8,7 @@ import { ensureDefaultAdmin, Sessions } from './accounts.mjs';
 import { registerAdmin } from './api/admin.mjs';
 import { bearerOf, registerDesktop, tokenAuth, tokenMay } from './desktop.mjs';
 import { registerAuth } from './api/auth.mjs';
+import { registerBugs } from './api/bugs.mjs';
 import { registerDocuments } from './api/documents.mjs';
 import { registerGroups } from './api/groups.mjs';
 import { registerMessages } from './api/messages.mjs';
@@ -23,9 +24,10 @@ import { Jwks } from './oauth.mjs';
 
 const DASHBOARD_DIR = path.join(CLOUD_DIR, 'dashboard');
 const SAFE_METHODS = new Set(['GET', 'HEAD']);
-// What anyone may still reach while the site is locked: who they are, and
-// signing in and out (sign-in itself lets only admins through).
-const OPEN_WHILE_LOCKED = /^\/api\/(me|auth\/(login|two-step|logout|start\/[^/]+|callback\/[^/]+))$/;
+// What anyone may still reach while the site is locked: who they are,
+// signing in and out (sign-in itself lets only admins through), and the bug
+// report form, which is for Phoenix as a whole.
+const OPEN_WHILE_LOCKED = /^\/api\/(me|auth\/(login|two-step|logout|start\/[^/]+|callback\/[^/]+)|bugs(\/form|\/\d+\/attachments)?)$/;
 
 /** One request's view of the app: who is asking, and helpers for handlers. */
 class Context {
@@ -145,6 +147,7 @@ export function createApp({ config, store, blobs }) {
   registerAdmin(router, app);
   registerMessages(router, app);
   registerDesktop(router, app);
+  registerBugs(router, app);
   app.handle = (req, res) => handleCloud(app, req, res);
   app.handlePlay = (req, res) => handlePlay(app, req, res);
   return app;

@@ -1,6 +1,6 @@
 // Telling people what happened that concerns them: something shared with
 // them, a group they were added to, a document given to them, a message,
-// their account unlocked, an account waiting for an admin. Shown in the
+// their account unlocked, an account waiting for an admin, a bug report. Shown in the
 // dashboard (the bell, and the Notifications page); some go by email too.
 // Each person chooses, kind by kind, whether to be told in the dashboard
 // and by email (users.notify_prefs); a few are always sent.
@@ -24,6 +24,7 @@ export const KINDS = {
   moderation: { label: 'Moderators flag or remove one of your documents', inApp: true, email: true, always: true },
   waiting: { label: 'Someone asks for an account (it waits for an admin)', inApp: true, email: true, admins: true, emailEveryMs: 60 * 60 * 1000 },
   report: { label: 'A message or document is reported', inApp: true, email: true, admins: true, emailEveryMs: 30 * 60 * 1000 },
+  bug: { label: 'Someone reports a bug', inApp: true, email: true, admins: true, emailEveryMs: 30 * 60 * 1000 },
 };
 
 /** `user`'s choices for every kind they can get: { kind: { inApp, email } }. */

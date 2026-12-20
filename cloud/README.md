@@ -359,6 +359,36 @@ a user of its own with no access to anything else.
 - **Per person**, so many documents made by Phoenix an hour (new, template,
   tutorial, converted upload).
 
+## Bug reports
+
+Anyone can report a bug at `/report`, with or without an account; the site's
+footer and Phoenix's Help > Report a Bug link there (Phoenix fills in its
+version and the system). A report has a title, what happened, the steps,
+the version and system, an email address if they want an answer, and up to
+three files. Admins are told (the `bug` notification, emailed at most every
+half hour) and settle reports in Admin > Bugs: set the status (new,
+confirmed, fixed, closed, spam), keep a note, download the files, email the
+reporter (their answer comes to the admin), or Spam and block.
+
+Against spam (`lib/api/bugs.mjs`): the form's token must be between 3
+seconds and a day old; a hidden field bots fill in drops the report
+silently; so many reports an hour from one address and in all; at most 5
+links in a report; blocked addresses are dropped silently. Addresses are
+kept only as a keyed hash. Files are sent after the report, within an hour,
+under a size limit and a cap on all reports' files. Admin > Settings >
+Bug reports can ask for an account, or close the form. The form works while
+the site is locked.
+
+| Setting | Default |
+|---|---|
+| `PHOENIX_CLOUD_BUGS_PER_ADDRESS_PER_HOUR` | 5 |
+| `PHOENIX_CLOUD_BUGS_PER_HOUR` | 60 |
+| `PHOENIX_CLOUD_BUG_MAX_FILES` | 3 |
+| `PHOENIX_CLOUD_BUG_MAX_FILE_MB` | 50 |
+| `PHOENIX_CLOUD_BUG_STORAGE_MB` | 5000 |
+
+Files are kept in the data folder under `bugs/`.
+
 ## Running it on a server
 
 `tools/deploy_cloud.py` sets up a Debian or Ubuntu server and deploys to it;
@@ -418,7 +448,7 @@ reach it, not the code that uses it.
 | `lib/starters.mjs` | Phoenix's starter templates and tutorials, read from its resources. |
 | `lib/storage.mjs` | Revisions, quotas, rebuilding files, garbage collection. |
 | `lib/blobs.mjs` | Content-addressed files on disk. |
-| `lib/api/*.mjs` | The API: auth, documents (with folders, shares, links, favorites), groups, admin. |
+| `lib/api/*.mjs` | The API: auth, documents (with folders, shares, links, favorites), groups, admin, bug reports. |
 | `dashboard/` | The file browser (plain JavaScript), and `editor-host.js` for the editor page. |
 | `tests/` | `node --test` suites; each runs a server in-process on a temp folder. |
 
