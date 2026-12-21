@@ -7,6 +7,9 @@ class FillStyle;
 class Shape;
 class StrokeStyle;
 
+/// Whether selection and drawing can split or combine this shape as raw artwork.
+bool isMergeArtwork(const Shape& shape);
+
 /// Copies a fill style, gradients and all, so it can live in another element.
 FillStyle* cloneFill(const FillStyle* fill, DOMElement* parent);
 

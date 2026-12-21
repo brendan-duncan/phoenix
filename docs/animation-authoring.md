@@ -55,6 +55,10 @@ Select a shape with one continuous stroke. Choose **Modify > Motion Path > Copy 
 
 ## Motion graphics
 
+### Keep a shape operator editable
+
+Select a fill or stroke and choose **Add Operator** in the Behaviors panel. For example, try **Round Corners** on a rectangle. Click away and select the fill again to edit its settings. Phoenix keeps the selected artwork together and separate from neighboring artwork while it has any operators, even disabled ones. Remove the last operator to let raw artwork split and merge again.
+
 ### Drive a stack with another layer
 
 1. Give the source layer a unique name. Place a single symbol there and animate its position. Select a different symbol, add **Spin** in the Behaviors panel and click **Link** beside Speed.
@@ -115,7 +119,7 @@ For drift or a lost point, select **Correct frame**, then click all the original
 
 The document stores pose samples in `phoenixControllers`, marks in `phoenixDrawingMark`, and instance overrides in `phoenixTemplate`. Marks are separate from frame labels and scripts. The FLA for Other Apps conversion applies instance overrides to symbol copies. Pose library entries, thumbnails, drawing tags, favorites, stack presets and node groups live in local application settings. Frame Picker tags and favorites use the symbol name and frame number, so equally named symbols share them across files on this machine.
 
-Run `python tools/authoring_check.py` from the repository root with Pillow installed for desktop checks of both rig types, the mixer, motion diagnostics, linked settings, batch easing and undo, stroke conversion, roving, camera tracking, correction and joint overlap pixels. For production files use `python tools/roundtrip_check.py <folder> --samples 4 --jobs 2 --out build/production`. This checks sampled renders after saving FLA and PHX in Phoenix. Use `build/Release/Phoenix.exe benchmark <file> --frames 24 --json build/benchmark.json` for timing and peak memory.
+Run `python tools/authoring_check.py` from the repository root with Pillow installed for desktop checks of shape selection with operators, both rig types, the mixer, motion diagnostics, linked settings, batch easing and undo, stroke conversion, roving, camera tracking, correction and joint overlap pixels. For production files use `python tools/roundtrip_check.py <folder> --samples 4 --jobs 2 --out build/production`. This checks sampled renders after saving FLA and PHX in Phoenix. Use `build/Release/Phoenix.exe benchmark <file> --frames 24 --json build/benchmark.json` for timing and peak memory.
 
 Run the [native test suite](building.md) for command, serialization, playback and conversion checks. From the repository root on Windows, these desktop checks exercise the head-turn, parenting and node graph tutorials. They write screenshots to `build/`. Inspect the pictures for rendering differences. The offscreen platform can use a different theme from the desktop.
 

@@ -1,0 +1,33 @@
+tool Selection
+show Behaviors
+# The selected fill is waiting to merge back into its outline.
+click 30,30
+selected shape
+expect Select Fill
+buttonmenu behaviorsAdd Round Corners
+expect Add Operator
+pick Behaviors 1
+click 53,63
+selected none
+expect Add Operator
+click 30,30
+selected shape
+pick Behaviors 1
+expect Add Operator
+click 53,63
+# A disabled operator also survives click and partial marquee selection.
+click 82,30
+selected shape
+pick Behaviors 1
+click 53,63
+drag 55,3 90,37
+selected shape
+pick Behaviors 1
+expect Add Operator
+# Removing the last operator allows region selection again.
+target tab:Behaviors/Remove
+expect Remove Behavior
+click 53,63
+click 82,30
+selected shape
+expect Select Fill

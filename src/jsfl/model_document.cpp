@@ -29,6 +29,7 @@
 #include "../edit/property_command.h"
 #include "../edit/scene_commands.h"
 #include "../edit/selection.h"
+#include "../edit/shape_merge.h"
 #include "../edit/timeline_edit.h"
 #include "../edit/trace_bitmap.h"
 #include "../edit/vector_import.h"
@@ -195,7 +196,8 @@ void addShape(Document& doc, const std::string& path, bool fill, bool stroke)
     // by hand would.
     for (fla::Element* element : frame->elements)
     {
-        if (element && element->elementType() == fla::Element::Type::Shape && !static_cast<fla::Shape*>(element)->isDrawingObject)
+        if (element && element->elementType() == fla::Element::Type::Shape &&
+            fla::isMergeArtwork(*static_cast<fla::Shape*>(element)))
         {
             session.push(doc.document, fla::CommandPtr(new fla::MergeShapeCommand(static_cast<fla::Shape*>(element), *shape, "Shape")));
             delete shape;

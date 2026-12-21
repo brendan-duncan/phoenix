@@ -213,7 +213,7 @@ std::vector<Arranged> arrangeShapesIn(PhoenixView& view, const QRectF& area,
         if (!element || element->elementType() != fla::Element::Type::Shape)
             continue;
         fla::Shape* shape = static_cast<fla::Shape*>(element);
-        if (shape->isDrawingObject && !includeObjects)
+        if (!includeObjects && !fla::isMergeArtwork(*shape))
             continue;
         if (Arranged entry = arrange(shape); entry.regions)
             arranged.push_back(std::move(entry));

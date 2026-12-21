@@ -54,7 +54,7 @@ std::vector<fla::Shape*> shapesUnder(PhoenixView& view, fla::Frame& frame,
 
         // A drawing object never takes part in a merge, in either direction;
         // nor does artwork outside a group being edited.
-        if (candidate->isDrawingObject || view.outsideGroup(candidate))
+        if (!fla::isMergeArtwork(*candidate) || view.outsideGroup(candidate))
             continue;
 
         const QRectF candidateBounds = view.elementBounds(candidate);
@@ -116,7 +116,8 @@ void placeDrawnElement(PhoenixView& view, fla::CommandStack& commandStack,
 
     fla::Shape* addition = nullptr;
     std::vector<UncutShape> uncut;
-    if (!objectDrawing && element->elementType() == fla::Element::Type::Shape)
+    if (element->elementType() == fla::Element::Type::Shape &&
+        fla::isMergeArtwork(*static_cast<fla::Shape*>(element)))
     {
         addition = static_cast<fla::Shape*>(element);
 
@@ -196,7 +197,7 @@ bool commitPendingMerge(PhoenixView& view, fla::CommandStack& commandStack,
     fla::Selection& selection, fla::Shape* addition, fla::Frame* frame,
     bool keepStrokes, const std::vector<UncutShape>* uncut)
 {
-    if (!addition || !frame || addition->isDrawingObject)
+    if (!addition || !frame)
         return false;
 
     fla::MergeOptions options;
@@ -207,7 +208,8 @@ bool commitPendingMerge(PhoenixView& view, fla::CommandStack& commandStack,
     bool present = false;
     for (const fla::Element* element : frame->elements)
         present = present || element == addition;
-    if (!present)
+    // An operator may have been added since this drop was scheduled.
+    if (!present || !fla::isMergeArtwork(*addition))
         return false;
 
     // Everything it now sits on, nearest first.

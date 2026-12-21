@@ -36,6 +36,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPixmap>
@@ -43,6 +44,7 @@
 #include <QSpinBox>
 #include <QTextStream>
 #include <QTimer>
+#include <QToolButton>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -408,6 +410,25 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 return fail(target.problem.isEmpty() ? QString("hover where?") : target.problem);
             mouse(target.widget, QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, {});
             pump(60);
+        }
+        else if (step == "buttonmenu")
+        {
+            auto* button = window.findChild<QToolButton*>(first);
+            QMenu* menu = button ? button->menu() : nullptr;
+            if (!menu || !button->isVisible() || !button->isEnabled())
+                return fail("no available button menu");
+            emit menu->aboutToShow();
+            const QString choice = words.mid(2).join(' ');
+            QAction* action = nullptr;
+            for (QAction* item : menu->actions())
+                if (item->isEnabled() && plain(item->text()) == choice)
+                {
+                    action = item;
+                    break;
+                }
+            if (!action)
+                return fail("no such button menu command");
+            action->trigger();
         }
         else if (step == "menu")
         {

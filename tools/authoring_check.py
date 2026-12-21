@@ -67,6 +67,16 @@ def main():
     def capture(name, source):
         run('capture-window', source, '--out', OUT / f'{name}.png', '--steps', STEPS / f'{name}.steps')
 
+    # A raw fill lifted away from its stroke, and a saved shape with a disabled operator.
+    folder = OUT / 'shape-operators'
+    folder.mkdir(exist_ok=True)
+    doc = folder / 'DOMDocument.xml'
+    raw = rectangle(10, 10, 38, 39).replace(' isDrawingObject="true"', '')
+    saved = rectangle(62, 10, 38, 39).replace('isDrawingObject="true"', 'phoenixShapeOperators="trim!?end=75"')
+    doc.write_text(scene('<DOMLayer name="Shapes"><frames><DOMFrame index="0"><elements>' +
+                         raw + saved + '</elements></DOMFrame></frames></DOMLayer>'), encoding='utf-8')
+    capture('shape-operators', doc)
+
     # A quadratic from (40, 200) to (400, 200) with its control at (220, 20).
     # Splitting halfway puts the new cubic handles at (160, 110) and (280, 110).
     folder = OUT / 'tangents'

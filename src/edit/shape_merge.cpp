@@ -1,4 +1,5 @@
 #include "shape_merge.h"
+#include "shape_operators.h"
 
 #include "../data/bitmap_fill.h"
 #include "../data/linear_gradient.h"
@@ -16,6 +17,16 @@
 #include <vector>
 
 namespace fla {
+
+bool isMergeArtwork(const Shape& shape)
+{
+    // Operators belong to the whole shape. Even a disabled operator would
+    // lose its owner if a selection split the shape or a drop merged it away.
+    return !shape.isDrawingObject &&
+        std::none_of(shape.extraAttributes.begin(), shape.extraAttributes.end(), [](const auto& attribute) {
+            return attribute.first == shapeops::kAttribute && !attribute.second.empty();
+        });
+}
 
 namespace {
 

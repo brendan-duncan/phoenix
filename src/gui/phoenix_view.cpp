@@ -10622,10 +10622,8 @@ void PhoenixView::commitDrop(const PendingDrop& pending)
 
 void PhoenixView::markShapeEdited(fla::Shape* shape)
 {
-    // A drawing object keeps to itself: moving it never drops it into the
-    // artwork underneath. Nor does a shape inside a group: only artwork sitting
-    // directly in the frame is merge artwork.
-    if (!shape || shape->isDrawingObject || !shape->parent ||
+    // Only raw artwork directly in the frame drops into the artwork beneath it.
+    if (!shape || !fla::isMergeArtwork(*shape) || !shape->parent ||
         shape->parent->domType() != fla::DOMElement::DOMType::Frame)
     {
         return;
@@ -10770,7 +10768,7 @@ bool PhoenixView::selectRegionAt(const HitResult& hit, const QPointF& documentPo
         return false;
 
     fla::Shape* shape = static_cast<fla::Shape*>(hit.element);
-    if (shape->isDrawingObject)
+    if (!fla::isMergeArtwork(*shape))
         return false;
 
     QTransform toDocument = hit.elementToDocument;
@@ -10885,7 +10883,7 @@ bool PhoenixView::selectRegionsIn(const QPainterPath& area, bool additive, const
 
         fla::Shape* shape = element->elementType() == fla::Element::Type::Shape
             ? static_cast<fla::Shape*>(element) : nullptr;
-        const bool mergeArtwork = shape && !shape->isDrawingObject && !isFloatingRegion(shape);
+        const bool mergeArtwork = shape && fla::isMergeArtwork(*shape) && !isFloatingRegion(shape);
 
         // Objects, and merge artwork the area swallows whole, are selected
         // as they are.
