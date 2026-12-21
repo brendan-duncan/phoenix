@@ -28,6 +28,8 @@ bool copyTree(const QString& from, const QString& to)
     {
         const QString source = it.next();
         const QString relative = QDir(from).relativeFilePath(source);
+        if (relative == "template.json" || relative == "thumbnail.png" || relative == "preview.gif")
+            continue;
         const QString target = QDir(to).filePath(relative);
         QDir().mkpath(QFileInfo(target).absolutePath());
         if (!QFile::copy(source, target))
@@ -86,9 +88,6 @@ QString copyToWork(const QString& id, QString& error)
         error = QString("The starter template %1 could not be copied.").arg(id);
         return QString();
     }
-    // Only the document goes with it, not the template's own notes.
-    QFile::remove(QDir(copy).filePath("template.json"));
-    QFile::remove(QDir(copy).filePath("thumbnail.png"));
     return QDir(copy).filePath("DOMDocument.xml");
 }
 

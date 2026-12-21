@@ -10,7 +10,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>Pip's hand, mouth and eyes are graphic symbols, each on a layer of its own. Each symbol holds a set of drawings, one on each of its frames: <i>Hand</i> has five poses, labeled <b>Open</b>, <b>Point</b>, <b>Fist</b>, <b>Thumbs</b> and <b>Peace</b>; <i>Mouth</i> has <b>Smile</b>, <b>Grin</b>, <b>Oh</b> and <b>Frown</b>; <i>Eyes</i> is a blink, 48 frames long.</p><p>Each instance is set to <b>Single Frame</b>, so it shows one drawing and holds it. The Frame Picker chooses which.</p>"
+      "text": "<p>Swap Pip's hand poses and mouth shapes by clicking pictures in the Frame Picker, key them along the timeline, and set the eyes looping so they blink.</p>",
+      "tip": "<p>Pip's hand, mouth and eyes are graphic symbols, each on a layer of its own. Each symbol holds a set of drawings, one on each of its frames: <i>Hand</i> has five poses, labeled <b>Open</b>, <b>Point</b>, <b>Fist</b>, <b>Thumbs</b> and <b>Peace</b>; <i>Mouth</i> has <b>Smile</b>, <b>Grin</b>, <b>Oh</b> and <b>Frown</b>; <i>Eyes</i> is a blink, 48 frames long.</p><p>Each instance is set to <b>Single Frame</b>, so it shows one drawing and holds it. The Frame Picker chooses which.</p>"
     },
     {
       "title": "Select the hand",
@@ -74,12 +75,14 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. Pip points and smiles, gives a thumbs up with a grin, then a peace sign with an \"Oh!\", blinking all the while.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
     {
       "title": "What you did",
-      "text": "<p>You swapped drawings by picture instead of typing frame numbers, and keyed them as you went. Each pick is one step to undo.</p><p>The list also has <b>Play Once</b>, which plays the symbol's frames once and stops on the last, <b>Loop Reverse</b> and <b>Play Once Reverse</b>, which play them backward, and <b>Ping Pong</b>, which plays them forward and back. The Properties panel has the same choices. For your own characters, put a drawing on each frame of a graphic symbol and label the frames, so the Frame Picker captions them.</p>"
+      "text": "<p>You swapped drawings by picture instead of typing frame numbers, and keyed them as you went.</p>",
+      "tip": "<p>Each pick is one step to undo.</p><p>The list also has <b>Play Once</b>, which plays the symbol's frames once and stops on the last, <b>Loop Reverse</b> and <b>Play Once Reverse</b>, which play them backward, and <b>Ping Pong</b>, which plays them forward and back. The Properties panel has the same choices. For your own characters, put a drawing on each frame of a graphic symbol and label the frames, so the Frame Picker captions them.</p>"
     }
   ]
 }

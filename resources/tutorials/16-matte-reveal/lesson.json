@@ -41,6 +41,7 @@
     {
       "title": "Add a layer",
       "text": "<p>Press <kbd>Enter</kbd> again to stop. Click the <i>Reveal</i> layer's name, then click the <b>New Layer</b> button under the layers, or choose <b>Insert &gt; Timeline &gt; Layer</b>. The new layer goes above it, on top.</p>",
+      "image": "poster.png",
       "wait": {
         "command": "New Layer"
       }

@@ -78,6 +78,7 @@ bool readLesson(const QString& folder, TutorialLesson& lesson, QString& error)
         step.title = object.value("title").toString();
         step.text = object.value("text").toString();
         step.target = object.value("target").toString();
+        step.tip = object.value("tip").toString();
         step.image = object.value("image").toString();
         if (!step.image.isEmpty())
             step.image = QDir(folder).filePath(step.image);

@@ -57,6 +57,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. A tail of fading comets follows the real one, each a little fainter than the one before.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true

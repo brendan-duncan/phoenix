@@ -10,7 +10,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>When you look out of a moving train, the fence by the track rushes past while the mountains far away hardly move. A multiplane camera gives a cartoon that same feeling of depth.</p><p>The scene is a landscape on five layers: <i>Grass</i> in front, the <i>Meadow</i> with the house, the <i>Hills</i>, the <i>Mountains</i> and the <i>Sky</i>. You will put each layer at its own distance from a camera, then move the camera along the valley and in toward the house.</p>"
+      "text": "<p>Move the camera through a valley. You will give each layer its own depth so the fence rushes past and the mountains barely move.</p>",
+      "tip": "<p>When you look out of a moving train, the fence by the track rushes past while the mountains far away hardly move. A multiplane camera gives a cartoon that same feeling of depth.</p><p>The scene is a landscape on five layers: <i>Grass</i> in front, the <i>Meadow</i> with the house, the <i>Hills</i>, the <i>Mountains</i> and the <i>Sky</i>. You will put each layer at its own distance from a camera, then move the camera along the valley and in toward the house.</p>"
     },
     {
       "title": "Add a camera",
@@ -80,6 +81,7 @@
     {
       "title": "Play it again",
       "text": "<p>Press <kbd>Enter</kbd>. The camera pans along the valley, then moves in toward the house, and holds there to the end.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
@@ -91,7 +93,8 @@
     },
     {
       "title": "What you did",
-      "text": "<p>You set five layers at different depths and keyed a camera move with two drags. The camera does the parallax for you: the layers themselves never move.</p><p>Each drag with the Camera tool keys the camera on the frame shown, and the camera tweens into it from the keyframe before. <kbd>Alt</kbd>-drag turns the camera. Choose <b>Window &gt; Function Curves</b> with the <i>Camera</i> layer picked to see its pan, zoom and turn as curves.</p><p>To change the move, click a keyframe on the <i>Camera</i> layer and drag again; while the Camera tool is in use, the <b>Tool</b> tab of the Properties panel shows that keyframe's <b>X</b>, <b>Y</b>, <b>Zoom</b> and <b>Turn</b> as numbers you can type. <b>File &gt; Export &gt; Export Movie</b> films the scene through the camera while <b>Through the camera</b> is checked.</p>"
+      "text": "<p>You set five layers at different depths and keyed a camera move with two drags.</p>",
+      "tip": "<p>The camera does the parallax for you: the layers themselves never move.</p><p>Each drag with the Camera tool keys the camera on the frame shown, and the camera tweens into it from the keyframe before. <kbd>Alt</kbd>-drag turns the camera. Choose <b>Window &gt; Function Curves</b> with the <i>Camera</i> layer picked to see its pan, zoom and turn as curves.</p><p>To change the move, click a keyframe on the <i>Camera</i> layer and drag again; while the Camera tool is in use, the <b>Tool</b> tab of the Properties panel shows that keyframe's <b>X</b>, <b>Y</b>, <b>Zoom</b> and <b>Turn</b> as numbers you can type. <b>File &gt; Export &gt; Export Movie</b> films the scene through the camera while <b>Through the camera</b> is checked.</p>"
     }
   ]
 }

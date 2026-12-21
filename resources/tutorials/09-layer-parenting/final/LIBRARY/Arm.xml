@@ -1,27 +1,2 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<DOMSymbolItem xmlns="http://ns.adobe.com/xfl/2008/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Arm" symbolType="graphic">
-    <timeline>
-        <DOMTimeline name="Arm">
-            <layers>
-                <DOMLayer name="Layer_1" color="#4FFF4F" current="true" isSelected="true">
-                    <frames>
-                        <DOMFrame index="0" keyMode="9728">
-                            <elements>
-                                <DOMShape>
-                                    <fills>
-                                        <FillStyle index="1">
-                                            <SolidColor color="#E8554E"/>
-                                        </FillStyle>
-                                    </fills>
-                                    <edges>
-                                        <Edge fillStyle1="1" edges="!0 -280|3000 -280|3000 280|0 280|0 -280"/>
-                                    </edges>
-                                </DOMShape>
-                            </elements>
-                        </DOMFrame>
-                    </frames>
-                </DOMLayer>
-            </layers>
-        </DOMTimeline>
-    </timeline>
-</DOMSymbolItem>
+<DOMSymbolItem xmlns="http://ns.adobe.com/xfl/2008/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Arm" symbolType="graphic"><timeline><DOMTimeline name="Arm"><layers><DOMLayer name="Art" color="#4F80FF"><frames><DOMFrame index="0" keyMode="9728"><elements><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#142442"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!60 -340|2940 -340[3260 -340 3260 -20|3260 20[3260 340 2940 340|60 340[-260 340 -260 20|-260 -20[-260 -340 60 -340"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#F55446"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!80 -240|2880 -240[3120 -240 3120 0|3120 0[3120 240 2880 240|80 240[-160 240 -160 0|-160 0[-160 -240 80 -240"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#FFBE49"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!2220 -240|2460 -240|2460 240|2220 240|2220 -240"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#FFBE49"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!340 0[340 141 240 240[141 340 0 340[-141 340 -240 240[-340 141 -340 0[-340 -141 -240 -240[-141 -340 0 -340[141 -340 240 -240[340 -141 340 0"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#142442"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!160 0[160 66 113 113[66 160 0 160[-66 160 -113 113[-160 66 -160 0[-160 -66 -113 -113[-66 -160 0 -160[66 -160 113 -113[160 -66 160 0"/></edges></DOMShape></elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timeline></DOMSymbolItem>

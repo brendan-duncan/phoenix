@@ -46,6 +46,7 @@
     {
       "title": "A taller fountain",
       "text": "<p>Set <b>Speed</b> to 500 and <b>Spread</b> to 20. The sparks go higher in a narrower jet.</p>",
+      "image": "poster.png",
       "target": "label:Behaviors/Speed (pixels per second)"
     },
     {

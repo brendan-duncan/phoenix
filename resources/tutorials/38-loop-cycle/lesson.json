@@ -10,7 +10,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>Much of animation repeats: a bob, a wave, a walk. Key it once, and the <b>Loop</b> behavior plays it again and again for as long as the shot runs.</p><p>The <i>Balloon</i> layer holds a hot-air balloon, the graphic symbol <i>Balloon</i>, keyed on frames 1, 13 and 25. Two classic tweens carry it up and back down: one bob, a second long. After frame 25 it hangs still until the end, frame 96.</p>"
+      "text": "<p>Key a balloon's bob once and let the Loop behavior repeat it for the whole shot, then make it bob higher in Function Curves.</p>",
+      "tip": "<p>Much of animation repeats: a bob, a wave, a walk. Key it once, and the <b>Loop</b> behavior plays it again and again for as long as the shot runs.</p><p>The <i>Balloon</i> layer holds a hot-air balloon, the graphic symbol <i>Balloon</i>, keyed on frames 1, 13 and 25. Two classic tweens carry it up and back down: one bob, a second long. After frame 25 it hangs still until the end, frame 96.</p>"
     },
     {
       "title": "Play it",
@@ -31,7 +32,8 @@
     },
     {
       "title": "Add Loop",
-      "text": "<p>Click <b>Add Behavior</b> and choose <b>Loop</b>. Its settings show below the list: <b>Loop</b> is <b>Cycle</b>, round and round, and <b>Loop the first (frames)</b> is 24.</p><p>Loop looks back to where the balloon's keyframes start, frame 1, and repeats their first 24 frames. That is exactly one bob: frame 25 is the same pose as frame 1, so each bob runs into the next without a jump.</p>",
+      "text": "<p>Click <b>Add Behavior</b> and choose <b>Loop</b>. Keep <b>Cycle</b> and set <b>Loop the first (frames)</b> to 24. Frame 25 matches frame 1 so the loop joins smoothly.</p>",
+      "tip": "<p>Click <b>Add Behavior</b> and choose <b>Loop</b>. Its settings show below the list: <b>Loop</b> is <b>Cycle</b>, round and round, and <b>Loop the first (frames)</b> is 24.</p><p>Loop looks back to where the balloon's keyframes start, frame 1, and repeats their first 24 frames. That is exactly one bob: frame 25 is the same pose as frame 1, so each bob runs into the next without a jump.</p>",
       "target": "widget:behaviorsAdd",
       "wait": {"command": "Add Behavior"}
     },
@@ -49,7 +51,8 @@
     },
     {
       "title": "Show the height",
-      "text": "<p>Function Curves shows one property of the layer picked in the timeline, <i>Balloon</i>, over its frames. In the list at its top right, choose <b>Y</b>.</p><p>The solid line is the balloon's height as keyed, with a dot for each keyframe: frames 1, 13 and 25. Y counts down from the top of the stage, so the balloon rising shows as a dip, and after frame 25 the line is flat.</p><p>The dashed line is what Loop makes of it: the same dip, again and again, to the end.</p>",
+      "text": "<p>Choose <b>Y</b> at the top right of Function Curves for <i>Balloon</i>. The solid line shows the height you keyed at frames 1, 13 and 25. The dashed line shows the repeats. A dip means the balloon rises.</p>",
+      "tip": "<p>Function Curves shows one property of the layer picked in the timeline, <i>Balloon</i>, over its frames. In the list at its top right, choose <b>Y</b>.</p><p>The solid line is the balloon's height as keyed, with a dot for each keyframe: frames 1, 13 and 25. Y counts down from the top of the stage, so the balloon rising shows as a dip, and after frame 25 the line is flat.</p><p>The dashed line is what Loop makes of it: the same dip, again and again, to the end.</p>",
       "target": "dock:Function Curves"
     },
     {
@@ -61,12 +64,14 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The balloon floats higher on every bob, all the way to the end.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
     {
       "title": "What you did",
-      "text": "<p>You keyed one bob and looped it for the whole shot, then changed every bob at once by changing the one you keyed.</p><p>Keep the first and last keys of a cycle the same, and set <b>Loop the first (frames)</b> to the frames between them, so each time round runs into the next. <b>Back and Forth</b> plays the keyed frames forward and then backward, and <b>Continue</b> carries on the way the motion was going at the speed it ended with: a drift that never stops. Function Curves shows X, rotation, scale, alpha and more the same way; pick one from its list.</p>"
+      "text": "<p>You keyed one bob and looped it for the whole shot, then changed every bob at once by changing the one you keyed.</p>",
+      "tip": "<p>Keep the first and last keys of a cycle the same, and set <b>Loop the first (frames)</b> to the frames between them, so each time round runs into the next. <b>Back and Forth</b> plays the keyed frames forward and then backward, and <b>Continue</b> carries on the way the motion was going at the speed it ended with: a drift that never stops. Function Curves shows X, rotation, scale, alpha and more the same way; pick one from its list.</p>"
     }
   ]
 }

@@ -20,6 +20,8 @@
 <meta name="keywords" content="tutorials lessons interactive guided learn first animation tour help step lesson.json write your own training">
 <link rel="icon" href="assets/img/logo.png">
 <link rel="stylesheet" href="assets/site.css">
+<link rel="stylesheet" href="assets/learning.css">
+<script src="assets/learning.js" defer></script>
 <script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="assets/site.js" defer></script>
 </head>
@@ -35,7 +37,7 @@
 
 <ol class="steps">
   <li>Choose <span class="menu-path">Help &rsaquo; Tutorials...</span>, or click <strong>Tutorials...</strong> on the start screen.</li>
-  <li>Pick a lesson. Each shows a picture of how it turns out, how long it takes, what it is about and whether you have finished it; the one picked plays its picture beside the list. The buttons along the top (<strong>Animation</strong>, <strong>Motion Graphics</strong>, <strong>Rigging</strong> and the rest) show only the lessons about that; <strong>All</strong> shows them all again.</li>
+  <li>Search by name or pick a topic. Select a lesson to preview the result. The bar below each title shows your progress. Choose <strong>Pause preview</strong> to inspect a frame.</li>
   <li>Click <strong>Start</strong>. The lesson opens a new document of its own, so your work is never touched.</li>
 </ol>
 
@@ -52,55 +54,186 @@
 
 <h2>The lessons</h2>
 
-<p>Every lesson is also a page of this guide, under <strong>Tutorials</strong>, for reading or for following along without the lesson running: click a lesson's name. Lessons that start from prepared artwork offer it there as an FLA file to download.</p>
+<p>Open a lesson to read the full walkthrough and download any starting artwork. In Phoenix, illustrated steps show you what to look for. Choose <strong>Learn More</strong> on longer steps for extra detail.</p>
 
-<table>
-  <thead><tr><th></th><th>Lesson</th><th>Minutes</th><th>What you do</th></tr></thead>
-  <tbody>
-    <tr><td><img src="assets/tutorials/thumbs/01-first-animation.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="first-animation.html">Your first animation</a></td><td>10</td><td class="wrap">Draw a ball, turn it into a symbol, send it across the stage with a classic tween, ease it, check the spacing with onion skinning, and export a video.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/02-workspace-tour.png" alt="" width="120" height="68" loading="lazy"></td><td><a href="workspace.html">A tour of the workspace</a></td><td>6</td><td class="wrap">Find your way around Phoenix: the toolbox and its flyouts, the edit bar and stage controls, the timeline, the Properties panel's tabs, the Library, Color and Swatches panels, and workspaces.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/03-merge-and-object-drawing.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-merge-and-object-drawing.html">Merge and object drawing</a></td><td>7</td><td class="wrap">See how shapes drawn in merge mode cut into each other, keep shapes apart with Object Drawing, and use Break Apart and Group to move between the two.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/04-frame-by-frame.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-frame-by-frame.html">Frame-by-frame and onion skinning</a></td><td>8</td><td class="wrap">Draw a bouncing ball one keyframe at a time with F6 and F7, use onion skinning to see the frames around the one you draw, step through it, and play it on a loop.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/05-symbols-in-place.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-symbols-in-place.html">Symbols and editing in place</a></td><td>7</td><td class="wrap">Turn a drawing into a graphic symbol, place it twice, edit it in place and watch both copies change, then tint one and set how a graphic loops.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/06-shape-tween.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-shape-tween.html">Shape tweens</a></td><td>8</td><td class="wrap">Morph a square into a circle with a shape tween, play it, and steer the morph with shape hints.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/07-motion-tween.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-motion-tween.html">Motion tweens and the Motion Editor</a></td><td>10</td><td class="wrap">Send a ball across the sky with a motion tween, bend its motion path, and ease it in the Motion Editor.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/08-masks.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-masks.html">Masks</a></td><td>8</td><td class="wrap">Shine a spotlight on a picture with a mask layer, then tween the mask to sweep the light across it.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/09-layer-parenting.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-layer-parenting.html">Rigging with layer parenting</a></td><td>8</td><td class="wrap">Rig a character's arm and hand to its body with layer parenting, pose the rig, and choose what the children take on from their parents.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/10-behaviors.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-behaviors.html">Motion with behaviors</a></td><td>8</td><td class="wrap">Make a logo pulse, wiggle and multiply with behaviors, change them as it plays, and bake them into keyframes.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/11-own-behavior.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-own-behavior.html">Write your own behavior</a></td><td>10</td><td class="wrap">Write a behavior in JavaScript from an example, see it update as you save, and give it settings of its own.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/12-crowd.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-crowd.html">A crowd from one cycle</a></td><td>7</td><td class="wrap">Turn one hopping cycle into a crowd with Repeat in a Line or Grid, then put them out of step with Stagger.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/13-draw-on.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-draw-on.html">Draw-on lines</a></td><td>7</td><td class="wrap">Make a line draw itself on with Trim Paths, keying its End, then make it boil with Wiggle Path.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/14-animated-title.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-animated-title.html">An animated title</a></td><td>6</td><td class="wrap">Bring a title in letter by letter with letter animators, keep it moving with a wave, and keep the text editable.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/15-particles.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-particles.html">Particles</a></td><td>6</td><td class="wrap">Make a fountain of sparks with the Particles behavior: how many, how fast, which way, and how they fall and fade.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/16-matte-reveal.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-matte-reveal.html">Track mattes and adjustment layers</a></td><td>7</td><td class="wrap">Reveal a title through an animated track matte, then soften the picture with an adjustment layer.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/18-bouncy-antenna.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-bouncy-antenna.html">A bouncy antenna</a></td><td>5</td><td class="wrap">Give an antenna on a moving head a springy sway with the Jiggle behavior, working through layer parenting.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/17-lower-thirds.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-lower-thirds.html">Lower thirds from a template</a></td><td>7</td><td class="wrap">Fill in a lower-third template's name, role and color for each instance, and render one for each row of a spreadsheet.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/19-motion-blur-echo.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-motion-blur-echo.html">Motion blur, echo and time</a></td><td>6</td><td class="wrap">Smear a fast comet with motion blur, give it a trail of echoes, and hold its poses for animation on twos.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/20-glow-and-wipes.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-glow-and-wipes.html">Glow and wipes</a></td><td>8</td><td class="wrap">Make a title glow with an adjustment layer, then wipe it on with a keyed Linear Wipe.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/21-dashes-and-text-path.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-dashes-and-text-path.html">Dashes and text on a path</a></td><td>10</td><td class="wrap">Turn a line into marching dashes, taper a brush stroke, and send words traveling along a curve.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/22-sound-visualizer.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-sound-visualizer.html">A sound visualizer</a></td><td>6</td><td class="wrap">Make bars that dance to music with the Audio Spectrum behavior, and a line that ripples with the sound wave with Audio Waveform.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/23-controls-null.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-controls-null.html">Controls on a null</a></td><td>10</td><td class="wrap">Turn a machine of gears from one keyed dial, each at its own speed, and change all their colors at once, with controls on a rig and Link to Control.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/24-3d-cards.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-3d-cards.html">3D cards in the light</a></td><td>9</td><td class="wrap">Fan out a row of cards in 3D, light them with a warm lamp, focus on the ace, and swing it so it catches the light.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/25-motion-sketch.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-motion-sketch.html">Motion Sketch</a></td><td>6</td><td class="wrap">Fly a bee round a meadow by moving the pointer while the movie plays, then make it buzz with a wiggle on top.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/26-template-fit.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-template-fit.html">A template that fits</a></td><td>9</td><td class="wrap">Pin a lower third's plate to its name so it stretches to fit, fill in a font, a checkbox and a list, and keep its timing on a longer span.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/27-node-graph.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-node-graph.html">Glow through a node graph</a></td><td>8</td><td class="wrap">Composite a title through a node graph: a Glow and a hue shift wired between its layers and the output, each step shown as a picture.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/28-instance-effects.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-instance-effects.html">Effects on one instance</a></td><td>6</td><td class="wrap">Give one of two signs a glowing outline and a ripple of its own, effects on the instance rather than on a layer.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/29-lip-sync.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-lip-sync.html">Lip sync</a></td><td>6</td><td class="wrap">Make a character say a line: Phoenix listens to the voice and keys a mouth symbol's shapes to it, then you touch up a shape with the Frame Picker.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/30-robot-arm.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-robot-arm.html">Bones between symbols</a></td><td>8</td><td class="wrap">Join a robot's upper arm, forearm and hand with the Bone tool, keep its elbow bending one way, and pose it waving on a few frames.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/31-cat-tail-bones.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-cat-tail-bones.html">Bones inside a shape</a></td><td>8</td><td class="wrap">Put three bones inside a cat's tail drawn as a plain shape, swing it up, then use the Bind tool to fix the points that follow the wrong bone.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/32-springy-tail.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-springy-tail.html">A springy tail</a></td><td>7</td><td class="wrap">Give the bones of a dinosaur's tail springs, so the tail trails, whips and settles on its own while you pose only its base.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/33-asset-warp.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-asset-warp.html">Warp a picture with pins</a></td><td>9</td><td class="wrap">Pin a gingerbread cookie picture with the Asset Warp tool and bend it: wave an arm, tilt the head, freeze the tummy, keep a leg stiff with a bone, then tween the wave.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/34-curve-deformer.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-curve-deformer.html">A tentacle with the Curve Deformer</a></td><td>7</td><td class="wrap">Bend an octopus's tentacle along a curve by dragging its handles, pose it on three keyframes and tween it into a wave.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/35-frame-picker.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-frame-picker.html">Hands and faces with the Frame Picker</a></td><td>7</td><td class="wrap">Swap Pip's hand poses and mouth shapes by clicking pictures in the Frame Picker, key them along the timeline, and set the eyes looping so they blink.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/36-head-turn.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-head-turn.html">A head turn on a controller</a></td><td>8</td><td class="wrap">Turn a cat's head with one slider: a master controller slides its face, swaps its ears' drawing and tips its tuft, then keys each pose for you.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/37-multiplane-camera.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-multiplane-camera.html">Multiplane camera</a></td><td>8</td><td class="wrap">Set a landscape's layers at different depths, then pan and move in with Phoenix's camera: near layers slide past faster than far ones.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/38-loop-cycle.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-loop-cycle.html">A cycle with Loop</a></td><td>7</td><td class="wrap">Key a balloon's bob once and let the Loop behavior repeat it for the whole shot, then make it bob higher in Function Curves.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/39-linked-palettes.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-linked-palettes.html">Linked palettes</a></td><td>7</td><td class="wrap">Recolor a cat by changing one named color, link the parts that were left out, and swap between Day, Night and a ginger palette of your own.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/40-linked-masters.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-linked-masters.html">Linked master symbols</a></td><td>8</td><td class="wrap">Keep a character in one master file and link it into a shot, then change the master and update the shot to match.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/41-x-sheet.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-x-sheet.html">Timing with the X-sheet</a></td><td>8</td><td class="wrap">Time a hop by typing drawing numbers into the X-sheet: hold a pose, put the motion on twos, reuse drawings on the way down and end a puff of dust with a blank.</td></tr>
-    <tr><td><img src="assets/tutorials/thumbs/42-interactive-states.gif" alt="" width="120" height="68" loading="lazy"></td><td><a href="tutorial-interactive-states.html">A pet that answers clicks</a></td><td>10</td><td class="wrap">Make a little pet interactive without writing code: its poses become states, a click on Feed sends it to eat, and a Nap button and any key put it to sleep and wake it, with the States panel.</td></tr>
-  </tbody>
-</table>
+<div class="learning-filters" hidden>
+  <input type="search" aria-label="Search lessons" placeholder="Search lessons">
+  <select aria-label="Filter by topic"><option value="">All topics</option></select>
+  <output aria-live="polite"></output>
+</div>
+<p class="learning-empty" hidden>Try a shorter search or choose All topics.</p>
+<!-- learning_gallery.py -->
+<div class="learning-grid">
+  <div class="learning-card" data-topics="Getting Started|Animation">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/01-first-animation.webp" data-movie="assets/tutorials/thumbs/01-first-animation.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>10 min &middot; 17 steps &middot; Getting Started</small><strong><a href="first-animation.html">Your first animation</a></strong><p>Draw a ball, turn it into a symbol, send it across the stage with a classic tween, ease it, check the spacing with onion skinning, and export a video.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Getting Started">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/02-workspace-tour.png" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 27 steps &middot; Getting Started</small><strong><a href="workspace.html">A tour of the workspace</a></strong><p>Find your way around Phoenix: the toolbox and its flyouts, the edit bar and stage controls, the timeline, the Properties panel's tabs, the Library, Color and Swatches panels, and workspaces.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Getting Started|Drawing">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/03-merge-and-object-drawing.webp" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 21 steps &middot; Getting Started</small><strong><a href="tutorial-merge-and-object-drawing.html">Merge and object drawing</a></strong><p>See how shapes drawn in merge mode cut into each other, keep shapes apart with Object Drawing, and use Break Apart and Group to move between the two.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Drawing">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/04-frame-by-frame.webp" data-movie="assets/tutorials/thumbs/04-frame-by-frame.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 22 steps &middot; Animation</small><strong><a href="tutorial-frame-by-frame.html">Frame-by-frame and onion skinning</a></strong><p>Draw a bouncing ball one keyframe at a time with F6 and F7, use onion skinning to see the frames around the one you draw, step through it, and play it on a loop.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Symbols">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/05-symbols-in-place.webp" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 16 steps &middot; Symbols</small><strong><a href="tutorial-symbols-in-place.html">Symbols and editing in place</a></strong><p>Turn a drawing into a graphic symbol, place it twice, edit it in place and watch both copies change, then tint one and set how a graphic loops.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/06-shape-tween.webp" data-movie="assets/tutorials/thumbs/06-shape-tween.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 17 steps &middot; Animation</small><strong><a href="tutorial-shape-tween.html">Shape tweens</a></strong><p>Morph a square into a circle with a shape tween, play it, and steer the morph with shape hints.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/07-motion-tween.webp" data-movie="assets/tutorials/thumbs/07-motion-tween.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>10 min &middot; 11 steps &middot; Animation</small><strong><a href="tutorial-motion-tween.html">Motion tweens and the Motion Editor</a></strong><p>Send a ball across the sky with a motion tween, bend its motion path, and ease it in the Motion Editor.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/08-masks.webp" data-movie="assets/tutorials/thumbs/08-masks.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 13 steps &middot; Animation</small><strong><a href="tutorial-masks.html">Masks</a></strong><p>Shine a spotlight on a picture with a mask layer, then tween the mask to sweep the light across it.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Rigging|Animation">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/09-layer-parenting.webp" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 11 steps &middot; Rigging</small><strong><a href="tutorial-layer-parenting.html">Rigging with layer parenting</a></strong><p>Rig a character's arm and hand to its body with layer parenting, pose the rig, and choose what the children take on from their parents.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/10-behaviors.webp" data-movie="assets/tutorials/thumbs/10-behaviors.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 11 steps &middot; Motion Graphics</small><strong><a href="tutorial-behaviors.html">Motion with behaviors</a></strong><p>Make a logo pulse, wiggle and multiply with behaviors, change them as it plays, and bake them into keyframes.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Scripting">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/11-own-behavior.webp" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>10 min &middot; 9 steps &middot; Motion Graphics</small><strong><a href="tutorial-own-behavior.html">Write your own behavior</a></strong><p>Write a behavior in JavaScript from an example, see it update as you save, and give it settings of its own.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/12-crowd.webp" data-movie="assets/tutorials/thumbs/12-crowd.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 9 steps &middot; Motion Graphics</small><strong><a href="tutorial-crowd.html">A crowd from one cycle</a></strong><p>Turn one hopping cycle into a crowd with Repeat in a Line or Grid, then put them out of step with Stagger.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Drawing">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/13-draw-on.webp" data-movie="assets/tutorials/thumbs/13-draw-on.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 10 steps &middot; Motion Graphics</small><strong><a href="tutorial-draw-on.html">Draw-on lines</a></strong><p>Make a line draw itself on with Trim Paths, keying its End, then make it boil with Wiggle Path.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Text">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/14-animated-title.webp" data-movie="assets/tutorials/thumbs/14-animated-title.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 8 steps &middot; Motion Graphics</small><strong><a href="tutorial-animated-title.html">An animated title</a></strong><p>Bring a title in letter by letter with letter animators, keep it moving with a wave, and keep the text editable.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Effects">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/15-particles.webp" data-movie="assets/tutorials/thumbs/15-particles.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 9 steps &middot; Motion Graphics</small><strong><a href="tutorial-particles.html">Particles</a></strong><p>Make a fountain of sparks with the Particles behavior: how many, how fast, which way, and how they fall and fade.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Effects">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/16-matte-reveal.webp" data-movie="assets/tutorials/thumbs/16-matte-reveal.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 9 steps &middot; Motion Graphics</small><strong><a href="tutorial-matte-reveal.html">Track mattes and adjustment layers</a></strong><p>Reveal a title through an animated track matte, then soften the picture with an adjustment layer.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Templates|Text">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/17-lower-thirds.webp" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 7 steps &middot; Templates</small><strong><a href="tutorial-lower-thirds.html">Lower thirds from a template</a></strong><p>Fill in a lower-third template's name, role and color for each instance, and render one for each row of a spreadsheet.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Rigging|Motion Graphics">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/18-bouncy-antenna.webp" data-movie="assets/tutorials/thumbs/18-bouncy-antenna.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>5 min &middot; 8 steps &middot; Rigging</small><strong><a href="tutorial-bouncy-antenna.html">A bouncy antenna</a></strong><p>Give an antenna on a moving head a springy sway with the Jiggle behavior, working through layer parenting.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Effects">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/19-motion-blur-echo.webp" data-movie="assets/tutorials/thumbs/19-motion-blur-echo.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 10 steps &middot; Motion Graphics</small><strong><a href="tutorial-motion-blur-echo.html">Motion blur, echo and time</a></strong><p>Smear a fast comet with motion blur, give it a trail of echoes, and hold its poses for animation on twos.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Effects">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/20-glow-and-wipes.webp" data-movie="assets/tutorials/thumbs/20-glow-and-wipes.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 13 steps &middot; Motion Graphics</small><strong><a href="tutorial-glow-and-wipes.html">Glow and wipes</a></strong><p>Make a title glow with an adjustment layer, then wipe it on with a keyed Linear Wipe.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Text">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/21-dashes-and-text-path.webp" data-movie="assets/tutorials/thumbs/21-dashes-and-text-path.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>10 min &middot; 17 steps &middot; Motion Graphics</small><strong><a href="tutorial-dashes-and-text-path.html">Dashes and text on a path</a></strong><p>Turn a line into marching dashes, taper a brush stroke, and send words traveling along a curve.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Sound">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/22-sound-visualizer.webp" data-movie="assets/tutorials/thumbs/22-sound-visualizer.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 13 steps &middot; Motion Graphics</small><strong><a href="tutorial-sound-visualizer.html">A sound visualizer</a></strong><p>Make bars that dance to music with the Audio Spectrum behavior, and a line that ripples with the sound wave with Audio Waveform.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Rigging">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/23-controls-null.webp" data-movie="assets/tutorials/thumbs/23-controls-null.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>10 min &middot; 21 steps &middot; Motion Graphics</small><strong><a href="tutorial-controls-null.html">Controls on a null</a></strong><p>Turn a machine of gears from one keyed dial, each at its own speed, and change all their colors at once, with controls on a rig and Link to Control.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|3D">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/24-3d-cards.webp" data-movie="assets/tutorials/thumbs/24-3d-cards.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>9 min &middot; 13 steps &middot; Motion Graphics</small><strong><a href="tutorial-3d-cards.html">3D cards in the light</a></strong><p>Fan out a row of cards in 3D, light them with a warm lamp, focus on the ace, and swing it so it catches the light.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Motion Graphics">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/25-motion-sketch.webp" data-movie="assets/tutorials/thumbs/25-motion-sketch.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 10 steps &middot; Animation</small><strong><a href="tutorial-motion-sketch.html">Motion Sketch</a></strong><p>Fly a bee round a meadow by moving the pointer while the movie plays, then make it buzz with a wiggle on top.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Templates|Motion Graphics">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/26-template-fit.webp" data-movie="assets/tutorials/thumbs/26-template-fit.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>9 min &middot; 14 steps &middot; Templates</small><strong><a href="tutorial-template-fit.html">A template that fits</a></strong><p>Pin a lower third's plate to its name so it stretches to fit, fill in a font, a checkbox and a list, and keep its timing on a longer span.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Effects">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/27-node-graph.webp" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 11 steps &middot; Motion Graphics</small><strong><a href="tutorial-node-graph.html">Glow through a node graph</a></strong><p>Composite a title through a node graph: a Glow and a hue shift wired between its layers and the output, each step shown as a picture.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Motion Graphics|Effects">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/28-instance-effects.webp" data-movie="assets/tutorials/thumbs/28-instance-effects.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 9 steps &middot; Motion Graphics</small><strong><a href="tutorial-instance-effects.html">Effects on one instance</a></strong><p>Give one of two signs a glowing outline and a ripple of its own, effects on the instance rather than on a layer.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Sound|Symbols">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/29-lip-sync.webp" data-movie="assets/tutorials/thumbs/29-lip-sync.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>6 min &middot; 12 steps &middot; Animation</small><strong><a href="tutorial-lip-sync.html">Lip sync</a></strong><p>Make a character say a line: Phoenix listens to the voice and keys a mouth symbol's shapes to it, then you touch up a shape with the Frame Picker.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Rigging|Symbols">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/30-robot-arm.webp" data-movie="assets/tutorials/thumbs/30-robot-arm.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 12 steps &middot; Animation</small><strong><a href="tutorial-robot-arm.html">Bones between symbols</a></strong><p>Join a robot's upper arm, forearm and hand with the Bone tool, keep its elbow bending one way, and pose it waving on a few frames.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Rigging">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/31-cat-tail-bones.webp" data-movie="assets/tutorials/thumbs/31-cat-tail-bones.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 17 steps &middot; Animation</small><strong><a href="tutorial-cat-tail-bones.html">Bones inside a shape</a></strong><p>Put three bones inside a cat's tail drawn as a plain shape, swing it up, then use the Bind tool to fix the points that follow the wrong bone.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Rigging">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/32-springy-tail.webp" data-movie="assets/tutorials/thumbs/32-springy-tail.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 11 steps &middot; Animation</small><strong><a href="tutorial-springy-tail.html">A springy tail</a></strong><p>Give the bones of a dinosaur's tail springs, so the tail trails, whips and settles on its own while you pose only its base.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Rigging">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/33-asset-warp.webp" data-movie="assets/tutorials/thumbs/33-asset-warp.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>9 min &middot; 14 steps &middot; Animation</small><strong><a href="tutorial-asset-warp.html">Warp a picture with pins</a></strong><p>Pin a gingerbread cookie picture with the Asset Warp tool and bend it: wave an arm, tilt the head, freeze the tummy, keep a leg stiff with a bone, then tween the wave.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Rigging">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/34-curve-deformer.webp" data-movie="assets/tutorials/thumbs/34-curve-deformer.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 16 steps &middot; Animation</small><strong><a href="tutorial-curve-deformer.html">A tentacle with the Curve Deformer</a></strong><p>Bend an octopus's tentacle along a curve by dragging its handles, pose it on three keyframes and tween it into a wave.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Symbols">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/35-frame-picker.webp" data-movie="assets/tutorials/thumbs/35-frame-picker.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 13 steps &middot; Animation</small><strong><a href="tutorial-frame-picker.html">Hands and faces with the Frame Picker</a></strong><p>Swap Pip's hand poses and mouth shapes by clicking pictures in the Frame Picker, key them along the timeline, and set the eyes looping so they blink.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Rigging|Animation|Symbols">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/36-head-turn.webp" data-movie="assets/tutorials/thumbs/36-head-turn.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 11 steps &middot; Rigging</small><strong><a href="tutorial-head-turn.html">A head turn on a controller</a></strong><p>Turn a cat's head with one slider: a master controller slides its face, swaps its ears' drawing and tips its tuft, then keys each pose for you.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Rigging">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/37-multiplane-camera.webp" data-movie="assets/tutorials/thumbs/37-multiplane-camera.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 15 steps &middot; Animation</small><strong><a href="tutorial-multiplane-camera.html">Multiplane camera</a></strong><p>Set a landscape's layers at different depths, then pan and move in with Phoenix's camera: near layers slide past faster than far ones.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Motion Graphics">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/38-loop-cycle.webp" data-movie="assets/tutorials/thumbs/38-loop-cycle.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 11 steps &middot; Animation</small><strong><a href="tutorial-loop-cycle.html">A cycle with Loop</a></strong><p>Key a balloon's bob once and let the Loop behavior repeat it for the whole shot, then make it bob higher in Function Curves.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Drawing">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/39-linked-palettes.webp" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>7 min &middot; 13 steps &middot; Drawing</small><strong><a href="tutorial-linked-palettes.html">Linked palettes</a></strong><p>Recolor a cat by changing one named color, link the parts that were left out, and swap between Day, Night and a ginger palette of your own.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Symbols">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/40-linked-masters.webp" data-movie="assets/tutorials/thumbs/40-linked-masters.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 12 steps &middot; Symbols</small><strong><a href="tutorial-linked-masters.html">Linked master symbols</a></strong><p>Keep a character in one master file and link it into a shot, then change the master and update the shot to match.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Animation|Drawing">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/41-x-sheet.webp" data-movie="assets/tutorials/thumbs/41-x-sheet.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>8 min &middot; 12 steps &middot; Animation</small><strong><a href="tutorial-x-sheet.html">Timing with the X-sheet</a></strong><p>Time a hop by typing drawing numbers into the X-sheet: hold a pose, put the motion on twos, reuse drawings on the way down and end a puff of dust with a blank.</p></div>
+  </div>
+  <div class="learning-card" data-topics="Interactivity">
+    <div class="learning-art"><img src="assets/tutorials/thumbs/42-interactive-states.webp" data-movie="assets/tutorials/thumbs/42-interactive-states.gif" alt="" width="640" height="360" loading="lazy"></div>
+    <div class="learning-copy"><small>10 min &middot; 14 steps &middot; Interactivity</small><strong><a href="tutorial-interactive-states.html">A pet that answers clicks</a></strong><p>Make a little pet interactive without writing code: its poses become states, a click on Feed sends it to eat, and a Nap button and any key put it to sleep and wake it, with the States panel.</p></div>
+  </div>
+</div>
+<!-- end gallery -->
 
 <h2>Write your own lessons</h2>
 
@@ -125,9 +258,10 @@
 
 <dl class="defs">
   <dt>tags</dt><dd>What the lesson is about, to find it by in the Tutorials dialog: the same names as the built-in lessons (<code>Getting Started</code>, <code>Drawing</code>, <code>Animation</code>, <code>Symbols</code>, <code>Rigging</code>, <code>Motion Graphics</code>, <code>Effects</code>, <code>Text</code>, <code>Templates</code>, <code>Scripting</code>, <code>Sound</code>, <code>3D</code>) or new ones of your own.</dd>
-  <dt>thumbnail</dt><dd>Not a setting but a file: a <code>thumbnail.gif</code> (which plays when the lesson is picked) or <code>thumbnail.png</code> in the lesson's folder, 240 by 135 pixels or so. <code>tools/lesson_thumbnails.py</code> in Phoenix's source makes one from a lesson's final.</dd>
+  <dt>Preview files</dt><dd>Add <code>thumbnail.gif</code> for playback or <code>thumbnail.png</code> for a still. The list uses <code>poster.png</code> if available. The built-in previews are 640 by 360 pixels. Run <code>tools/lesson_thumbnails.py</code> to render previews from finished documents.</dd>
   <dt>start</dt><dd><code>{"new": {"width": 1280, "height": 720, "fps": 24}}</code> for a new document, or <code>{"document": "start"}</code> for a document in the lesson's folder: an XFL folder, an <code>.fla</code> or a <code>.phx</code>. It opens as an untitled copy.</dd>
   <dt>text</dt><dd>Rich text: paragraphs, <code>&lt;b&gt;</code>, <code>&lt;i&gt;</code>, links, and <code>&lt;kbd&gt;</code> for keys. A step can also have an <code>image</code>, a picture or animated GIF in the lesson's folder.</dd>
+  <dt>tip</dt><dd>Optional rich text shown when the reader chooses <strong>Learn More</strong>. Keep the actions needed to finish the step in <code>text</code>.</dd>
   <dt>target</dt><dd>What to circle: <code>tool:Oval</code>; a menu command, <code>menu:Insert/Timeline/Keyframe</code>; a panel, <code>dock:Library</code>; a panel's tab, <code>tab:Properties/Frame</code>; a field by its label, <code>label:Properties/Ease</code>; timeline frames, <code>frame:Layer_1:24</code> or <code>frame::2-23</code> for the top layer; the ruler, <code>ruler:12</code>; the stage or a part of it in document pixels, <code>stage:60,240,320,320</code>; or a control by name, such as <code>widget:timelinePlay</code>.</dd>
   <dt>final</dt><dd>Optional: the document as the lesson leaves it (or just before a last step, such as baking, that would hide how it was made), in the lesson's folder, the same kinds as <code>start</code>: <code>"final": "final"</code>. With it, the reader can click Show Final.</dd>
   <dt>wait</dt><dd>What moves the lesson on: <code>{"tool": "Oval"}</code>; <code>{"command": "Convert to Symbol"}</code>, an edit by the name <span class="menu-path">Edit &rsaquo; Undo</span> shows for it; <code>{"action": "File/Export/Export Movie"}</code>, a menu command run; <code>{"frame": 24}</code>; <code>{"selection": "shape"}</code> (or <code>instance</code>, <code>text</code>, <code>any</code>, <code>none</code>); <code>{"scope": "symbol"}</code> or <code>"scene"</code>; or <code>{"playing": true}</code>. Without one, the reader clicks Next.</dd>

@@ -62,6 +62,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The line draws itself on from left to right.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true

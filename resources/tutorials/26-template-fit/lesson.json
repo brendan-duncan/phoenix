@@ -12,7 +12,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p><i>Lower Third</i> is a template, a symbol whose named parts each instance can fill in. Its fields are the dynamic text <i>name</i>, the movie clip <i>live</i>, a light with two frames (off and on), and the movie clip <i>medal</i>, whose frames are labeled <i>Bronze</i>, <i>Silver</i> and <i>Gold</i>.</p><p>Behind the name is a dark plate. In this lesson you will make the plate fit any name, and keep the lower third's wipe on and wipe off at their own speed however long it stays up. Click <b>Next</b> to begin.</p>"
+      "text": "<p>Pin a lower third's plate to its name so it stretches to fit, fill in a font, a checkbox and a list, and keep its timing on a longer span.</p>",
+      "tip": "<p><i>Lower Third</i> is a template, a symbol whose named parts each instance can fill in. Its fields are the dynamic text <i>name</i>, the movie clip <i>live</i>, a light with two frames (off and on), and the movie clip <i>medal</i>, whose frames are labeled <i>Bronze</i>, <i>Silver</i> and <i>Gold</i>.</p><p>Behind the name is a dark plate. In this lesson you will make the plate fit any name, and keep the lower third's wipe on and wipe off at their own speed however long it stays up. Click <b>Next</b> to begin.</p>"
     },
     {
       "title": "Go to frame 24",
@@ -88,6 +89,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The lower third wipes on, holds, and wipes off, all in two seconds. Press <kbd>Enter</kbd> again to stop.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true
@@ -111,7 +113,8 @@
     },
     {
       "title": "Well done",
-      "text": "<p>You pinned a plate to a text field so it fits any name, filled in a font, a checkbox and a list, and saw the lower third keep its timing on a longer span.</p><p>Pinned parts can also move with an edge of the text instead: a light that sits just after the name, however long it is. <b>File &gt; Export &gt; Render from Data...</b> renders one version for each row of a spreadsheet.</p>"
+      "text": "<p>You pinned a plate to a text field so it fits any name, filled in a font, a checkbox and a list, and saw the lower third keep its timing on a longer span.</p>",
+      "tip": "<p>Pinned parts can also move with an edge of the text instead: a light that sits just after the name, however long it is. <b>File &gt; Export &gt; Render from Data...</b> renders one version for each row of a spreadsheet.</p>"
     }
   ]
 }

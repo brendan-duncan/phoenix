@@ -85,22 +85,48 @@ std::vector<const fla::SymbolInstance*> instancesOn(const fla::Timeline& timelin
 
 TEST(starter_templates_open_and_hold_their_art)
 {
-    const std::vector<std::string> ids = {"bouncing-ball", "walk-cycle", "lip-sync-head", "title-card"};
+    const std::vector<std::string> ids = {"bouncing-ball", "walk-cycle", "lip-sync-head", "title-card",
+        "animated-logo", "character-reaction", "social-opener", "lower-third", "parallax-landscape", "coastal-loop"};
     for (const std::string& id : ids)
     {
         CHECK(std::filesystem::exists(templatesFolder() / id / "template.json"));
         CHECK(std::filesystem::exists(templatesFolder() / id / "thumbnail.png"));
+        CHECK(std::filesystem::exists(templatesFolder() / id / "preview.gif"));
         ZipReader reader;
         const std::unique_ptr<fla::Document> document = readTemplate(id, reader);
         CHECK(document != nullptr);
-        if (!document || document->timelines.empty())
+        if (!document)
             continue;
-        CHECK(document->width == 1280 && document->height == 720);
+        CHECK(!document->timelines.empty());
+        if (document->timelines.empty())
+            continue;
+        if (id == "social-opener")
+            CHECK(document->width == 720 && document->height == 1280);
+        else
+            CHECK(document->width == 1280 && document->height == 720);
         // Every instance finds its symbol.
         bool resolved = true;
         for (const fla::SymbolInstance* instance : instancesOn(*document->timelines.front()))
             resolved = resolved && instance->symbol != nullptr;
         CHECK(resolved);
+
+        // A transform key must not restart a nested expression, blink or scarf.
+        const std::string animated = id == "character-reaction" ? "Kitten" :
+            id == "lip-sync-head" ? "Face" : id == "walk-cycle" ? "Body" : "";
+        if (!animated.empty())
+        {
+            int keys = 0;
+            for (const fla::Layer* layer : document->timelines.front()->layers)
+                for (const fla::Frame* frame : layer->frames)
+                    for (const fla::Element* element : frame->elements)
+                        if (const auto* instance = dynamic_cast<const fla::SymbolInstance*>(element);
+                            instance && instance->libraryItemName == animated)
+                        {
+                            CHECK(instance->firstFrame == frame->index);
+                            ++keys;
+                        }
+            CHECK(keys > 1);
+        }
     }
 
     // The ball: keyed with eased classic tweens, squashed on the floor.

@@ -45,6 +45,7 @@
     {
       "title": "Lean the body",
       "text": "<p>Click the body and rotate it a little the same way. The whole rig leans together: the arm keeps its pose and the hand stays on the end of it.</p>",
+      "image": "poster.png",
       "target": "stage",
       "wait": {"command": "Rotate"}
     },

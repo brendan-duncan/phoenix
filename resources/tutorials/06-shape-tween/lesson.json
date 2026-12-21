@@ -5,7 +5,7 @@
   "order": 6,
   "guide": "tweens.html",
   "tags": ["Animation"],
-  "start": {"new": {"width": 1280, "height": 720, "fps": 24}},
+  "start": {"document": "start"},
   "final": "final",
   "steps": [
     {
@@ -62,6 +62,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The square slides across and rounds into a circle. Press it again to stop.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },

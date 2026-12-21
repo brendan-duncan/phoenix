@@ -10,7 +10,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>The dinosaur's tail is already boned: four bones inside the tail, on the <i>Armature_1</i> layer. Its poses on frames 10, 20, 30 and 40 swing the first bone, at the tail's base, up and down. The other bones just follow it, stiff as a stick.</p><p>A spring makes a bone lag behind the bones before it, swing past and settle back, as a real tail does.</p>"
+      "text": "<p>Give the bones of a dinosaur's tail springs, so the tail trails, whips and settles on its own while you pose only its base.</p>",
+      "tip": "<p>The dinosaur's tail is already boned: four bones inside the tail, on the <i>Armature_1</i> layer. Its poses on frames 10, 20, 30 and 40 swing the first bone, at the tail's base, up and down. The other bones just follow it, stiff as a stick.</p><p>A spring makes a bone lag behind the bones before it, swing past and settle back, as a real tail does.</p>"
     },
     {
       "title": "Play it",
@@ -50,7 +51,8 @@
     },
     {
       "title": "After the last pose",
-      "text": "<p>Press <kbd>Enter</kbd> to stop, then click frame 56 of <i>Armature_1</i>. The last pose is on frame 40, yet the tail is still swinging here: it settles over the frames after it.</p><p>Phoenix works the swing out once and keeps it in every frame of the armature, whenever you set a spring or change a pose. So the tail moves the same every time, on the stage, in Test Movie and in exports.</p>",
+      "text": "<p>Press <kbd>Enter</kbd> to stop. Click frame <b>56</b> on <i>Armature_1</i>. The final pose was on frame 40. Notice how the tail keeps swinging as it settles.</p>",
+      "tip": "<p>Press <kbd>Enter</kbd> to stop, then click frame 56 of <i>Armature_1</i>. The last pose is on frame 40, yet the tail is still swinging here: it settles over the frames after it.</p><p>Phoenix works the swing out once and keeps it in every frame of the armature, whenever you set a spring or change a pose. So the tail moves the same every time, on the stage, in Test Movie and in exports.</p>",
       "target": "frame:Armature_1:56",
       "wait": {"frame": 56}
     },
@@ -63,12 +65,14 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd> and watch the new swing.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
     {
       "title": "What you did",
-      "text": "<p>You gave three bones springs and let them do the follow-through, while you posed only the tail's base. Springs work on bones inside shapes and on armatures of symbols alike, for tails, antennae, ears and ponytails.</p><p>Try other settings: a <b>Damping</b> of 0 keeps bouncing, 100 settles at once, and a <b>Spring</b> of 0 (None) takes the spring away. FLA files keep the swing in the frames, so it plays as it was saved.</p>"
+      "text": "<p>You gave three bones springs and let them do the follow-through, while you posed only the tail's base.</p>",
+      "tip": "<p>Springs work on bones inside shapes and on armatures of symbols alike, for tails, antennae, ears and ponytails.</p><p>Try other settings: a <b>Damping</b> of 0 keeps bouncing, 100 settles at once, and a <b>Spring</b> of 0 (None) takes the spring away. FLA files keep the swing in the frames, so it plays as it was saved.</p>"
     }
   ]
 }

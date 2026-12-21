@@ -82,11 +82,13 @@
     {
       "title": "Play with it",
       "text": "<p>Click <b>Test</b>. Click <b>Nap</b>: at the end of its bob the pet closes its eyes. Press any key and it wakes. Click <b>Feed</b> and it eats.</p>",
+      "image": "poster.png",
       "target": "widget:statesTest"
     },
     {
       "title": "What you did",
-      "text": "<p>You made the pet interactive with no code: its frame labels became <b>states</b>, the arrows between them <b>transitions</b>, and the Nap button and the keyboard set an <b>input</b> through <b>listeners</b>.</p><p>Phoenix wrote the ActionScript for you, on the first frame of a new <i>States</i> layer, between two marked comment lines. That is what plays in Test Movie, in a published SWF or HTML5 page, and in any other app that opens the file. Each change in the panel writes it again, and is one step that <b>Edit &gt; Undo</b> takes back.</p>"
+      "text": "<p>You made the pet interactive with no code: its frame labels became <b>states</b>, the arrows between them <b>transitions</b>, and the Nap button and the keyboard set an <b>input</b> through <b>listeners</b>.</p>",
+      "tip": "<p>Phoenix wrote the ActionScript for you, on the first frame of a new <i>States</i> layer, between two marked comment lines. That is what plays in Test Movie, in a published SWF or HTML5 page, and in any other app that opens the file. Each change in the panel writes it again, and is one step that <b>Edit &gt; Undo</b> takes back.</p>"
     }
   ]
 }

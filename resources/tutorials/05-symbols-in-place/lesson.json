@@ -85,11 +85,13 @@
     {
       "title": "Choose the tint",
       "text": "<p>Click the <b>Tint</b> swatch to pick the color, and drag the percentage beside it to set how strongly it is applied. <b>Red</b>, <b>Green</b> and <b>Blue</b> set the color by numbers.</p>",
+      "image": "poster.png",
       "target": "label:Properties/Tint"
     },
     {
       "title": "Looping",
-      "text": "<p>A graphic symbol's timeline plays in step with the timeline it sits on. The <b>Looping</b> options say how: <b>Loop</b> repeats it, <b>Play Once</b> stops at its end, and <b>Single Frame</b> holds one frame, set by <b>First</b>. Reverse and ping-pong options play it backward.</p><p>Choose <b>Single Frame</b> now. With one frame in <i>Face</i> it looks the same, but on a symbol of mouth shapes or poses, this is how you pick the one to show.</p>",
+      "text": "<p>Choose <b>Single Frame</b>. The <b>First</b> setting picks the drawing to hold. Face has just one drawing, so it will look the same.</p>",
+      "tip": "<p>A graphic symbol's timeline plays in step with the timeline it sits on. The <b>Looping</b> options say how: <b>Loop</b> repeats it, <b>Play Once</b> stops at its end, and <b>Single Frame</b> holds one frame, set by <b>First</b>. Reverse and ping-pong options play it backward.</p><p>Choose <b>Single Frame</b> now. With one frame in <i>Face</i> it looks the same, but on a symbol of mouth shapes or poses, this is how you pick the one to show.</p>",
       "target": "label:Properties/Options",
       "wait": {"command": "Looping"}
     },

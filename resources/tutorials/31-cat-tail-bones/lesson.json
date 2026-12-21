@@ -97,12 +97,14 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The tail sweeps up.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
     {
       "title": "What you did",
-      "text": "<p>You boned a plain shape and posed it, then changed which bones some of its points follow. Every frame of the armature is bent again from frame 1 when you bind, and each bind is one step to undo.</p><p>With the Bind tool, a click on a point binds it to the chosen bone as well as to those it follows, <kbd>Ctrl</kbd>-click unbinds it, and <kbd>Shift</kbd>-click does one or the other. A square follows one bone, a triangle several, and a red outline none. The second joint, higher up, can be rounded the same way.</p>"
+      "text": "<p>You boned a plain shape and posed it, then changed which bones some of its points follow.</p>",
+      "tip": "<p>Every frame of the armature is bent again from frame 1 when you bind, and each bind is one step to undo.</p><p>With the Bind tool, a click on a point binds it to the chosen bone as well as to those it follows, <kbd>Ctrl</kbd>-click unbinds it, and <kbd>Shift</kbd>-click does one or the other. A square follows one bone, a triangle several, and a red outline none. The second joint, higher up, can be rounded the same way.</p>"
     }
   ]
 }

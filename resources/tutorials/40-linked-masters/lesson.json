@@ -14,7 +14,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>On a show, the same character appears in many shots. When the design changes, nobody wants to redraw it in every one. Instead, the character lives in a <i>master file</i>, and each shot links its copy to it. Change the master, update the shot, and the shot follows.</p><p>This document is a shot: <i>Pip</i>, a graphic symbol, hops across a meadow. You will make a master file for Pip, link the shot to it, play the art director and change the master, then bring the change into the shot.</p>"
+      "text": "<p>Keep a character in one master file and link it into a shot, then change the master and update the shot to match.</p>",
+      "tip": "<p>On a show, the same character appears in many shots. When the design changes, nobody wants to redraw it in every one. Instead, the character lives in a <i>master file</i>, and each shot links its copy to it. Change the master, update the shot, and the shot follows.</p><p>This document is a shot: <i>Pip</i>, a graphic symbol, hops across a meadow. You will make a master file for Pip, link the shot to it, play the art director and change the master, then bring the change into the shot.</p>"
     },
     {
       "title": "Play it",
@@ -26,7 +27,8 @@
     },
     {
       "title": "Make the master file",
-      "text": "<p>Press <kbd>Enter</kbd> again to stop. A master is any file with Pip in its library, so the quickest way to make one is to save a copy of this document.</p><p>Choose <b>File &gt; Save As...</b>. Make a new folder for the show, called <i>Pip show</i> (in your Documents folder, say), go into it, name the file <i>Pip</i> and click <b>Save</b>. The window's title now reads <i>Pip</i>.</p>",
+      "text": "<p>Press <kbd>Enter</kbd> to stop. Choose <b>File &gt; Save As...</b> and create a folder named <b>Pip show</b>. Open that folder, name the file <b>Pip</b> and click <b>Save</b>.</p>",
+      "tip": "<p>Press <kbd>Enter</kbd> again to stop. A master is any file with Pip in its library, so the quickest way to make one is to save a copy of this document.</p><p>Choose <b>File &gt; Save As...</b>. Make a new folder for the show, called <i>Pip show</i> (in your Documents folder, say), go into it, name the file <i>Pip</i> and click <b>Save</b>. The window's title now reads <i>Pip</i>.</p>",
       "target": "menu:File/Save As..."
     },
     {
@@ -36,7 +38,8 @@
     },
     {
       "title": "Link Pip to the master",
-      "text": "<p>In the <b>Library</b> panel, right-click <i>Pip</i> and choose <b>Link to Master File...</b>. Choose <i>Pip</i> in the <i>Pip show</i> folder and click <b>Open</b>. Phoenix lists the master's symbols with <i>Pip</i> already picked: click <b>OK</b>.</p><p>When Phoenix offers to update Pip from the master now, click <b>No</b>: the master is the same as the shot for now. In the Library, Pip's type reads <b>Graphic (linked)</b>.</p>",
+      "text": "<p>Right-click <b>Pip</b> in the Library and choose <b>Link to Master File...</b>. Open <b>Pip</b> in <b>Pip show</b>. Confirm the selected symbol with <b>OK</b>.</p><p>Choose <b>No</b> when offered an update. Look for <b>Graphic (linked)</b> in the Library.</p>",
+      "tip": "<p>In the <b>Library</b> panel, right-click <i>Pip</i> and choose <b>Link to Master File...</b>. Choose <i>Pip</i> in the <i>Pip show</i> folder and click <b>Open</b>. Phoenix lists the master's symbols with <i>Pip</i> already picked: click <b>OK</b>.</p><p>When Phoenix offers to update Pip from the master now, click <b>No</b>: the master is the same as the shot for now. In the Library, Pip's type reads <b>Graphic (linked)</b>.</p>",
       "target": "dock:Library",
       "wait": {
         "command": "Link to Master"
@@ -74,6 +77,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>. Pip hops across in the new blue scarf, on every frame of the shot.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true
@@ -81,7 +85,8 @@
     },
     {
       "title": "What you did",
-      "text": "<p>You kept a character in a master file, linked a shot's copy to it, and brought a design change from the master into the shot. In the shot, Pip is still an ordinary symbol, so the shot opens and plays without the master; it only remembers where Pip came from.</p><p>A real master usually holds just the character, its rig and the symbols inside it; those come along on an update too. With many linked symbols, right-click anywhere in the Library and choose <b>Update All Linked Items</b>. <b>Change Master File...</b> links a symbol elsewhere, and <b>Unlink from Master</b> lets it go its own way.</p><p>To bring a change into a whole episode at once, update every shot from the command line: <code>Phoenix batch \"Pip show\" --update-links --save</code>.</p>"
+      "text": "<p>You kept a character in a master file, linked a shot's copy to it, and brought a design change from the master into the shot.</p>",
+      "tip": "<p>In the shot, Pip is still an ordinary symbol, so the shot opens and plays without the master; it only remembers where Pip came from.</p><p>A real master usually holds just the character, its rig and the symbols inside it; those come along on an update too. With many linked symbols, right-click anywhere in the Library and choose <b>Update All Linked Items</b>. <b>Change Master File...</b> links a symbol elsewhere, and <b>Unlink from Master</b> lets it go its own way.</p><p>To bring a change into a whole episode at once, update every shot from the command line: <code>Phoenix batch \"Pip show\" --update-links --save</code>.</p>"
     }
   ]
 }

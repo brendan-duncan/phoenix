@@ -4,7 +4,7 @@
   "minutes": 7,
   "order": 3,
   "tags": ["Getting Started", "Drawing"],
-  "start": {"new": {"width": 1280, "height": 720, "fps": 24}},
+  "start": {"document": "start"},
   "final": "final",
   "steps": [
     {
@@ -117,6 +117,7 @@
     {
       "title": "Merge artwork goes underneath",
       "text": "<p>The oval went <b>under</b> the rectangle, although you drew it last. On a layer, merge artwork always sits below the layer's drawing objects, groups and symbols.</p><p>To put a shape over an object, draw it on a layer above, or make it an object too.</p>",
+      "image": "poster.png",
       "target": "stage"
     },
     {

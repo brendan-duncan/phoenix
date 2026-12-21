@@ -1,7 +1,6 @@
 """Makes each built-in lesson's thumbnail: its final document, rendered with
 no window, as a small looping GIF (thumbnail.gif in the lesson's folder),
-which the Tutorials window shows beside the lesson and plays when it is
-picked.
+plus a still poster for the list. The website gets the same previews.
 
     python tools/lesson_thumbnails.py [path/to/Phoenix.exe] [lesson-id ...]
 
@@ -21,7 +20,17 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LESSONS = os.path.join(ROOT, 'resources', 'tutorials')
-SIZE = (240, 135)
+SIZE = (640, 360)
+# Pick a readable moment for the list, independent of playback timing.
+# Values are fractions of the sampled timeline, before GIF optimization.
+POSTERS = {
+    '01-first-animation': .50, '04-frame-by-frame': .7, '06-shape-tween': .62,
+    '08-masks': .5, '13-draw-on': 1, '14-animated-title': .85, '15-particles': .78,
+    '16-matte-reveal': 1, '19-motion-blur-echo': .54, '20-glow-and-wipes': 1,
+    '21-dashes-and-text-path': .66, '24-3d-cards': .45, '26-template-fit': .75,
+    '30-robot-arm': .6, '37-multiplane-camera': .7, '40-linked-masters': .68,
+    '41-x-sheet': .58,
+}
 MOST_FRAMES = 36
 LONGEST_SECONDS = 4.0
 COLORS = 128
@@ -61,13 +70,13 @@ def fitted(frame):
 
 def render(exe, document, fps):
     work = tempfile.mkdtemp(prefix='phoenix-thumb-')
-    env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+    env = dict(os.environ, QT_QPA_PLATFORM='offscreen', PHOENIX_STAGE_RENDERER='cpu')
     qt = os.environ.get('QT_PLUGIN_PLATFORMS')
     if qt:
         env['QT_QPA_PLATFORM_PLUGIN_PATH'] = qt
     try:
         subprocess.run([exe, '--export-movie', document, os.path.join(work, 'f.png')], env=env,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600, check=False)
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=600, check=True)
         names = sorted(n for n in os.listdir(work) if n.endswith('.png'))
         if not names:
             return []
@@ -103,6 +112,15 @@ def main():
         except (OSError, ValueError):
             continue
         document = final_of(folder, lesson)
+        web = os.path.join(ROOT, 'website', 'assets', 'tutorials', 'thumbs')
+        if name == '02-workspace-tour':
+            shot = os.path.join(ROOT, 'website', 'assets', 'shots', 'workspace-annotated.webp')
+            if os.path.isfile(shot):
+                poster = fitted(Image.open(shot))
+                poster.save(os.path.join(folder, 'thumbnail.png'), optimize=True)
+                if os.path.isdir(web):
+                    poster.save(os.path.join(web, name + '.png'), optimize=True)
+                continue
         if not document:
             print(f'{name}: no final, thumbnail left as it is')
             continue
@@ -117,6 +135,11 @@ def main():
         frames, seconds = made
         path = os.path.join(folder, 'thumbnail.gif')
         save_gif(frames, seconds, path)
+        poster = frames[round(POSTERS.get(name, .5) * (len(frames) - 1))]
+        poster.save(os.path.join(folder, 'poster.png'), optimize=True)
+        if os.path.isdir(web):
+            shutil.copyfile(path, os.path.join(web, name + '.gif'))
+            poster.save(os.path.join(web, name + '.webp'), quality=92)
         print(f'{name}: {len(frames)} frames, {os.path.getsize(path) // 1024} KB')
 
 

@@ -33,6 +33,7 @@
     {
       "title": "Another one",
       "text": "<p>Press <kbd>Ctrl</kbd>+<kbd>D</kbd> to duplicate the instance, drag the copy up the stage, and give it other words and another color. The symbol is the same; each instance keeps its own.</p>",
+      "image": "poster.png",
       "wait": {
         "command": "Template Fields"
       }

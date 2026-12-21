@@ -4,7 +4,7 @@
   "minutes": 8,
   "order": 4,
   "tags": ["Animation", "Drawing"],
-  "start": {"new": {"width": 1280, "height": 720, "fps": 12}},
+  "start": {"document": "start"},
   "final": "final",
   "steps": [
     {
@@ -31,7 +31,7 @@
     },
     {
       "title": "A blank keyframe",
-      "text": "<p>Press <kbd>F7</kbd>, or choose <b>Insert &gt; Timeline &gt; Blank Keyframe</b>. Frame 2 is now a keyframe of its own, with nothing on it: the stage is empty.</p>",
+      "text": "<p>Press <kbd>F7</kbd>, or choose <b>Insert &gt; Timeline &gt; Blank Keyframe</b>. Frame 2 is now a keyframe of its own, with nothing on it: the drawing layer is empty.</p>",
       "target": "menu:Insert/Timeline/Blank Keyframe",
       "wait": {"command": "Insert Blank Keyframe"}
     },
@@ -43,6 +43,7 @@
     {
       "title": "Frame 2: falling",
       "text": "<p>Draw the ball again, lower down and a little to the right of the faint one.</p>",
+      "image": "checkpoint.png",
       "target": "stage:280,260,160,160",
       "wait": {"command": "Oval"}
     },
@@ -124,6 +125,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click <b>Play</b>. Turn the onion skin off to see the ball move cleanly. Press <kbd>Enter</kbd> again to stop.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },

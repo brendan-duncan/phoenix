@@ -62,6 +62,7 @@
     {
       "title": "Repeat it in a circle",
       "text": "<p>Add <b>Repeat in a Circle</b>. The logo becomes a ring of copies, all beating and wiggling together: the pulse and wiggle above it ran once, and the ring copies the result.</p>",
+      "image": "poster.png",
       "target": "widget:behaviorsAdd",
       "wait": {
         "command": "Add Behavior"

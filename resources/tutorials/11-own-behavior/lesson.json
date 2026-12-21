@@ -39,6 +39,7 @@
     {
       "title": "Add it",
       "text": "<p>Back in Phoenix, click <b>Add Behavior</b> and choose <b>Drift</b>, now in the list. Play: the ball drifts right, bobbing.</p>",
+      "image": "poster.png",
       "target": "widget:behaviorsAdd",
       "wait": {
         "command": "Add Behavior"

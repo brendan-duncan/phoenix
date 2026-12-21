@@ -62,6 +62,7 @@
     {
       "title": "Play it again",
       "text": "<p>Click the <b>Timeline</b> tab and press <kbd>Enter</kbd>. The ball now starts gently, speeds up across the middle and settles at the end.</p>",
+      "image": "poster.png",
       "wait": {"playing": true}
     },
     {

@@ -27,6 +27,7 @@
     {
       "title": "Make it a mask",
       "text": "<p>Right-click the <i>Spotlight</i> layer's name and choose <b>Mask</b>.</p><p>The <i>Picture</i> layer below becomes masked by it, and both layers are locked.</p>",
+      "image": "checkpoint.png",
       "target": "layer:Spotlight",
       "wait": {"command": "Mask"}
     },
@@ -72,6 +73,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The spotlight sweeps across and reveals the picture as it goes.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },

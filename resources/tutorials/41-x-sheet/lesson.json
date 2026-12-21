@@ -15,7 +15,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>On paper, animators time a scene on an exposure sheet, or X-sheet: a column for each layer, a row for each frame, and in each cell the number of the drawing shown there. Phoenix has one too, and you can type the timing straight into it.</p><p>Pip, the orange creature, has four drawings: sitting, crouched, stretched up and at the top of a hop. They sit one per frame at the start of the <i>Pip</i> layer, like a page of drawings. The <i>Dust</i> layer has two puffs of dust. You will time them into a hop with some weight to it.</p>"
+      "text": "<p>Time Pip's hop in the X-sheet. You have four drawings of Pip and two puffs of dust. Reuse the drawings on the way down and hold the landing for weight.</p>",
+      "tip": "<p>On paper, animators time a scene on an exposure sheet, or X-sheet: a column for each layer, a row for each frame, and in each cell the number of the drawing shown there. Phoenix has one too, and you can type the timing straight into it.</p><p>Pip, the orange creature, has four drawings: sitting, crouched, stretched up and at the top of a hop. They sit one per frame at the start of the <i>Pip</i> layer, like a page of drawings. The <i>Dust</i> layer has two puffs of dust. You will time them into a hop with some weight to it.</p>"
     },
     {
       "title": "Play it",
@@ -35,7 +36,8 @@
     },
     {
       "title": "Read the sheet",
-      "text": "<p>Each layer is a column: <i>Dust</i>, <i>Pip</i> and <i>Ground</i>. Each row is a frame, numbered down the left. A bold number starts a drawing, and the line below it means that drawing holds. An <b>x</b> means nothing shows.</p><p>The X-sheet numbers each layer's drawings in the order they first appear. Pip's are <b>1</b> sitting, <b>2</b> crouched, <b>3</b> stretched and <b>4</b> at the top; row 5 shows drawing 1 again, held to the end. The dust puffs are <b>1</b> and <b>2</b>.</p>",
+      "text": "<p>The columns are Dust, Pip and Ground. Each row is a frame. A number starts a drawing, a vertical line holds it and an x leaves it blank.</p><p>Find Pip sitting (1), crouched (2), stretched (3) and at the top (4).</p>",
+      "tip": "<p>Each layer is a column: <i>Dust</i>, <i>Pip</i> and <i>Ground</i>. Each row is a frame, numbered down the left. A bold number starts a drawing, and the line below it means that drawing holds. An <b>x</b> means nothing shows.</p><p>The X-sheet numbers each layer's drawings in the order they first appear. Pip's are <b>1</b> sitting, <b>2</b> crouched, <b>3</b> stretched and <b>4</b> at the top; row 5 shows drawing 1 again, held to the end. The dust puffs are <b>1</b> and <b>2</b>.</p>",
       "target": "dock:X-Sheet"
     },
     {
@@ -53,12 +55,15 @@
     },
     {
       "title": "Hang at the top, then come down",
-      "text": "<p>Drawing 4 is the top of the hop. Let Pip hang there for four frames: press <kbd>Enter</kbd> three times, past rows 18, 19 and 20.</p><p>Then bring Pip down through the same drawings: on row 21 type <kbd>3</kbd> and <kbd>Enter</kbd>, press <kbd>Enter</kbd>, on row 23 type <kbd>2</kbd> and <kbd>Enter</kbd>, press <kbd>Enter</kbd>, and on row 25 type <kbd>1</kbd> and <kbd>Enter</kbd>. Pip lands squashed on drawing 2 and sits back up on drawing 1.</p>",
+      "text": "<p>Press <kbd>Enter</kbd> three times to hold drawing 4 through row 20.</p><p>Row 21 &nbsp; <kbd>3</kbd> <kbd>Enter</kbd> <kbd>Enter</kbd><br>Row 23 &nbsp; <kbd>2</kbd> <kbd>Enter</kbd> <kbd>Enter</kbd><br>Row 25 &nbsp; <kbd>1</kbd> <kbd>Enter</kbd></p>",
+      "tip": "<p>Drawing 4 is the top of the hop. Let Pip hang there for four frames: press <kbd>Enter</kbd> three times, past rows 18, 19 and 20.</p><p>Then bring Pip down through the same drawings: on row 21 type <kbd>3</kbd> and <kbd>Enter</kbd>, press <kbd>Enter</kbd>, on row 23 type <kbd>2</kbd> and <kbd>Enter</kbd>, press <kbd>Enter</kbd>, and on row 25 type <kbd>1</kbd> and <kbd>Enter</kbd>. Pip lands squashed on drawing 2 and sits back up on drawing 1.</p>",
+      "image": "checkpoint.png",
       "target": "dock:X-Sheet"
     },
     {
       "title": "Clear the page of drawings",
-      "text": "<p>Rows 2 to 5 still flicker through the drawings. Scroll back up, click the <i>Pip</i> cell in row 5 and press <kbd>Delete</kbd>. That keyframe goes, and drawing 4 above it now holds down to row 12.</p><p>Press the <kbd>Up</kbd> arrow and <kbd>Delete</kbd> three more times, for rows 4, 3 and 2. Drawing 1 now holds from row 1 to row 12. Row 1 has nothing before it to hold, so <kbd>Delete</kbd> leaves it alone.</p>",
+      "text": "<p>Click Pip on row <b>5</b> and press <kbd>Delete</kbd>. Press <kbd>Up</kbd> then <kbd>Delete</kbd> three more times to clear rows 4, 3 and 2. Drawing 1 now holds through row 12.</p>",
+      "tip": "<p>Rows 2 to 5 still flicker through the drawings. Scroll back up, click the <i>Pip</i> cell in row 5 and press <kbd>Delete</kbd>. That keyframe goes, and drawing 4 above it now holds down to row 12.</p><p>Press the <kbd>Up</kbd> arrow and <kbd>Delete</kbd> three more times, for rows 4, 3 and 2. Drawing 1 now holds from row 1 to row 12. Row 1 has nothing before it to hold, so <kbd>Delete</kbd> leaves it alone.</p>",
       "target": "dock:X-Sheet"
     },
     {
@@ -77,6 +82,7 @@
     {
       "title": "Play it",
       "text": "<p>Click the play button in the timeline header. (While the X-Sheet has the keyboard, <kbd>Enter</kbd> moves its cursor instead.) Pip sits, crouches, springs up, hangs at the top, lands in a puff of dust and settles.</p><p>The timeline shows the same timing: a keyframe wherever you typed a number, every second frame through the hop.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true
@@ -84,7 +90,8 @@
     },
     {
       "title": "What you did",
-      "text": "<p>You timed a scene by typing in the X-sheet: a number exposes that drawing, <kbd>Enter</kbd> on its own lets the drawing above hold, <kbd>X</kbd> shows nothing, and <kbd>Delete</kbd> clears a keyframe so the one before holds on. Each number you type is one step that <b>Edit &gt; Undo</b> takes back.</p><p>You used only four drawings for a hop of seven keyframes: the X-sheet copies a drawing to each cell you give its number. On a layer that shows a graphic symbol, the numbers are the symbol's frames instead, so typing <kbd>3</kbd> shows its frame 3.</p>"
+      "text": "<p>You timed a scene by typing in the X-sheet: a number exposes that drawing, <kbd>Enter</kbd> on its own lets the drawing above hold, <kbd>X</kbd> shows nothing, and <kbd>Delete</kbd> clears a keyframe so the one before holds on.</p>",
+      "tip": "<p>Each number you type is one step that <b>Edit &gt; Undo</b> takes back.</p><p>You used only four drawings for a hop of seven keyframes: the X-sheet copies a drawing to each cell you give its number. On a layer that shows a graphic symbol, the numbers are the symbol's frames instead, so typing <kbd>3</kbd> shows its frame 3.</p>"
     }
   ]
 }

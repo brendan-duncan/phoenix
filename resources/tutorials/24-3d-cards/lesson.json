@@ -97,6 +97,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. As the ace swings round it catches the lamp, brightest as it faces it and darker as it turns away. Press <kbd>Enter</kbd> again to stop.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true

@@ -13,6 +13,8 @@
 #include <QAbstractButton>
 #include <QButtonGroup>
 #include <QGridLayout>
+#include <QStyledItemDelegate>
+#include <QLineEdit>
 #include <QAction>
 #include <QApplication>
 #include <QDateTime>
@@ -681,6 +683,13 @@ TutorialStepWindow::TutorialStepWindow(QWidget* window)
     _image->hide();
     layout->addWidget(_image);
 
+    _more = new QPushButton("Learn More", card);
+    _more->setFlat(true);
+    connect(_more, &QPushButton::clicked, this, [this]() {
+        modal::information(this, _title->text(), _more->property("tip").toString());
+    });
+    layout->addWidget(_more, 0, Qt::AlignLeft);
+
     _problem = new QLabel(card);
     _problem->setWordWrap(true);
     _problem->setStyleSheet("color: rgb(255, 160, 60);");
@@ -717,12 +726,14 @@ void TutorialStepWindow::show(const QString& lesson, const TutorialStep& step, i
 {
     _lesson->setText(lesson);
     _title->setText(step.title);
+    _more->setProperty("tip", withKeyCaps(step.tip, palette()));
+    _more->setVisible(!step.tip.isEmpty());
     QString text = withKeyCaps(step.text, palette());
     if (waits)
     {
         QColor faded = palette().color(QPalette::WindowText);
         faded.setAlpha(150);
-        text += QString("<p style=\"color:%1;\"><i>Do it in Phoenix and the lesson moves on, or click Next.</i></p>")
+        text += QString("<p style=\"color:%1;\"><i>Complete this step to continue, or click Next to skip.</i></p>")
                     .arg(faded.name(QColor::HexArgb));
     }
     _text->setText(text);
@@ -789,15 +800,21 @@ void TutorialStepWindow::setProblem(const QString& problem)
 
 void TutorialStepWindow::placeBeside(const QRect& target)
 {
-    if (_placedByHand)
-    {
-        // Kept where it was put, as long as that is on a screen.
-        if (QGuiApplication::screenAt(geometry().center()))
-            return;
-        _placedByHand = false;
-    }
     adjustSize();
     const QSize size = frameGeometry().size();
+    if (_placedByHand)
+    {
+        // A checkpoint can make the next step taller. Keep the navigation
+        // buttons on screen if the reader placed the window near an edge.
+        if (const QScreen* screen = QGuiApplication::screenAt(frameGeometry().topLeft()))
+        {
+            const QRect available = screen->availableGeometry();
+            move(std::clamp(x(), available.left(), std::max(available.left(), available.right() - size.width() + 1)),
+                std::clamp(y(), available.top(), std::max(available.top(), available.bottom() - size.height() + 1)));
+            return;
+        }
+        _placedByHand = false;
+    }
     QWidget* window = parentWidget();
     const QRect area = window ? window->frameGeometry() : QRect();
     QScreen* screen = QGuiApplication::screenAt(target.isEmpty() ? area.center() : target.center());
@@ -1162,17 +1179,75 @@ void TutorialRunner::unwatch()
 
 // Help > Tutorials -------------------------------------------------------
 
+namespace {
+
+class LessonRow final : public QStyledItemDelegate
+{
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex&) const override
+    {
+        return QSize(400, std::max(100, option.fontMetrics.height() * 4 + 24));
+    }
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+    {
+        painter->save();
+        const QRect row = option.rect;
+        const bool selected = option.state & QStyle::State_Selected;
+        const auto& palette = option.palette;
+        if (selected || (option.state & QStyle::State_MouseOver))
+        {
+            QColor tint = palette.highlight().color();
+            tint.setAlpha(selected ? 46 : 20);
+            painter->fillRect(row, tint);
+        }
+        if (selected)
+            painter->fillRect(QRect(row.left(), row.top(), 4, row.height()), palette.highlight());
+        const QRect image(row.left() + 12, row.center().y() - 40, 144, 81);
+        index.data(Qt::DecorationRole).value<QIcon>().paint(painter, image);
+        const QRect copy = row.adjusted(170, 9, -14, -9);
+        const auto lines = index.data().toString().split('\n');
+        QFont title = option.font;
+        title.setBold(true);
+        title.setPointSizeF(title.pointSizeF() * 1.1);
+        painter->setFont(title);
+        painter->setPen(palette.text().color());
+        const int h = option.fontMetrics.height();
+        painter->drawText(copy.adjusted(0, 0, 0, -h - 10), Qt::AlignVCenter | Qt::TextWordWrap, lines.first());
+        painter->setFont(option.font);
+        painter->drawText(copy.adjusted(0, copy.height() - h - 10, 0, -10), Qt::AlignVCenter,
+            option.fontMetrics.elidedText(lines.value(1), Qt::ElideRight, copy.width()));
+        const QRect track(copy.left(), copy.bottom() - 3, copy.width(), 3);
+        painter->fillRect(track, palette.mid());
+        painter->fillRect(QRect(track.topLeft(), QSize(qRound(track.width() * index.data(Qt::UserRole + 6).toDouble()), 3)),
+            palette.highlight());
+        painter->restore();
+    }
+};
+
+} // namespace
+
 TutorialsDialog::TutorialsDialog(QWidget* parent)
     : QDialog(parent)
 {
     setWindowTitle("Tutorials");
-    resize(860, 560);
+    resize(980, 660);
     QVBoxLayout* layout = new QVBoxLayout(this);
-    QLabel* intro = new QLabel("Each lesson walks through a task in Phoenix. A small window tells you what to do, "
-                               "and the control to use is circled. Lessons work on a new document of their own.",
-        this);
-    intro->setWordWrap(true);
-    layout->addWidget(intro);
+    layout->setContentsMargins(18, 14, 18, 14);
+    layout->setSpacing(10);
+    auto* heading = new QHBoxLayout;
+    auto* intro = new QLabel("<h2>Learn Phoenix</h2>", this);
+    heading->addWidget(intro);
+    heading->addStretch();
+    auto* search = new QLineEdit(this);
+    search->setPlaceholderText("Search lessons");
+    search->setAccessibleName("Search lessons");
+    search->setClearButtonEnabled(true);
+    search->setMinimumWidth(240);
+    heading->addWidget(search);
+    layout->addLayout(heading);
 
     QStringList problems;
     const std::vector<TutorialLesson> lessons = tutorials::allLessons(&problems);
@@ -1215,13 +1290,20 @@ TutorialsDialog::TutorialsDialog(QWidget* parent)
 
     QHBoxLayout* middle = new QHBoxLayout();
     _list = new QListWidget(this);
-    _list->setIconSize(QSize(128, 72));
+    _list->setItemDelegate(new LessonRow(_list));
+    _list->setIconSize(QSize(144, 81));
+    _list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    _list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    _list->setMinimumWidth(410);
+    _list->setMouseTracking(true);
+    _list->setAccessibleName("Lessons");
+    middle->setSpacing(18);
     _list->setSpacing(2);
     middle->addWidget(_list, 3);
     // The lesson picked: its picture playing, its name and what it does.
     QVBoxLayout* side = new QVBoxLayout();
     _picture = new QLabel(this);
-    _picture->setFixedSize(320, 180);
+    _picture->setFixedSize(386, 218);
     _picture->setAlignment(Qt::AlignCenter);
     _picture->setStyleSheet("QLabel { background: palette(base); border: 1px solid palette(mid); }");
     side->addWidget(_picture);
@@ -1231,12 +1313,22 @@ TutorialsDialog::TutorialsDialog(QWidget* parent)
     bold.setBold(true);
     bold.setPointSizeF(bold.pointSizeF() * 1.15);
     _title->setFont(bold);
+    _title->setFixedWidth(386);
     side->addWidget(_title);
     _summary = new QLabel(this);
     _summary->setWordWrap(true);
     _summary->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-    _summary->setFixedWidth(320);
+    _summary->setFixedWidth(386);
     side->addWidget(_summary);
+    auto* playback = new QPushButton("Pause preview", this);
+    connect(playback, &QPushButton::clicked, this, [this, playback]() {
+        if (!_movie)
+            return;
+        const bool playing = _movie->state() == QMovie::Running;
+        _movie->setPaused(playing);
+        playback->setText(playing ? "Play preview" : "Pause preview");
+    });
+    side->addWidget(playback, 0, Qt::AlignLeft);
     side->addStretch(1);
     middle->addLayout(side, 0);
     layout->addLayout(middle, 1);
@@ -1260,9 +1352,13 @@ TutorialsDialog::TutorialsDialog(QWidget* parent)
         item->setData(Qt::UserRole + 3, lesson.tags);
         item->setData(Qt::UserRole + 4, lesson.thumbnail);
         item->setData(Qt::UserRole + 5, lesson.title);
-        // In the list, still: its middle frame, which shows more than the
-        // first (a line not yet drawn on); the one picked plays.
-        if (!lesson.thumbnail.isEmpty())
+        const int total = static_cast<int>(lesson.steps.size());
+        item->setData(Qt::UserRole + 6, done ? 1.0 : std::clamp(double(reached) / std::max(1, total), 0.0, 1.0));
+        item->setToolTip(lesson.title + "\n" + status);
+        const QPixmap poster(QDir(lesson.folder).filePath("poster.png"));
+        if (!poster.isNull())
+            item->setIcon(QIcon(poster));
+        else if (!lesson.thumbnail.isEmpty())
         {
             // Read through to it: a GIF's frames build on the ones before.
             QImageReader reader(lesson.thumbnail);
@@ -1280,11 +1376,8 @@ TutorialsDialog::TutorialsDialog(QWidget* parent)
         }
     }
 
-    QLabel* own = new QLabel(QString("<small>Lessons of your own go in <a href=\"%1\">%2</a>, a folder each with its "
-                                     "lesson.json.</small>")
-                                 .arg(QUrl::fromLocalFile(tutorials::userFolder()).toString(),
-                                     QDir::toNativeSeparators(tutorials::userFolder()).toHtmlEscaped()),
-        this);
+    auto* own = new QLabel("<a href=\"folder\">Open custom lessons folder</a>", this);
+    own->setToolTip(QDir::toNativeSeparators(tutorials::userFolder()));
     own->setWordWrap(true);
     connect(own, &QLabel::linkActivated, this, [](const QString& link) {
         QDir().mkpath(QUrl(link).toLocalFile());
@@ -1322,10 +1415,12 @@ TutorialsDialog::TutorialsDialog(QWidget* parent)
             accept();
         }
     });
-    connect(_list, &QListWidget::currentItemChanged, this, [this, start, result](QListWidgetItem* item) {
+    connect(_list, &QListWidget::currentItemChanged, this, [this, start, result, playback](QListWidgetItem* item) {
         start->setEnabled(item != nullptr);
         result->setEnabled(item && item->data(Qt::UserRole + 2).toBool());
         preview(item);
+        playback->setVisible(_movie && _movie->frameCount() > 1);
+        playback->setText("Pause preview");
         if (item)
             start->setText(tutorials::finished(item->data(Qt::UserRole).toString()) ? "Start Again" : "Start");
     });
@@ -1336,6 +1431,10 @@ TutorialsDialog::TutorialsDialog(QWidget* parent)
     layout->addWidget(buttons);
     if (_list->count() > 0)
         _list->setCurrentRow(0);
+    connect(search, &QLineEdit::textChanged, this, [this](const QString& query) {
+        _list->setProperty("query", query.trimmed());
+        filterBy(QSettings().value("tutorialsTag").toString());
+    });
     // The tag chosen last time.
     const QString remembered = QSettings().value("tutorialsTag").toString();
     filterBy(tags.contains(remembered) ? remembered : QString());
@@ -1345,21 +1444,29 @@ void TutorialsDialog::filterBy(const QString& tag)
 {
     for (QToolButton* button : _tagButtons)
         button->setChecked(button->property("tag").toString() == tag);
+    const QString query = _list->property("query").toString();
     QListWidgetItem* first = nullptr;
     for (int row = 0; row < _list->count(); ++row)
     {
         QListWidgetItem* item = _list->item(row);
-        const bool shown = tag.isEmpty() || item->data(Qt::UserRole + 3).toStringList().contains(tag);
+        const bool shown = (tag.isEmpty() || item->data(Qt::UserRole + 3).toStringList().contains(tag)) &&
+            (item->text() + " " + item->data(Qt::UserRole + 1).toString()).contains(query, Qt::CaseInsensitive);
         item->setHidden(!shown);
         if (shown && !first)
             first = item;
     }
-    QSettings().setValue("tutorialsTag", tag);
+    if (QSettings().value("tutorialsTag").toString() != tag)
+        QSettings().setValue("tutorialsTag", tag);
     // The one picked stays picked if it still shows.
     if (!_list->currentItem() || _list->currentItem()->isHidden())
         _list->setCurrentItem(first);
     if (!first)
+    {
+        _list->setCurrentItem(nullptr);
         preview(nullptr);
+        _title->setText("No matching lessons");
+        _summary->setText("Try a shorter search or choose All.");
+    }
 }
 
 void TutorialsDialog::preview(QListWidgetItem* item)

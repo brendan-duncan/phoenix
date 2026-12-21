@@ -1,6 +1,6 @@
 {
   "title": "Bouncing Ball",
-  "summary": "A ball bouncing in place, a one-second cycle: it eases into the floor, squashes, stretches as it leaves and slows at the top. Its shadow grows as it falls.",
+  "summary": "Retiming a bounce starts with the landing. Scrub through the squash, stretch and shadow on this one-second loop.",
   "order": 1,
   "thumbnailFrame": 11
 }

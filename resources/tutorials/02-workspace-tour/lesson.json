@@ -8,7 +8,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>This lesson is a quick walk around the Phoenix window, so you know where everything is before you start animating.</p><p>Phoenix has opened a new document to look around in. Most steps just point something out: read them and click <b>Next</b>. A few ask you to try something, and move on by themselves when you do.</p>"
+      "text": "<p>This lesson is a quick walk around the Phoenix window, so you know where everything is before you start animating.</p><p>Phoenix has opened a new document to look around in. Most steps just point something out: read them and click <b>Next</b>. A few ask you to try something, and move on by themselves when you do.</p>",
+      "image": "thumbnail.png"
     },
     {
       "title": "The toolbox",

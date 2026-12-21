@@ -1,0 +1,76 @@
+.learning-filters:not([hidden]) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0 16px;
+}
+.learning-filters input, .learning-filters select {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 12px;
+  min-width: 0;
+}
+.learning-filters input { flex: 1 1 215px; }
+.learning-filters output { color: var(--muted); font-size: 14px; }
+.learning-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  gap: 20px;
+  margin-bottom: 30px;
+}
+.learning-card:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+.learning-art { position: relative; }
+.learning-art img { width: 100%; height: auto; display: block; }
+.learning-art button {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  width: 42px;
+  height: 42px;
+  color: white;
+  background: rgba(11, 20, 37, .86);
+  border: 1px solid #ffffff88;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.learning-art button::before {
+  content: "";
+  border-left: 13px solid;
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
+  margin-left: 3px;
+}
+.learning-art button[aria-pressed="true"]::before {
+  margin: 0;
+  width: 13px;
+  height: 13px;
+  background: currentColor;
+  border: 0;
+}
+.learning-art button:hover, .learning-art button:focus-visible {
+  background: #b33a06;
+  outline: 2px solid white;
+}
+.learning-copy { display: flex; flex-direction: column; flex: 1; padding: 16px 18px 18px; }
+.learning-copy small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0 0 6px;
+}
+.learning-copy strong { display: block; font-size: 18px; line-height: 1.32; }
+.learning-copy p { flex: 1; font-size: 15px; line-height: 1.5; margin: 8px 0 0; }
+.learning-copy .download { align-self: flex-start; margin-top: 12px; font-weight: 600; font-size: 14px; }

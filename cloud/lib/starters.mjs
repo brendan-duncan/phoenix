@@ -77,7 +77,7 @@ export class Starters {
         // A lesson starts on a new document of a size, or on its own start document.
         stage: fresh ? { width: Number(fresh.width ?? 1280), height: Number(fresh.height ?? 720), fps: Number(fresh.fps ?? 24) } : null,
         document,
-        thumbnail: firstExisting(folder, ['thumbnail.gif', 'thumbnail.png']),
+        thumbnail: firstExisting(folder, ['poster.png', 'thumbnail.gif', 'thumbnail.png']),
       });
     }
     return out.sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));

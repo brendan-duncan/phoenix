@@ -8,8 +8,8 @@
               <elements>
                   <DOMShape>
                     <fills>
-                      <FillStyle index="1"><SolidColor color="#0099FF"/></FillStyle>
-                      <FillStyle index="2"><SolidColor color="#FF9933"/></FillStyle>
+                      <FillStyle index="1"><SolidColor color="#275691"/></FillStyle>
+                      <FillStyle index="2"><SolidColor color="#F77248"/></FillStyle>
                     </fills>
                     <strokes>
                       <StrokeStyle index="1"><SolidStroke scaleMode="normal"><fill><SolidColor color="#000000"/></fill></SolidStroke></StrokeStyle>
@@ -25,7 +25,7 @@
                     <members>
                       <DOMShape>
                         <fills>
-                          <FillStyle index="1"><SolidColor color="#0099FF"/></FillStyle>
+                          <FillStyle index="1"><SolidColor color="#275691"/></FillStyle>
                         </fills>
                         <strokes>
                           <StrokeStyle index="1"><SolidStroke scaleMode="normal"><fill><SolidColor color="#000000"/></fill></SolidStroke></StrokeStyle>
@@ -38,7 +38,7 @@
                   </DOMGroup>
                   <DOMShape isDrawingObject="true">
                     <fills>
-                      <FillStyle index="1"><SolidColor color="#FF9933"/></FillStyle>
+                      <FillStyle index="1"><SolidColor color="#F77248"/></FillStyle>
                     </fills>
                     <strokes>
                       <StrokeStyle index="1"><SolidStroke scaleMode="normal"><fill><SolidColor color="#000000"/></fill></SolidStroke></StrokeStyle>
@@ -51,7 +51,7 @@
             </DOMFrame>
           </frames>
         </DOMLayer>
-      </layers>
+      <DOMLayer name="Scenery" color="#4F80FF" locked="true"><frames><DOMFrame index="0" keyMode="9728"><elements><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#FFF1CF"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!0 0|25600 0|25600 14400|0 14400|0 0"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#D5F3EC"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!0 0|12800 0|12800 14400|0 14400|0 0"/></edges></DOMShape><DOMStaticText left="0" top="0" width="640" height="49.4"><matrix><Matrix ty="46"/></matrix><textRuns><DOMTextRun><characters>MERGE</characters><textAttrs><DOMTextAttrs face="ArialMT" size="38" fillColor="#127D80" alignment="center" bold="true"/></textAttrs></DOMTextRun></textRuns></DOMStaticText><DOMStaticText left="0" top="0" width="640" height="49.4"><matrix><Matrix tx="640" ty="46"/></matrix><textRuns><DOMTextRun><characters>OBJECT</characters><textAttrs><DOMTextAttrs face="ArialMT" size="38" fillColor="#142442" alignment="center" bold="true"/></textAttrs></DOMTextRun></textRuns></DOMStaticText></elements></DOMFrame></frames></DOMLayer></layers>
     </DOMTimeline>
   </timelines>
 </DOMDocument>

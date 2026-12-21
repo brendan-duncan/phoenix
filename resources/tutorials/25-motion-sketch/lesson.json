@@ -67,6 +67,7 @@
     {
       "title": "Play it again",
       "text": "<p>Press <kbd>Enter</kbd>. The bee loops round the meadow along your path, buzzing as it goes. Press <kbd>Enter</kbd> again to stop.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true

@@ -12,7 +12,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>Two behaviors turn the sound in a scene into motion. <b>Audio Spectrum</b> makes a row or ring of bars, low notes to high, each growing with how loud its notes are. <b>Audio Waveform</b> draws the sound wave itself, like an oscilloscope.</p><p>The <i>Music</i> layer holds four seconds of music. On the <i>Visuals</i> layer are a blue bar, with its registration point at its bottom, and an orange dot.</p>"
+      "text": "<p>Make bars that dance to music with the Audio Spectrum behavior, and a line that ripples with the sound wave with Audio Waveform.</p>",
+      "tip": "<p>Two behaviors turn the sound in a scene into motion. <b>Audio Spectrum</b> makes a row or ring of bars, low notes to high, each growing with how loud its notes are. <b>Audio Waveform</b> draws the sound wave itself, like an oscilloscope.</p><p>The <i>Music</i> layer holds four seconds of music. On the <i>Visuals</i> layer are a blue bar, with its registration point at its bottom, and an orange dot.</p>"
     },
     {
       "title": "Play it",
@@ -94,6 +95,7 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The ring of bars pulses and the line of dots wriggles, both in time with the music.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {
         "playing": true
@@ -101,7 +103,8 @@
     },
     {
       "title": "Well done",
-      "text": "<p>You made a sound visualizer with two instances and two behaviors. They follow any sound in the scene, so import your own song, put it on a layer, and they dance to it.</p><p>Try <b>Grow</b> set to <b>Fade</b> for bars that glow instead of growing, <b>Height</b> on the waveform for a bigger wave, or <b>Laid out</b> set to <b>Circle</b> on the waveform too, inside the ring.</p>"
+      "text": "<p>You made a sound visualizer with two instances and two behaviors.</p>",
+      "tip": "<p>They follow any sound in the scene, so import your own song, put it on a layer, and they dance to it.</p><p>Try <b>Grow</b> set to <b>Fade</b> for bars that glow instead of growing, <b>Height</b> on the waveform for a bigger wave, or <b>Laid out</b> set to <b>Circle</b> on the waveform too, inside the ring.</p>"
     }
   ]
 }

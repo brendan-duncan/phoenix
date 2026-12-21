@@ -20,7 +20,9 @@
     },
     {
       "title": "The first bone",
-      "text": "<p>Drag from the shoulder, the dark bolt at the top of the orange upper arm, down to the elbow, the bolt where the yellow forearm begins, and let go there.</p><p>A bone runs from where you press to where you let go, and joins the symbol you pressed on to the one you let go over. Phoenix moves both pieces to a new layer, <i>Armature_1</i>.</p>",
+      "text": "<p>Drag from the dark shoulder bolt on the orange upper arm to the elbow bolt where the yellow forearm starts. Release there. Look for both pieces on a new <b>Armature_1</b> layer.</p>",
+      "tip": "<p>Drag from the shoulder, the dark bolt at the top of the orange upper arm, down to the elbow, the bolt where the yellow forearm begins, and let go there.</p><p>A bone runs from where you press to where you let go, and joins the symbol you pressed on to the one you let go over. Phoenix moves both pieces to a new layer, <i>Armature_1</i>.</p>",
+      "image": "checkpoint.png",
       "target": "stage:540,290,120,200",
       "wait": {"command": "Add Bone"}
     },
@@ -32,7 +34,8 @@
     },
     {
       "title": "Keep the elbow bending one way",
-      "text": "<p>With the Bone tool still chosen, click the forearm's bone, the slim purple shape over the forearm, without dragging. The <b>Joint Rotation and Spring</b> window opens for the elbow, the joint at the bone's top end.</p><p>Check <b>Constrain</b>, set <b>Min</b> to -150 and <b>Max</b> to 0, and click <b>OK</b>. The angles are measured from the upper arm, so the elbow can now fold only one way, as a real one does.</p>",
+      "text": "<p>With the Bone tool, click the purple forearm bone without dragging. In <b>Joint Rotation and Spring</b>, check <b>Constrain</b>. Set <b>Min</b> to -150 and <b>Max</b> to 0, then click <b>OK</b>.</p>",
+      "tip": "<p>With the Bone tool still chosen, click the forearm's bone, the slim purple shape over the forearm, without dragging. The <b>Joint Rotation and Spring</b> window opens for the elbow, the joint at the bone's top end.</p><p>Check <b>Constrain</b>, set <b>Min</b> to -150 and <b>Max</b> to 0, and click <b>OK</b>. The angles are measured from the upper arm, so the elbow can now fold only one way, as a real one does.</p>",
       "target": "stage:600,430,120,150",
       "wait": {"command": "Joint Rotation and Spring"}
     },
@@ -68,12 +71,14 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The robot raises its arm and waves.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
     {
       "title": "What you did",
-      "text": "<p>You joined three symbols with two bones, limited a joint and posed the arm on three frames. Each bone, each pose and each change of limits is one step to undo.</p><p>Bones can be added at any time: drag from any piece already in the armature to another symbol, and one piece can branch into several bones, as a hand into fingers. <b>Edit &gt; Timeline &gt; Pose</b> also has <b>Insert Pose</b>, to make a frame a pose without moving it, and <b>Clear Pose</b>, to take one away.</p>"
+      "text": "<p>You joined three symbols with two bones, limited a joint and posed the arm on three frames.</p>",
+      "tip": "<p>Each bone, each pose and each change of limits is one step to undo.</p><p>Bones can be added at any time: drag from any piece already in the armature to another symbol, and one piece can branch into several bones, as a hand into fingers. <b>Edit &gt; Timeline &gt; Pose</b> also has <b>Insert Pose</b>, to make a frame a pose without moving it, and <b>Clear Pose</b>, to take one away.</p>"
     }
   ]
 }

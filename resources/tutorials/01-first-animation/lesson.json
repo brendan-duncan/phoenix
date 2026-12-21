@@ -5,12 +5,12 @@
   "order": 1,
   "guide": "first-animation.html",
   "tags": ["Getting Started", "Animation"],
-  "start": {"new": {"width": 1280, "height": 720, "fps": 24}},
+  "start": {"document": "start"},
   "final": "final",
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>In this lesson you will draw a ball and animate it across the stage.</p><p>Phoenix has opened a new HD document for it, 1280&times;720 at 24 frames per second. The white rectangle is the <b>stage</b>: whatever is on it ends up in your video.</p><p>Click <b>Next</b> to begin. You can drag this window anywhere.</p>"
+      "text": "<p>In this lesson you will draw a ball and animate it across the stage.</p><p>Phoenix has opened a new HD document for it, 1280&times;720 at 24 frames per second. Draw on <b>Layer_1</b> above the locked landscape. Everything on the <b>stage</b> appears in your video.</p><p>Click <b>Next</b> to begin. You can drag this window anywhere.</p>"
     },
     {
       "title": "Pick the Oval tool",
@@ -74,6 +74,8 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. Press it again to stop.</p>",
+      "tip": "<p>The example adds a face. To give your ball an expression, double-click the ball symbol in the Library, draw the eyes and mouth, then return to Scene 1.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },

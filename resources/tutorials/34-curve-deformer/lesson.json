@@ -63,6 +63,7 @@
     {
       "title": "A third keyframe",
       "text": "<p>Click frame 24 of the <i>Tentacle</i> layer and choose <b>Insert &gt; Timeline &gt; Keyframe</b>.</p>",
+      "image": "poster.png",
       "target": "frame:Tentacle:24",
       "wait": {"command": "Insert Keyframe"}
     },

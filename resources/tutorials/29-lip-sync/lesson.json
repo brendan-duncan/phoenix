@@ -10,7 +10,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>A character looks as if it is talking when its mouth changes shape in time with the words. Phoenix can listen to a voice and put the right mouth shape on each frame for you.</p><p>The <i>Voice</i> layer holds a short line of dialogue. The <i>Face</i> layer holds the face, and the <i>Mouth</i> layer a graphic symbol, <i>Mouth</i>, with a different mouth shape on each of its frames.</p>"
+      "text": "<p>Listen to the voice track. Phoenix will match the <i>Mouth</i> symbol to the words. Then you will fine-tune one shape with the Frame Picker.</p>",
+      "tip": "<p>A character looks as if it is talking when its mouth changes shape in time with the words. Phoenix can listen to a voice and put the right mouth shape on each frame for you.</p><p>The <i>Voice</i> layer holds a short line of dialogue. The <i>Face</i> layer holds the face, and the <i>Mouth</i> layer a graphic symbol, <i>Mouth</i>, with a different mouth shape on each of its frames.</p>"
     },
     {
       "title": "Play it",
@@ -20,7 +21,9 @@
     },
     {
       "title": "Look inside the mouth",
-      "text": "<p>Press <kbd>Enter</kbd> again to stop. In the <b>Library</b> panel, double-click <i>Mouth</i>.</p><p>Its timeline has nine frames, one mouth shape on each. Each frame is labeled with its shape's letter: <b>A</b> closed for M, B and P; <b>B</b> teeth together for most other consonants; <b>C</b> open; <b>D</b> wide open; <b>E</b> rounded; <b>F</b> puckered for OO and W; <b>G</b> teeth on the lip for F and V; <b>H</b> the tongue up for L; and <b>X</b> at rest. The labels tell Phoenix which frame shows which shape.</p>",
+      "text": "<p>Press <kbd>Enter</kbd> to stop. Double-click <b>Mouth</b> in the Library. Its nine frames use letters A through H for speech and X for rest. Compare the shapes below.</p>",
+      "tip": "<p>Press <kbd>Enter</kbd> again to stop. In the <b>Library</b> panel, double-click <i>Mouth</i>.</p><p>Its timeline has nine frames, one mouth shape on each. Each frame is labeled with its shape's letter: <b>A</b> closed for M, B and P; <b>B</b> teeth together for most other consonants; <b>C</b> open; <b>D</b> wide open; <b>E</b> rounded; <b>F</b> puckered for OO and W; <b>G</b> teeth on the lip for F and V; <b>H</b> the tongue up for L; and <b>X</b> at rest. The labels tell Phoenix which frame shows which shape.</p>",
+      "image": "checkpoint.png",
       "target": "dock:Library",
       "wait": {"scope": "symbol"}
     },
@@ -67,12 +70,14 @@
     {
       "title": "Play it again",
       "text": "<p>Press <kbd>Enter</kbd>. The line ends on the teeth before the mouth comes to rest.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
     {
       "title": "What you did",
-      "text": "<p>You keyed a whole line of dialogue at once, then touched up one shape by hand. Lip Sync is one step: <b>Edit &gt; Undo</b> takes it all back. Phoenix keeps the mouth chart with the symbol for next time.</p><p>Phoenix's own listening goes by how loud and how hissy the voice is, so it uses A to E and X. For sharper results, download Rhubarb Lip Sync (free) and choose it under <b>Rhubarb</b> in the Lip Sync window; it uses all nine shapes, and typing the words under <b>Words</b> helps it more.</p><p>For your own character, draw each mouth shape on a frame of a graphic symbol and label the frame with the shape's letter. A recording that is not in the library yet can be read straight from disk: choose <b>A recording on disk</b> under <b>Sound</b>.</p>"
+      "text": "<p>You keyed a whole line of dialogue at once, then touched up one shape by hand.</p>",
+      "tip": "<p>Lip Sync is one step: <b>Edit &gt; Undo</b> takes it all back. Phoenix keeps the mouth chart with the symbol for next time.</p><p>Phoenix's own listening goes by how loud and how hissy the voice is, so it uses A to E and X. For sharper results, download Rhubarb Lip Sync (free) and choose it under <b>Rhubarb</b> in the Lip Sync window; it uses all nine shapes, and typing the words under <b>Words</b> helps it more.</p><p>For your own character, draw each mouth shape on a frame of a graphic symbol and label the frame with the shape's letter. A recording that is not in the library yet can be read straight from disk: choose <b>A recording on disk</b> under <b>Sound</b>.</p>"
     }
   ]
 }

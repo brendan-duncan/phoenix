@@ -12,7 +12,8 @@
   "steps": [
     {
       "title": "Welcome",
-      "text": "<p>A <b>control</b> is a setting with a name, kept on an instance of its own, for other instances to follow with <b>Link to Control</b>. Put the controls for a scene on one marker, often called a null, and you change many things from one place.</p><p>The <i>Gears</i> layer holds four gears named <i>big1</i>, <i>small1</i>, <i>big2</i> and <i>small2</i>. The <i>Rig</i> layer is a guide layer, so it is never drawn in the movie; it holds a red crosshair named <i>rig</i>.</p>"
+      "text": "<p>Turn a machine of gears from one keyed dial, each at its own speed, and change all their colors at once, with controls on a rig and Link to Control.</p>",
+      "tip": "<p>A <b>control</b> is a setting with a name, kept on an instance of its own, for other instances to follow with <b>Link to Control</b>. Put the controls for a scene on one marker, often called a null, and you change many things from one place.</p><p>The <i>Gears</i> layer holds four gears named <i>big1</i>, <i>small1</i>, <i>big2</i> and <i>small2</i>. The <i>Rig</i> layer is a guide layer, so it is never drawn in the movie; it holds a red crosshair named <i>rig</i>.</p>"
     },
     {
       "title": "Select the rig",
@@ -150,6 +151,7 @@
     {
       "title": "Tint them",
       "text": "<p>Set <b>Controls on</b> to <b>rig</b>, <b>Control name</b> to <b>Accent</b>, and <b>Change my</b> to <b>Tint</b>. Then set <b>Amount (percent)</b> to 50, so the gears keep some of their shading. They all turn orange.</p>",
+      "image": "poster.png",
       "target": "label:Behaviors/Change my"
     },
     {

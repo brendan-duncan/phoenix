@@ -10,6 +10,8 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
+#include <QMovie>
+#include <QDir>
 #include <QUrl>
 #include <QDialogButtonBox>
 #include <QFileInfo>
@@ -51,6 +53,7 @@ StartDialog::StartDialog(const QStringList& recentFiles, QWidget* parent)
     setAcceptDrops(true);
     setWindowTitle("Welcome to Phoenix");
     setMinimumSize(860, 660);
+    resize(980, 720);
 
     // --- Create new ---
     _presets = new QListWidget(this);
@@ -173,28 +176,85 @@ void StartDialog::addStarterTemplates(QVBoxLayout* layout)
     _templates->setObjectName("startTemplates");
     _templates->setViewMode(QListView::IconMode);
     _templates->setFlow(QListView::LeftToRight);
-    _templates->setWrapping(false);
+    _templates->setWrapping(true);
+    _templates->setResizeMode(QListView::Adjust);
+    _templates->setVerticalScrollMode(QListView::ScrollPerPixel);
+    _templates->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    _templates->setAccessibleName("Starter templates");
     _templates->setMovement(QListView::Static);
     _templates->setIconSize(QSize(160, 90));
-    _templates->setSpacing(6);
-    _templates->setFixedHeight(150);
+    _templates->setSpacing(4);
+    _templates->setMinimumHeight(252);
+    _templates->setMinimumWidth(400);
     for (const StarterTemplate& entry : templates)
     {
         QListWidgetItem* item = new QListWidgetItem(QIcon(QPixmap::fromImage(entry.thumbnail)), entry.title);
         item->setData(Qt::UserRole, entry.id);
         item->setToolTip(entry.summary);
-        item->setSizeHint(QSize(176, 124));
+        item->setData(Qt::UserRole + 1, entry.summary);
+        item->setData(Qt::UserRole + 2, QDir(entry.folder).filePath("preview.gif"));
+        item->setSizeHint(QSize(176, 116));
         _templates->addItem(item);
     }
-    connect(_templates, &QListWidget::itemActivated, this, [this](QListWidgetItem* item) {
+    const auto open = [this](QListWidgetItem* item) {
+        if (!item)
+            return;
         _template = item->data(Qt::UserRole).toString();
         choose(Choice::StarterTemplate);
+    };
+    connect(_templates, &QListWidget::itemActivated, this, open);
+    auto* headingRow = new QHBoxLayout;
+    headingRow->addWidget(heading("Starter Templates", this));
+    headingRow->addStretch();
+    auto* play = new QPushButton("Pause preview", this);
+    auto* copy = new QPushButton("Open Copy", this);
+    headingRow->addWidget(play);
+    headingRow->addWidget(copy);
+    layout->addLayout(headingRow);
+    auto* strip = new QHBoxLayout;
+    strip->addWidget(_templates, 1);
+    auto* preview = new QVBoxLayout;
+    auto* image = new QLabel(this);
+    image->setFixedSize(304, 171);
+    image->setAlignment(Qt::AlignCenter);
+    auto* summary = new QLabel(this);
+    summary->setFixedWidth(304);
+    summary->setWordWrap(true);
+    summary->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+    preview->addWidget(image);
+    preview->addWidget(summary, 1);
+    strip->addLayout(preview);
+    layout->addLayout(strip, 1);
+
+    auto* movie = new QMovie(image);
+    movie->setScaledSize(image->size());
+    connect(play, &QPushButton::clicked, this, [movie, play]() {
+        const bool playing = movie->state() == QMovie::Running;
+        movie->setPaused(playing);
+        play->setText(playing ? "Play preview" : "Pause preview");
     });
-    layout->addWidget(heading("Starter Templates", this));
-    QLabel* note = new QLabel("Ready-made animations to play, change and learn from. Double-click one to open a copy.", this);
-    note->setEnabled(false);
-    layout->addWidget(note);
-    layout->addWidget(_templates);
+    connect(copy, &QPushButton::clicked, this, [this, open]() { open(_templates->currentItem()); });
+    connect(_templates, &QListWidget::currentItemChanged, this, [=](QListWidgetItem* item) {
+        movie->stop();
+        copy->setEnabled(item);
+        image->clear();
+        summary->clear();
+        play->hide();
+        if (!item)
+            return;
+        summary->setText(item->data(Qt::UserRole + 1).toString());
+        movie->setFileName(item->data(Qt::UserRole + 2).toString());
+        if (movie->isValid())
+        {
+            image->setMovie(movie);
+            play->setText("Pause preview");
+            play->show();
+            movie->start();
+        }
+        else
+            image->setPixmap(item->icon().pixmap(image->size()));
+    });
+    _templates->setCurrentRow(0);
 }
 
 void StartDialog::addWorkspaceChoice(QVBoxLayout* layout)

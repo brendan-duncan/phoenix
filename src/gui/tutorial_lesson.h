@@ -57,6 +57,8 @@ struct TutorialStep
     QString waitKind;
     QString waitValue;
     QString image;
+    /// Optional extra explanation behind the step window's Learn More button.
+    QString tip;
 };
 
 struct TutorialLesson

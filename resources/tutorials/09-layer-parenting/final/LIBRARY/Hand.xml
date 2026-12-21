@@ -1,27 +1,2 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<DOMSymbolItem xmlns="http://ns.adobe.com/xfl/2008/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Hand" symbolType="graphic">
-    <timeline>
-        <DOMTimeline name="Hand">
-            <layers>
-                <DOMLayer name="Layer_1" color="#4FFF4F" current="true" isSelected="true">
-                    <frames>
-                        <DOMFrame index="0" keyMode="9728">
-                            <elements>
-                                <DOMShape>
-                                    <fills>
-                                        <FillStyle index="1">
-                                            <SolidColor color="#F5C99B"/>
-                                        </FillStyle>
-                                    </fills>
-                                    <edges>
-                                        <Edge fillStyle1="1" edges="!880 0[880 182 751 311[622 440 440 440[258 440 129 311[0 182 0 0[0 -182 129 -311[258 -440 440 -440[622 -440 751 -311[880 -182 880 0"/>
-                                    </edges>
-                                </DOMShape>
-                            </elements>
-                        </DOMFrame>
-                    </frames>
-                </DOMLayer>
-            </layers>
-        </DOMTimeline>
-    </timeline>
-</DOMSymbolItem>
+<DOMSymbolItem xmlns="http://ns.adobe.com/xfl/2008/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="Hand" symbolType="graphic"><timeline><DOMTimeline name="Hand"><layers><DOMLayer name="Art" color="#4F80FF"><frames><DOMFrame index="0" keyMode="9728"><elements><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#142442"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!900 0[900 224 742 382[584 540 360 540[136 540 -22 382[-180 224 -180 0[-180 -224 -22 -382[136 -540 360 -540[584 -540 742 -382[900 -224 900 0"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#FFBE49"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!780 0[780 174 657 297[534 420 360 420[186 420 63 297[-60 174 -60 0[-60 -174 63 -297[186 -420 360 -420[534 -420 657 -297[780 -174 780 0"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#FFBE49"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!320 -760|320 -760[480 -760 480 -600|480 -300[480 -140 320 -140|320 -140[160 -140 160 -300|160 -600[160 -760 320 -760"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#FFBE49"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!620 -380|920 -380[1040 -380 1040 -260|1040 -240[1040 -120 920 -120|620 -120[500 -120 500 -240|500 -260[500 -380 620 -380"/></edges></DOMShape><DOMShape isDrawingObject="true"><fills><FillStyle index="1"><SolidColor color="#FFBE49"/></FillStyle></fills><edges><Edge fillStyle1="1" edges="!620 20|920 20[1040 20 1040 140|1040 160[1040 280 920 280|620 280[500 280 500 160|500 140[500 20 620 20"/></edges></DOMShape></elements></DOMFrame></frames></DOMLayer></layers></DOMTimeline></timeline></DOMSymbolItem>

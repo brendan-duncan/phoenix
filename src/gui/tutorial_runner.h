@@ -144,6 +144,7 @@ private:
     QLabel* _title = nullptr;
     QLabel* _text = nullptr;
     QLabel* _image = nullptr;
+    QPushButton* _more = nullptr;
     QLabel* _problem = nullptr;
     QLabel* _count = nullptr;
     QPushButton* _previous = nullptr;

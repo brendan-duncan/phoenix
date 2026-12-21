@@ -80,12 +80,14 @@
     {
       "title": "Play it",
       "text": "<p>Press <kbd>Enter</kbd>, or click the play button in the timeline header. The cookie waves.</p>",
+      "image": "poster.png",
       "target": "widget:timelinePlay",
       "wait": {"playing": true}
     },
     {
       "title": "What you did",
-      "text": "<p>You turned a picture into a puppet and bent it with pins: moved, turned, frozen and joined by a bone. Making the puppet and each pin change are single steps to undo.</p><p>To take a pin away, <kbd>Alt</kbd>-click it, or click it and press <kbd>Delete</kbd>. <kbd>Ctrl</kbd>-clicking a pin already joined to the chosen one takes the bone away again. Pins work the same on shapes, groups and graphic symbols.</p>"
+      "text": "<p>You turned a picture into a puppet and bent it with pins: moved, turned, frozen and joined by a bone.</p>",
+      "tip": "<p>Making the puppet and each pin change are single steps to undo.</p><p>To take a pin away, <kbd>Alt</kbd>-click it, or click it and press <kbd>Delete</kbd>. <kbd>Ctrl</kbd>-clicking a pin already joined to the chosen one takes the bone away again. Pins work the same on shapes, groups and graphic symbols.</p>"
     }
   ]
 }

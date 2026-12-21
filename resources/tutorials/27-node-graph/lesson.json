@@ -58,6 +58,7 @@
     {
       "title": "Look at one node",
       "text": "<p>Click the eye at the right of the Glow node's title. The stage now shows what the Glow gives, before the color shift. Click the eye again to see the Output.</p><p>Select a node and press <kbd>V</kbd> to do the same from the keyboard.</p>",
+      "image": "poster.png",
       "target": "widget:nodeGraphView"
     },
     {
