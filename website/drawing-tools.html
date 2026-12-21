@@ -214,7 +214,15 @@
 
 <h2>Brushes</h2>
 
-<p>The brush slot holds three brushes that paint fills: the Brush (<kbd>B</kbd>), the Nib Brush (<kbd>Shift</kbd>+<kbd>B</kbd>) and the Ink Brush, which has no key until you give it one. It also holds the <a href="#paint-brush">Paint Brush</a> (<kbd>Y</kbd>), which draws strokes. The three fill brushes paint filled shapes in the current fill, solid, gradient or bitmap, use your tablet's pen pressure, and keep their own settings. Hold <kbd>Shift</kbd> to paint a straight stroke across or down.</p>
+<p>The brush slot holds three brushes that paint fills: the Brush (<kbd>B</kbd>), the Nib Brush (<kbd>Shift</kbd>+<kbd>B</kbd>) and the Ink Brush, which has no key until you give it one. It also holds the <a href="#paint-brush">Paint Brush</a> (<kbd>Y</kbd>), which draws strokes. The three fill brushes paint filled shapes in the current fill, solid, gradient or bitmap, use your tablet's pen pressure, and keep their own settings. Hold <kbd>Shift</kbd> with a pen or mouse to paint a straight stroke across or down. The first three screen pixels of movement choose the direction. Pen pressure and tilt still affect the stroke.</p>
+
+<p>Turn on <strong>Auto fill</strong> in the Tool tab to fill a closed brush stroke. Each symmetry copy fills separately.</p>
+
+<h3>Refine the last brush stroke</h3>
+
+<p>Immediately after drawing, choose <span class="menu-path">Modify &rsaquo; Shape &rsaquo; Refine Last Brush Stroke</span>. Adjust <strong>Smoothing</strong>, <strong>Taper start</strong> and <strong>Taper end</strong>, then click <strong>OK</strong>. Phoenix redraws the stroke from its original samples, keeping the brush preset unchanged. You can refine it again or undo the adjustment in one step.</p>
+
+<p>Refinement works on bitmap strokes and on the last selected vector brush stroke in Normal or Paint Fills mode. Make the adjustment before changing frames, editing other artwork or merging the stroke.</p>
 
 <figure class="narrow">
   <img src="assets/shots/flyout-brushes.webp" alt="Flyout listing Brush (B), Nib Brush (Shift+B), Ink Brush and Paint Brush (Y)" width="197" height="102">
@@ -236,7 +244,7 @@
   <dt>Taper start / end</dt><dd>How far each end narrows to a point, 0 to 50%.</dd>
   <dt>Smoothing</dt><dd>How much hand wobble is removed.</dd>
   <dt>Stabilizer</dt><dd>0 to 60 pixels: the line trails the cursor on a string for steady lines. See <a href="#stabilizer">Steady lines with the stabilizer</a>.</dd>
-  <dt>Precision</dt><dd>How closely the final shape follows the stroke, against how many points it uses.</dd>
+  <dt>Precision</dt><dd>How closely the final shape follows the stroke. Phoenix removes redundant points from dense outlines automatically. Higher precision keeps finer details.</dd>
   <dt>Roundness and Angle</dt><dd>The shape of the tip: lower roundness gives a flat, calligraphic nib turned to the angle.</dd>
 </dl>
 
@@ -299,7 +307,7 @@
 
 <h3>Bitmap brush</h3>
 
-<p>Turn on <strong>Bitmap brush</strong> on the Tool tab to paint pixels into the frame's paint canvas, a bitmap in the library. When you copy a keyframe, painting or erasing on the copy leaves the original drawing alone.</p>
+<p>Turn on <strong>Bitmap brush</strong> on the Tool tab to paint pixels into the frame's paint canvas, a bitmap in the library. The live preview shows the tip softness, texture, spacing, flow and opacity as you draw. When you copy a keyframe, painting or erasing on the copy leaves the original drawing alone.</p>
 
 <p>The canvas grows with your strokes, up to 8,192 bitmap pixels on each side (4,096 stage pixels at the original scale). If a stroke would exceed the limit, Phoenix cancels that stroke and keeps the existing paint. Continue on a new layer.</p>
 

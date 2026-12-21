@@ -209,6 +209,13 @@ void fromText(const std::string& text, BrushSettings& into);
 
 namespace BrushStroke {
 
+/// Shift constrains position only. Ignore motion below three screen pixels
+/// until the direction is known, preserving pressure, tilt and time.
+bool constrainSample(BrushSample& sample, const BrushSample& start, double zoom, int& axis);
+
+/// Reduce a dense, closed outline within a fraction of the fitting budget.
+std::vector<Point> reduceOutline(const std::vector<Point>& ring, double tolerance);
+
 /// The stabilizer on its own: the line pulled along behind the pen on a
 /// string \a length long (in the samples' units), moving only once the pen
 /// is further away than that. With \a finished the line runs on to where

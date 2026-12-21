@@ -615,6 +615,8 @@ public:
     /// into those instead.
     void setPendingMerge(fla::Shape* shape, fla::Frame* frame, bool keepStrokes = false,
         const fla::Command* placed = nullptr, const std::vector<UncutShape>& uncut = {});
+    /// Replace the last brush outline and recut any paint below it.
+    void refineBrushShape(fla::Shape& shape, const fla::Shape& replacement);
     /// What a drawing tool has just drawn, selected only for that: the
     /// Selection tool still bends its outline rather than moving it. Only
     /// compared, never followed.

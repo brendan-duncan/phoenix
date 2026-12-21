@@ -1206,6 +1206,16 @@ void PropertiesPanel::buildToolTab()
     });
     addOption("Grain strength", textureStrength, brushes);
 
+    QCheckBox* autoFill = new QCheckBox("Auto fill", this);
+    autoFill->setChecked(style.brushAutoFill);
+    autoFill->setToolTip("Fill closed brush strokes, including each symmetry copy");
+    connect(autoFill, &QCheckBox::toggled, this, [this](bool on) { _links.style->brushAutoFill = on; });
+    _toolRefreshers.push_back([this, autoFill]() {
+        QSignalBlocker block(autoFill);
+        autoFill->setChecked(_links.style->brushAutoFill);
+    });
+    addOption(QString(), autoFill, brushes);
+
     // The bitmap brush: paint as pixels, as on a bitmap layer.
     QCheckBox* bitmapBrush = new QCheckBox("Bitmap brush", this);
     bitmapBrush->setChecked(style.bitmapBrush);

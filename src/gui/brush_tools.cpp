@@ -29,6 +29,10 @@
 #include "../edit/shape_transform.h"
 #include "../geom/shape_geometry.h"
 
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QFormLayout>
+#include <QSpinBox>
 #include <QHash>
 #include <QRadialGradient>
 #include <QKeyEvent>
@@ -316,7 +320,7 @@ QRectF boundsOf(const fla::Shape& shape)
 /// the eraser's cutter, any fill). Each loop is fitted with curves to within
 /// \a tolerance.
 fla::Shape* outlineShape(const QPainterPath& outline, double tolerance, fla::Frame* parent,
-    const fla::DrawingStyle& style, bool asFill)
+    const fla::DrawingStyle& style, bool asFill, bool reduce = false)
 {
     if (outline.isEmpty())
         return nullptr;
@@ -412,9 +416,21 @@ fla::Shape* outlineShape(const QPainterPath& outline, double tolerance, fla::Fra
             ring.push_back(ring.front());
         }
 
+        double fitTolerance = tolerance;
+        // Spend a quarter of the precision budget removing the dense
+        // sweep vertices. Keep curved runs sampled for the cubic fit.
+        if (reduce && ring.size() >= 32)
+        {
+            auto lean = fla::BrushStroke::reduceOutline(ring, tolerance * 0.25);
+            if (lean.size() < ring.size())
+            {
+                ring = std::move(lean);
+                fitTolerance *= 0.75;
+            }
+        }
         fla::CurveFit::Options options;
-        options.tolerance = tolerance;
-        options.minimumSpacing = tolerance * 0.4;
+        options.tolerance = fitTolerance;
+        options.minimumSpacing = fitTolerance * 0.4;
         fla::EditablePath fitted = fla::CurveFit::fit(ring, options);
         if (fitted.anchors.size() >= 2)
         {
@@ -425,6 +441,7 @@ fla::Shape* outlineShape(const QPainterPath& outline, double tolerance, fla::Fra
             if (fitted.anchors.size() > 2 &&
                 std::hypot(last.x - first.x, last.y - first.y) < 1.0e-6)
             {
+                fitted.anchors.front().inHandle = fitted.anchors.back().inHandle;
                 fitted.anchors.pop_back();
             }
             fitted.closed = true;
@@ -757,12 +774,11 @@ const fla::BrushSettings& BrushTool::settings() const
 
 void BrushTool::takeSamples(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
+    const bool shift = event && (event->modifiers() & Qt::ShiftModifier);
     if (_pen)
     {
-        std::vector<fla::BrushSample> taken = view.takeTabletSamples();
-        for (fla::BrushSample& sample : taken)
-            snapToGuide(sample);
-        _samples.insert(_samples.end(), taken.begin(), taken.end());
+        for (const auto& sample : view.takeTabletSamples())
+            addSample(sample, shift, view.zoom());
         if (!_samples.empty())
             return;
     }
@@ -771,35 +787,19 @@ void BrushTool::takeSamples(PhoenixView& view, QMouseEvent* event, const QPointF
     sample.y = documentPos.y();
     sample.pressure = _pen ? view.pressure() : 1.0;
     sample.time = event ? static_cast<double>(event->timestamp()) : 0.0;
-    // Shift keeps the stroke straight across or down, its direction set
-    // by the first few pixels of movement.
-    if (event && (event->modifiers() & Qt::ShiftModifier) && !_samples.empty())
-    {
-        const fla::BrushSample& start = _samples.front();
-        if (_axis == 0)
-        {
-            const double dx = std::fabs(sample.x - start.x);
-            const double dy = std::fabs(sample.y - start.y);
-            if (std::max(dx, dy) >= 3.0)
-                _axis = dx >= dy ? 1 : 2;
-        }
-        if (_axis == 1)
-            sample.y = start.y;
-        else if (_axis == 2)
-            sample.x = start.x;
-        else
-            return;
-    }
-    snapToGuide(sample);
-    _samples.push_back(sample);
+    addSample(sample, shift, view.zoom());
 }
 
-void BrushTool::snapToGuide(fla::BrushSample& sample) const
+void BrushTool::addSample(fla::BrushSample sample, bool shift, double zoom)
 {
+    if (!_guideAxis && shift && !_samples.empty() &&
+        !fla::BrushStroke::constrainSample(sample, _samples.front(), zoom, _axis))
+        return;
     if (_guideAxis == 1)
         sample.x = _guideAt;
     else if (_guideAxis == 2)
         sample.y = _guideAt;
+    _samples.push_back(sample);
 }
 
 fla::BrushSettings BrushTool::effective(PhoenixView& view) const
@@ -835,6 +835,7 @@ bool BrushTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF&
     _drawing = true;
     _samples.clear();
     _preview.reset();
+    _previewTip = {};
     _axis = 0;
     // Snap to Guides: a stroke begun on a ruler guide keeps to it.
     _guideAxis = 0;
@@ -886,18 +887,7 @@ bool BrushTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const QPoint
     if (event->button() != Qt::LeftButton || !_drawing)
         return false;
 
-    if (_pen)
-    {
-        // The pen's last readings; the release itself adds nothing.
-        std::vector<fla::BrushSample> taken = view.takeTabletSamples();
-        for (fla::BrushSample& sample : taken)
-            snapToGuide(sample);
-        _samples.insert(_samples.end(), taken.begin(), taken.end());
-    }
-    else
-    {
-        takeSamples(view, event, documentPos);
-    }
+    takeSamples(view, event, documentPos);
     _drawing = false;
     finish(view);
     return true;
@@ -912,6 +902,141 @@ bool BrushTool::keyPress(PhoenixView& view, QKeyEvent* event)
     return true;
 }
 
+static QPolygonF closedLoop(const std::vector<fla::BrushDab>& dabs, double size, double zoom, bool enabled)
+{
+    QPolygonF loop;
+    if (!enabled || dabs.size() < 3)
+        return loop;
+    double length = 0.0;
+    for (size_t i = 1; i < dabs.size(); ++i)
+        length += std::hypot(dabs[i].x - dabs[i - 1].x, dabs[i].y - dabs[i - 1].y);
+    // Closed when it ends near where it began, having gone round.
+    const double reach = std::max(size, 8.0 / std::max(zoom, 1.0e-6));
+    const double gap = std::hypot(dabs.back().x - dabs.front().x, dabs.back().y - dabs.front().y);
+    if (gap > reach || length < reach * 4.0)
+        return loop;
+    loop.reserve(dabs.size());
+    for (const fla::BrushDab& dab : dabs)
+        loop.push_back(QPointF(dab.x, dab.y));
+    return loop;
+}
+
+// Retain only the most recent gesture. The command and frame identify
+// when its samples still describe the artwork on the stage.
+struct BrushTool::Stroke
+{
+    fla::DrawingStyle style;
+    fla::BrushSettings brush;
+    std::vector<fla::BrushSample> samples;
+    std::vector<QTransform> copies;
+    double zoom = 1.0;
+    fla::Frame* frame = nullptr;
+    const fla::Command* command = nullptr;
+    fla::Element* element = nullptr;
+    // Prefer the existing undo tiles over another copy of the canvas.
+    std::shared_ptr<const PaintTiles> underTiles;
+    QImage background;
+    QPoint backgroundAt;
+    QRect footprint;
+};
+
+fla::Shape* BrushTool::vectorShape(const Stroke& stroke, const std::vector<fla::BrushDab>& dabs)
+{
+    const double precision = std::clamp(stroke.brush.precision, 0, 100) / 100.0;
+    const double tolerance = (0.15 + (1.0 - precision) * 1.35) / stroke.zoom;
+    QPainterPath outline = sweptOutline(dabs, stroke.zoom, false);
+    const QPolygonF loop = closedLoop(dabs, stroke.brush.size, stroke.zoom, stroke.style.brushAutoFill);
+    if (!loop.isEmpty())
+    {
+        // Union avoids a clockwise loop canceling a counterclockwise sweep.
+        QPainterPath fill;
+        fill.addPolygon(loop);
+        fill.closeSubpath();
+        outline = outline.united(fill);
+    }
+    return outlineShape(drawaids::withCopies(outline, stroke.copies), tolerance,
+        stroke.frame, stroke.style, true, true);
+}
+
+bool BrushTool::canRefine(PhoenixView& view) const
+{
+    if (_drawing || !_lastStroke || !_lastStroke->frame || !_lastStroke->command ||
+        _lastStroke->command != _commandStack.topCommand() || _lastStroke->frame != view.activeFrame())
+        return false;
+    const auto& elements = _lastStroke->frame->elements;
+    const auto* element = _lastStroke->element;
+    return std::find(elements.begin(), elements.end(), element) != elements.end() &&
+        !element->isLocked && element->visible &&
+        (_lastStroke->style.bitmapBrush || _selection.contains(element));
+}
+
+void BrushTool::refineLast(PhoenixView& view)
+{
+    if (!canRefine(view))
+        return;
+    auto stroke = _lastStroke;
+    auto* dialog = new QDialog(&view);
+    dialog->setWindowTitle("Refine Last Brush Stroke");
+    auto* form = new QFormLayout(dialog);
+    const auto field = [form, dialog](const QString& name, int value, int limit, const QString& suffix) {
+        auto* spin = new QSpinBox(dialog);
+        spin->setRange(0, limit);
+        spin->setSuffix(suffix);
+        spin->setValue(value);
+        form->addRow(name, spin);
+        return spin;
+    };
+    auto* smoothing = field("Smoothing", stroke->brush.smoothing, 100, "%");
+    const bool pixels = stroke->brush.taperUnits == fla::BrushSettings::TaperUnits::Pixels;
+    const QString units = pixels ? " px" : "%";
+    auto* start = field("Taper start", qRound(stroke->brush.taperStart), pixels ? 2000 : 50, units);
+    auto* end = field("Taper end", qRound(stroke->brush.taperEnd), pixels ? 2000 : 50, units);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+    form->addRow(buttons);
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    modal::open(dialog, [this, &view, stroke, smoothing, start, end](int result) {
+        if (result != QDialog::Accepted || stroke != _lastStroke || !canRefine(view))
+            return;
+        auto adjusted = std::make_shared<Stroke>(*stroke);
+        auto& brush = adjusted->brush;
+        brush.smoothing = smoothing->value();
+        brush.taperStart = start->value();
+        brush.taperEnd = end->value();
+        if (brush.smoothing == stroke->brush.smoothing && brush.taperStart == stroke->brush.taperStart &&
+            brush.taperEnd == stroke->brush.taperEnd)
+            return;
+        const auto dabs = fla::BrushStroke::dabs(adjusted->samples, brush, adjusted->zoom, true);
+        if (adjusted->style.bitmapBrush)
+        {
+            // Stamp with the original color, texture, blend and symmetry.
+            BrushTool replay(_kind, _selection, _commandStack, adjusted->style);
+            replay._lastPixels = _lastPixels;
+            replay._lastTiles = _lastTiles;
+            replay.paintBitmap(view, *adjusted, dabs, true);
+            if (adjusted->command == stroke->command)
+                return;
+            _lastPixels = replay._lastPixels;
+            _lastTiles = replay._lastTiles;
+        }
+        else
+        {
+            std::unique_ptr<fla::Shape> shape(vectorShape(*adjusted, dabs));
+            if (!shape)
+                return;
+            if (adjusted->style.lockFill)
+            {
+                const QRectF stage = view.stageInScope();
+                fla::DrawingStyle::fitFillsTo(*shape, stage.left(), stage.top(), stage.right(), stage.bottom());
+            }
+            fla::DrawingStyle::fitFills(*shape);
+            view.refineBrushShape(*static_cast<fla::Shape*>(adjusted->element), *shape);
+            adjusted->command = _commandStack.topCommand();
+        }
+        _lastStroke = adjusted;
+    });
+}
+
 void BrushTool::finish(PhoenixView& view)
 {
     _preview.reset();
@@ -923,46 +1048,32 @@ void BrushTool::finish(PhoenixView& view)
         return;
     }
 
-    // A stroke begun on a drawing guide keeps to it, and the symmetry axis
-    // copies it.
-    _samples = drawaids::snapped(view, _samples);
-    const std::vector<QTransform> copies = drawaids::copiesInScope(view);
-
-    // Precision sets how closely the curves fitted to the outline follow
-    // it, from a sixth of a screen pixel at 100 to a pixel and a half at 0.
-    const double zoom = std::max(view.zoom(), 1.0e-6);
-    const fla::BrushSettings brush = effective(view);
-    const double precision = std::max(0, std::min(100, brush.precision)) / 100.0;
-    const double tolerance = (0.15 + (1.0 - precision) * 1.35) / zoom;
-    const std::vector<fla::BrushDab> dabs = fla::BrushStroke::dabs(_samples, brush, zoom, true);
+    auto stroke = std::make_shared<Stroke>();
+    stroke->style = _style;
+    stroke->brush = effective(view);
+    stroke->frame = frame;
+    stroke->samples = drawaids::snapped(view, _samples);
+    _samples.clear();
+    stroke->copies = drawaids::copiesInScope(view);
+    stroke->zoom = std::max(view.zoom(), 1.0e-6);
+    const auto dabs = fla::BrushStroke::dabs(stroke->samples, stroke->brush, stroke->zoom, true);
     // The pen's touch over the stroke, for a texture whose strength
     // follows it.
     double meanPressure = 1.0;
-    if (_pen && !_samples.empty())
+    if (_pen && !stroke->samples.empty())
     {
         double sum = 0.0;
-        for (const fla::BrushSample& sample : _samples)
+        for (const auto& sample : stroke->samples)
             sum += sample.pressure;
-        meanPressure = sum / static_cast<double>(_samples.size());
+        meanPressure = sum / static_cast<double>(stroke->samples.size());
     }
     if (_style.bitmapBrush)
     {
-        _samples.clear();
-        paintBitmap(view, frame, withCopies(dabs, copies));
+        paintBitmap(view, *stroke, dabs, false);
+        if (stroke->command)
+            _lastStroke = stroke;
         return;
     }
-    QPainterPath swept = sweptOutline(dabs, zoom, false);
-    // Auto Fill: a stroke that closes on itself is filled in.
-    const std::vector<fla::Point> loop = closedLoop(dabs, brush.size, zoom);
-    if (loop.size() >= 3)
-    {
-        QPolygonF ring;
-        for (const fla::Point& point : loop)
-            ring << QPointF(point.x, point.y);
-        swept.addPolygon(ring);
-        swept.closeSubpath();
-    }
-    _samples.clear();
     // Lock Fill: a gradient or bitmap over the whole stage, not the stroke.
     const auto lockFill = [&view, this](fla::Shape* painted) {
         if (!painted || !_style.lockFill)
@@ -990,8 +1101,7 @@ void BrushTool::finish(PhoenixView& view)
 
     // The stroke and its copies across the symmetry axis are one shape, so
     // they merge, and move while still selected, together.
-    fla::Shape* shape =
-        outlineShape(drawaids::withCopies(swept, copies), tolerance, frame, _style, true);
+    fla::Shape* shape = vectorShape(*stroke, dabs);
     lockFill(shape);
     if (!shape)
     {
@@ -1004,6 +1114,13 @@ void BrushTool::finish(PhoenixView& view)
     {
         placeDrawnElement(view, _commandStack, _selection, frame, shape, "Brush",
             _style.objectDrawing || textured, mode == BrushMode::Fills);
+        if (view.justDrawn() == shape && _selection.contains(shape))
+        {
+            stroke->frame = view.activeFrame();
+            stroke->element = shape;
+            stroke->command = _commandStack.topCommand();
+            _lastStroke = stroke;
+        }
         return;
     }
 
@@ -1137,8 +1254,153 @@ struct BrushTool::PaintTiles
     }
 };
 
-void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vector<fla::BrushDab>& dabs)
+static QRectF dabBounds(const std::vector<fla::BrushDab>& dabs)
 {
+    QRectF stroke;
+    for (const fla::BrushDab& dab : dabs)
+    {
+        // A rotated rectangular tip can extend past either half-axis.
+        const double reach = std::hypot(dab.width, dab.height) * 0.5 + 1.0;
+        stroke = stroke.united(QRectF(dab.x - reach, dab.y - reach, reach * 2.0, reach * 2.0));
+    }
+    return stroke;
+}
+
+static QPainter::CompositionMode bitmapBlend(const fla::DrawingStyle& style)
+{
+    using Blend = fla::DrawingStyle::BitmapBlend;
+    QPainter::CompositionMode mode = QPainter::CompositionMode_SourceOver;
+    switch (style.bitmapBlend)
+    {
+    case Blend::Normal: mode = QPainter::CompositionMode_SourceOver; break;
+    case Blend::Multiply: mode = QPainter::CompositionMode_Multiply; break;
+    case Blend::Screen: mode = QPainter::CompositionMode_Screen; break;
+    case Blend::Overlay: mode = QPainter::CompositionMode_Overlay; break;
+    case Blend::Darken: mode = QPainter::CompositionMode_Darken; break;
+    case Blend::Lighten: mode = QPainter::CompositionMode_Lighten; break;
+    case Blend::Add: mode = QPainter::CompositionMode_Plus; break;
+    }
+    if (style.bitmapErase)
+        mode = QPainter::CompositionMode_DestinationOut;
+    return mode;
+}
+
+QImage BrushTool::bitmapLayer(PhoenixView& view, const std::vector<fla::BrushDab>& dabs,
+    const QPolygonF& loop, const std::vector<QTransform>& copies, const QTransform& toPixels,
+    const QRect& dirty, const QImage& tip) const
+{
+    // The stroke on its own first, so its opacity, blend and the paper's
+    // grain apply to it as a whole. At full flow the dabs do not build up
+    // where they overlap (each pixel keeps the strongest), so a stroke is
+    // even; below it they do, as an airbrush's.
+    QImage layer(dirty.size(), QImage::Format_ARGB32_Premultiplied);
+    if (layer.isNull())
+        return {};
+    layer.fill(Qt::transparent);
+    {
+        QPainter paint(&layer);
+        paint.setRenderHint(QPainter::Antialiasing);
+        paint.setRenderHint(QPainter::SmoothPixmapTransform);
+        paint.setWorldTransform(toPixels * QTransform::fromTranslate(-dirty.x(), -dirty.y()));
+        paint.setPen(Qt::NoPen);
+        const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
+        const double flow = std::clamp(_style.bitmapFlow / 100.0, 0.01, 1.0);
+        const bool buildsUp = flow < 0.999 || _style.bitmapFlowPressure;
+        paint.setCompositionMode(buildsUp ? QPainter::CompositionMode_SourceOver : QPainter::CompositionMode_Lighten);
+        // The original loop and its copies are separate islands. Never
+        // connect the last dab of one to the first dab of the next.
+        if (!loop.isEmpty())
+        {
+            paint.setBrush(color);
+            paint.drawPolygon(loop);
+            for (const auto& copy : copies)
+                paint.drawPolygon(copy.map(loop));
+        }
+        const size_t count = dabs.size() / (copies.size() + 1);
+        // Dabs the spacing apart, as a percentage of the tip.
+        const double spacing = std::max(0.01, _style.bitmapSpacing / 100.0);
+        double since = 1.0e9;
+        const fla::BrushDab* last = nullptr;
+        for (size_t i = 0; i < dabs.size(); ++i)
+        {
+            const auto& dab = dabs[i];
+            if (i % count == 0)
+            {
+                last = nullptr;
+                since = 1.0e9;
+            }
+            if (last)
+                since += std::hypot(dab.x - last->x, dab.y - last->y);
+            last = &dab;
+            const double gap = std::max(0.25, spacing * std::max(dab.width, dab.height));
+            if (since < gap && (i + 1) % count != 0)
+                continue;
+            since = 0.0;
+            double alpha = dab.opacity;
+            if (_style.bitmapOpacityPressure)
+                alpha *= dab.pressure;
+            if (buildsUp)
+                alpha *= flow * (_style.bitmapFlowPressure ? dab.pressure : 1.0);
+            if (alpha <= 0.001)
+                continue;
+            paint.save();
+            paint.translate(dab.x, dab.y);
+            // The dab's turn is in radians.
+            paint.rotate(dab.angle * 180.0 / 3.14159265358979323846);
+            paint.scale(std::max(dab.width, 0.25) / tip.width(), std::max(dab.height, 0.25) / tip.height());
+            paint.setOpacity(std::clamp(alpha, 0.0, 1.0));
+            paint.drawImage(QPointF(-tip.width() / 2.0, -tip.height() / 2.0), tip);
+            paint.restore();
+        }
+        // The paper's grain, when the brush has one.
+        if (!_style.brushTexture.empty())
+        {
+            paint.setOpacity(1.0);
+            paint.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+            paint.fillRect(toPixels.inverted().mapRect(QRectF(dirty)), view.texturedBrush(Qt::black, textureSpec()));
+        }
+    }
+    return layer;
+}
+
+void BrushTool::previewBitmap(PhoenixView& view, QPainter& painter, const std::vector<fla::BrushDab>& source,
+    const std::vector<QTransform>& copies, double size)
+{
+    if (source.empty() || _style.bitmapOpacity <= 0)
+        return;
+    const auto mirrored = copies.empty() ? std::vector<fla::BrushDab>() : withCopies(source, copies);
+    const auto& dabs = copies.empty() ? source : mirrored;
+    const QRectF visible = painter.worldTransform().inverted().mapRect(QRectF(view.rect()));
+    const QRectF bounds = dabBounds(dabs).intersected(visible);
+    if (bounds.isEmpty())
+        return;
+    // Match the canvas grid for normal strokes. Bound the temporary image
+    // when zoomed far out or when symmetry spans a very large stage.
+    const double density = std::min({2.0, 4096.0 / bounds.width(), 4096.0 / bounds.height(),
+        std::sqrt(4000000.0 / (bounds.width() * bounds.height()))});
+    const QTransform pixels = QTransform::fromScale(density, density);
+    const QRect dirty = pixels.mapRect(bounds).toAlignedRect();
+    if (_previewTip.isNull())
+    {
+        const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
+        _previewTip = bitmapTip(view, color, dabs.front());
+    }
+    const QPolygonF loop = closedLoop(source, size, view.zoom(), _style.brushAutoFill);
+    const QImage image = bitmapLayer(view, dabs, loop, copies, pixels, dirty, _previewTip);
+    painter.save();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    painter.setOpacity(std::clamp(_style.bitmapOpacity / 100.0, 0.0, 1.0));
+    painter.setCompositionMode(bitmapBlend(_style));
+    painter.drawImage(pixels.inverted().mapRect(QRectF(dirty)), image);
+    painter.restore();
+}
+
+void BrushTool::paintBitmap(PhoenixView& view, Stroke& gesture, const std::vector<fla::BrushDab>& source,
+    bool refining)
+{
+    auto* frame = gesture.frame;
+    const auto mirrored = gesture.copies.empty() ? std::vector<fla::BrushDab>() : withCopies(source, gesture.copies);
+    const auto& dabs = gesture.copies.empty() ? source : mirrored;
     const fla::FLADocument* fla = view.flaDocument();
     fla::Document* document = fla ? fla->document : nullptr;
     if (!document || dabs.empty())
@@ -1150,14 +1412,7 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
     constexpr double kDensity = 2.0;
     constexpr int kMaxPixels = 8192;
 
-    QRectF stroke;
-    for (const fla::BrushDab& dab : dabs)
-    {
-        // A rotated rectangular tip can extend past either half-axis.
-        const double reach = std::hypot(dab.width, dab.height) * 0.5 + 1.0;
-        stroke = stroke.united(QRectF(dab.x - reach, dab.y - reach, reach * 2.0, reach * 2.0));
-    }
-
+    const QRectF stroke = dabBounds(dabs);
     // The frame's canvas: a library bitmap placed on it, marked as Phoenix's.
     fla::BitmapInstance* canvas = nullptr;
     for (fla::Element* element : frame->elements)
@@ -1206,6 +1461,28 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
         view.update();
         return;
     }
+    if (refining)
+    {
+        if (canvas != gesture.element)
+            return;
+        // Restore only the previous version's footprint. The background
+        // stays in its original grid even if the canvas grows to the left.
+        QPainter restore(&old);
+        restore.setCompositionMode(QPainter::CompositionMode_Source);
+        restore.setClipRect(gesture.footprint);
+        restore.fillRect(gesture.footprint, Qt::transparent);
+        if (const auto& tiles = gesture.underTiles)
+        {
+            for (auto it = tiles->tiles.cbegin(); it != tiles->tiles.cend(); ++it)
+            {
+                const QPoint at = gesture.backgroundAt + it.key() - tiles->origin;
+                if (gesture.footprint.intersects(it->rect().translated(at)))
+                    restore.drawImage(at, *it);
+            }
+        }
+        else if (!gesture.background.isNull())
+            restore.drawImage(gesture.backgroundAt, gesture.background);
+    }
     const QRectF extent = QRectF(old.rect()).united(bounds);
     if (std::ceil(extent.right()) - std::floor(extent.left()) > kMaxPixels ||
         std::ceil(extent.bottom()) - std::floor(extent.top()) > kMaxPixels ||
@@ -1225,74 +1502,29 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
     placed.tx = origin.x();
     placed.ty = origin.y();
 
-    // The stroke on its own first, so its opacity, blend and the paper's
-    // grain apply to it as a whole. At full flow the dabs do not build up
-    // where they overlap (each pixel keeps the strongest), so a stroke is
-    // even; below it they do, as an airbrush's.
-    QImage layer(dirty.size(), QImage::Format_ARGB32_Premultiplied);
+    const auto loop = closedLoop(source, gesture.brush.size, gesture.zoom, _style.brushAutoFill);
+    const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
+    const QImage layer = bitmapLayer(view, dabs, loop, gesture.copies, toPixels, dirty,
+        bitmapTip(view, color, dabs.front()));
     if (layer.isNull())
         return reject("There is not enough memory to paint this stroke.");
-    layer.fill(Qt::transparent);
-    {
-        QPainter paint(&layer);
-        paint.setRenderHint(QPainter::Antialiasing);
-        paint.setRenderHint(QPainter::SmoothPixmapTransform);
-        paint.setWorldTransform(toPixels * QTransform::fromTranslate(-dirty.x(), -dirty.y()));
-        paint.setPen(Qt::NoPen);
-        const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
-        const double flow = std::clamp(_style.bitmapFlow / 100.0, 0.01, 1.0);
-        const bool buildsUp = flow < 0.999 || _style.bitmapFlowPressure;
-        paint.setCompositionMode(buildsUp ? QPainter::CompositionMode_SourceOver : QPainter::CompositionMode_Lighten);
-        // Auto Fill: the loop the stroke closes, painted solid under it.
-        const std::vector<fla::Point> loop = closedLoop(dabs, settings().size, view.zoom());
-        if (loop.size() >= 3)
-        {
-            QPolygonF ring;
-            for (const fla::Point& point : loop)
-                ring << QPointF(point.x, point.y);
-            paint.setBrush(color);
-            paint.drawPolygon(ring);
-        }
-        const QImage tip = bitmapTip(view, color, dabs.front());
-        // Dabs the spacing apart, as a percentage of the tip.
-        const double spacing = std::max(0.01, _style.bitmapSpacing / 100.0);
-        double since = 1.0e9;
-        const fla::BrushDab* last = nullptr;
-        for (const fla::BrushDab& dab : dabs)
-        {
-            if (last)
-                since += std::hypot(dab.x - last->x, dab.y - last->y);
-            last = &dab;
-            const double gap = std::max(0.25, spacing * std::max(dab.width, dab.height));
-            if (since < gap && &dab != &dabs.back())
-                continue;
-            since = 0.0;
-            double alpha = dab.opacity;
-            if (_style.bitmapOpacityPressure)
-                alpha *= dab.pressure;
-            if (buildsUp)
-                alpha *= flow * (_style.bitmapFlowPressure ? dab.pressure : 1.0);
-            if (alpha <= 0.001)
-                continue;
-            paint.save();
-            paint.translate(dab.x, dab.y);
-            // The dab's turn is in radians.
-            paint.rotate(dab.angle * 180.0 / 3.14159265358979323846);
-            paint.scale(std::max(dab.width, 0.25) / tip.width(), std::max(dab.height, 0.25) / tip.height());
-            paint.setOpacity(std::clamp(alpha, 0.0, 1.0));
-            paint.drawImage(QPointF(-tip.width() / 2.0, -tip.height() / 2.0), tip);
-            paint.restore();
-        }
-        // The paper's grain, when the brush has one.
-        if (!_style.brushTexture.empty())
-        {
-            paint.setOpacity(1.0);
-            paint.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-            paint.fillRect(stroke, view.texturedBrush(Qt::black, textureSpec()));
-        }
-    }
     const bool shared = canvas && fla::library::useCounts(*document)[bitmap->name] > 1;
     const QPoint offset = dirty.topLeft() - area.topLeft();
+    const QRect previous = gesture.footprint.translated(-area.topLeft());
+    if (!refining && bitmap && _lastPixels.lock() == bitmap->datData.token().lock())
+        gesture.underTiles = _lastTiles.lock();
+    if (gesture.underTiles)
+        gesture.backgroundAt -= area.topLeft();
+    else if (!old.isNull())
+    {
+        // The first edit after opening an FLA has no cached undo tiles.
+        const QRect covered = dirty.intersected(old.rect());
+        gesture.background = covered.isEmpty() ? QImage() : old.copy(covered);
+        if (!covered.isEmpty() && gesture.background.isNull())
+            return reject("There is not enough memory to keep this stroke.");
+        gesture.backgroundAt = covered.topLeft() - area.topLeft();
+    }
+    gesture.footprint = QRect(offset, dirty.size());
     QImage image;
     if (canvas && area == old.rect())
     {
@@ -1319,21 +1551,7 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
     {
         QPainter merge(&image);
         merge.setOpacity(std::clamp(_style.bitmapOpacity / 100.0, 0.0, 1.0));
-        using Blend = fla::DrawingStyle::BitmapBlend;
-        QPainter::CompositionMode mode = QPainter::CompositionMode_SourceOver;
-        switch (_style.bitmapBlend)
-        {
-        case Blend::Normal: mode = QPainter::CompositionMode_SourceOver; break;
-        case Blend::Multiply: mode = QPainter::CompositionMode_Multiply; break;
-        case Blend::Screen: mode = QPainter::CompositionMode_Screen; break;
-        case Blend::Overlay: mode = QPainter::CompositionMode_Overlay; break;
-        case Blend::Darken: mode = QPainter::CompositionMode_Darken; break;
-        case Blend::Lighten: mode = QPainter::CompositionMode_Lighten; break;
-        case Blend::Add: mode = QPainter::CompositionMode_Plus; break;
-        }
-        if (_style.bitmapErase)
-            mode = QPainter::CompositionMode_DestinationOut;
-        merge.setCompositionMode(mode);
+        merge.setCompositionMode(bitmapBlend(_style));
         merge.drawImage(offset, layer);
     }
 
@@ -1343,11 +1561,11 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
         if (auto previous = _lastTiles.lock())
             *snapshot = *previous;
     }
-    if (!snapshot->update(image, QRect(offset, dirty.size()), area.topLeft()))
+    if (!snapshot->update(image, QRect(offset, dirty.size()).united(previous), area.topLeft()))
         return reject("There is not enough memory to keep this stroke.");
     auto data = fla::LazyBytes::generated([snapshot]() { return snapshot->encode(); });
 
-    const char* name = _style.bitmapErase ? "Bitmap Erase" : "Bitmap Brush";
+    const char* name = refining ? "Refine Brush Stroke" : (_style.bitmapErase ? "Bitmap Erase" : "Bitmap Brush");
     _commandStack.beginMacro(name);
     if (!canvas || shared)
     {
@@ -1379,27 +1597,10 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
     view.cachePaintedBitmap(*bitmap, std::move(image));
     _commandStack.endMacro();
     _commandStack.breakMergeChain();
+    gesture.command = _commandStack.topCommand();
+    gesture.element = canvas;
     view.clearCaches();
     view.update();
-}
-
-std::vector<fla::Point> BrushTool::closedLoop(const std::vector<fla::BrushDab>& dabs, double size, double zoom) const
-{
-    std::vector<fla::Point> loop;
-    if (!_style.brushAutoFill || dabs.size() < 3)
-        return loop;
-    double length = 0.0;
-    for (size_t i = 1; i < dabs.size(); ++i)
-        length += std::hypot(dabs[i].x - dabs[i - 1].x, dabs[i].y - dabs[i - 1].y);
-    // Closed when it ends near where it began, having gone round.
-    const double reach = std::max(size, 8.0 / std::max(zoom, 1.0e-6));
-    const double gap = std::hypot(dabs.back().x - dabs.front().x, dabs.back().y - dabs.front().y);
-    if (gap > reach || length < reach * 4.0)
-        return loop;
-    loop.reserve(dabs.size());
-    for (const fla::BrushDab& dab : dabs)
-        loop.push_back(fla::Point(dab.x, dab.y));
-    return loop;
 }
 
 fla::texture::Spec BrushTool::textureSpec() const
@@ -1518,8 +1719,12 @@ void BrushTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
         painter.setBrush(QColor(_style.fillColor[0], _style.fillColor[1],
             _style.fillColor[2], _style.fillColor[3]));
         const std::vector<fla::BrushSample> samples = drawaids::snapped(view, _samples);
-        _preview.paint(painter, fla::BrushStroke::dabs(samples, brush, zoom, false, &_preview.filters), zoom,
-            drawaids::copiesInScope(view), settleReach(brush, zoom));
+        const auto dabs = fla::BrushStroke::dabs(samples, brush, zoom, false, &_preview.filters);
+        const auto copies = drawaids::copiesInScope(view);
+        if (_style.bitmapBrush)
+            previewBitmap(view, painter, dabs, copies, brush.size);
+        else
+            _preview.paint(painter, dabs, zoom, copies, settleReach(brush, zoom));
         paintTrail(view, painter, samples, brush.stabilizer, scale);
     }
 

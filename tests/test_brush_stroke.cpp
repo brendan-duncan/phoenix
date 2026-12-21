@@ -597,3 +597,42 @@ TEST(incremental_brush_filters_match_full_strokes)
     compare(50, 2.0);
     compare(220, 2.0);
 }
+
+TEST(shift_constrains_tablet_positions_without_altering_readings)
+{
+    const BrushSample first{10, 10};
+    BrushSample sample{11, 9.5, 0.35, 0.12, -0.4, 16, 15};
+    int axis = 0;
+    CHECK(!fla::BrushStroke::constrainSample(sample, first, 2.0, axis));
+    CHECK(axis == 0);
+    CHECK(fla::BrushStroke::constrainSample(sample, first, 3.0, axis));
+    CHECK(sample.x == 11 && sample.y == 10);
+    CHECK(sample.pressure == 0.35 && sample.tiltX == 0.12 && sample.tiltY == -0.4);
+    CHECK(sample.time == 16 && sample.rotation == 15);
+    sample.y = 40;
+    CHECK(fla::BrushStroke::constrainSample(sample, first, 1.0, axis));
+    CHECK(sample.y == 10);
+    axis = 0;
+    sample.y = 2;
+    CHECK(fla::BrushStroke::constrainSample(sample, first, 1.0, axis));
+    CHECK(sample.x == 10 && sample.y == 2);
+}
+
+TEST(dense_brush_outlines_keep_their_corners_and_closure)
+{
+    std::vector<fla::Point> ring;
+    for (int x = 0; x < 100; ++x)
+        ring.emplace_back(x, x % 2 * 0.01);
+    ring.emplace_back(100, 0);
+    ring.emplace_back(100, 20);
+    ring.emplace_back(0, 20);
+    ring.emplace_back(0, 0);
+    const auto lean = fla::BrushStroke::reduceOutline(ring, 0.1);
+    CHECK(lean.size() == 5);
+    CHECK(lean.front().x == lean.back().x && lean.front().y == lean.back().y);
+    CHECK(lean[1].x == 100 && lean[1].y == 0);
+    CHECK(lean[2].x == 100 && lean[2].y == 20);
+    ring[55].y = -4.0;
+    const auto pointed = fla::BrushStroke::reduceOutline(ring, 0.1);
+    CHECK(std::any_of(pointed.begin(), pointed.end(), [](const fla::Point& p) { return p.y == -4.0; }));
+}

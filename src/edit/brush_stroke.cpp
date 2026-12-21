@@ -326,19 +326,25 @@ std::vector<Point> simplifyRing(const std::vector<Point>& ring, double tolerance
             continue;
         const Point& p = ring[a];
         const Point& q = ring[b];
-        const double length = std::max(std::hypot(q.x - p.x, q.y - p.y), 1.0e-12);
+        const double dx = q.x - p.x;
+        const double dy = q.y - p.y;
+        const double length2 = std::max(dx * dx + dy * dy, 1.0e-24);
         size_t worst = a;
         double most = 0.0;
         for (size_t i = a + 1; i < b; ++i)
         {
-            const double d = std::fabs((q.x - p.x) * (p.y - ring[i].y) - (p.x - ring[i].x) * (q.y - p.y)) / length;
+            // A backtrack along the line must keep its turning point.
+            const double x = ring[i].x - p.x;
+            const double y = ring[i].y - p.y;
+            const double t = std::clamp((dx * x + dy * y) / length2, 0.0, 1.0);
+            const double d = (x - t * dx) * (x - t * dx) + (y - t * dy) * (y - t * dy);
             if (d > most)
             {
                 most = d;
                 worst = i;
             }
         }
-        if (most > tolerance)
+        if (most > tolerance * tolerance)
         {
             keep[worst] = true;
             spans.push_back({a, worst});
@@ -599,6 +605,34 @@ void fromText(const std::string& text, BrushSettings& into)
 }
 
 namespace BrushStroke {
+
+bool constrainSample(BrushSample& sample, const BrushSample& start, double zoom, int& axis)
+{
+    if (axis == 0)
+    {
+        const double dx = std::fabs(sample.x - start.x);
+        const double dy = std::fabs(sample.y - start.y);
+        if (std::max(dx, dy) * zoom < 3.0)
+            return false;
+        axis = dx >= dy ? 1 : 2;
+    }
+    if (axis == 1)
+        sample.y = start.y;
+    else
+        sample.x = start.x;
+    return true;
+}
+
+std::vector<Point> reduceOutline(const std::vector<Point>& ring, double tolerance)
+{
+    if (ring.size() < 32 || tolerance <= 0.0)
+        return ring;
+    std::vector<Point> reduced = simplifyRing(ring, tolerance);
+    if (reduced.size() < 3)
+        return ring;
+    reduced.push_back(reduced.front());
+    return reduced;
+}
 
 std::vector<BrushSample> stabilized(const std::vector<BrushSample>& samples, double length, bool finished)
 {

@@ -7958,6 +7958,22 @@ void MainWindow::setupMenus()
     connect(removeHintsAction, &QAction::triggered, this, [this]() { editShapeHints(false); });
     shapeMenu->addSeparator();
 
+    QAction* refine = shapeMenu->addAction("Refine Last Brush Stroke...");
+    refine->setStatusTip("Adjust smoothing and taper on the last brush stroke");
+    const auto lastBrush = [this]() -> BrushTool* {
+        for (BrushTool* brush : {_brushTool.get(), _classicBrushTool.get(), _inkBrushTool.get()})
+            if (brush && brush->canRefine(*_phoenixView))
+                return brush;
+        return nullptr;
+    };
+    connect(shapeMenu, &QMenu::aboutToShow, this, [refine, lastBrush]() {
+        refine->setEnabled(lastBrush() != nullptr);
+    });
+    connect(refine, &QAction::triggered, this, [this, lastBrush]() {
+        if (BrushTool* brush = lastBrush())
+            brush->refineLast(*_phoenixView);
+    });
+
     _smoothAction = new QAction("&Smooth", this);
     _smoothAction->setStatusTip("Soften the selected shapes' curves");
     connect(_smoothAction, &QAction::triggered, this, &MainWindow::smoothSelection);

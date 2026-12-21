@@ -154,6 +154,44 @@ void placeDrawnElement(PhoenixView& view, fla::CommandStack& commandStack,
     view.update();
 }
 
+void PhoenixView::refineBrushShape(fla::Shape& shape, const fla::Shape& replacement)
+{
+    if (!_commandStack)
+        return;
+    const char* name = "Refine Brush Stroke";
+    _commandStack->beginMacro(name);
+    _commandStack->push(fla::CommandPtr(new fla::SetShapeContentsCommand(&shape, replacement, name)));
+    clearCaches();
+
+    // Recut from the original artwork, so a narrower stroke restores
+    // everything previously covered, even after several refinements.
+    for (PendingDrop& drop : _pending)
+    {
+        if (drop.shape != &shape)
+            continue;
+        for (const UncutShape& cut : drop.uncut)
+            _commandStack->push(fla::CommandPtr(new fla::SetShapeContentsCommand(cut.shape, *cut.before, name)));
+        clearCaches();
+        fla::MergeOptions options;
+        options.keepStrokes = drop.keepStrokes;
+        std::vector<UncutShape> uncut;
+        for (fla::Shape* target : shapesUnder(*this, *drop.frame, shape))
+        {
+            fla::bakeTransform(*target);
+            uncut.push_back({target, std::shared_ptr<const fla::Shape>(fla::cloneShape(*target, nullptr))});
+            _commandStack->push(fla::CommandPtr(new fla::SubtractShapeCommand(target, shape, name, options)));
+        }
+        drop.uncut = std::move(uncut);
+        break;
+    }
+    _commandStack->endMacro();
+    for (PendingDrop& drop : _pending)
+        if (drop.shape == &shape)
+            drop.placed = _commandStack->topCommand();
+    clearCaches();
+    update();
+}
+
 bool commitPendingMerge(PhoenixView& view, fla::CommandStack& commandStack,
     fla::Selection& selection, fla::Shape* addition, fla::Frame* frame,
     bool keepStrokes, const std::vector<UncutShape>* uncut)

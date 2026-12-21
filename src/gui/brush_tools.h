@@ -17,6 +17,7 @@
 #include <vector>
 
 namespace fla {
+class Command;
 class CommandStack;
 class DrawingStyle;
 class Frame;
@@ -141,6 +142,9 @@ public:
 
     Kind kind() const { return _kind; }
 
+    bool canRefine(PhoenixView& view) const;
+    void refineLast(PhoenixView& view);
+
     QCursor cursor() const override { return Qt::BlankCursor; }
 
     bool mousePress(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos) override;
@@ -164,7 +168,17 @@ private:
 
     /// The bitmap brush: paints \a dabs into the frame's paint canvas,
     /// making one if the frame has none, growing it to take the stroke.
-    void paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vector<fla::BrushDab>& dabs);
+    struct Stroke;
+    void paintBitmap(PhoenixView& view, Stroke& stroke, const std::vector<fla::BrushDab>& dabs, bool refining);
+    void previewBitmap(PhoenixView& view, QPainter& painter, const std::vector<fla::BrushDab>& dabs,
+        const std::vector<QTransform>& copies, double size);
+    QImage bitmapLayer(PhoenixView& view, const std::vector<fla::BrushDab>& dabs,
+        const QPolygonF& loop, const std::vector<QTransform>& copies, const QTransform& toPixels,
+        const QRect& dirty, const QImage& tip) const;
+    static fla::Shape* vectorShape(const Stroke& stroke, const std::vector<fla::BrushDab>& dabs);
+
+    std::shared_ptr<Stroke> _lastStroke;
+    QImage _previewTip;
 
     /// The settings of this brush.
     const fla::BrushSettings& settings() const;
@@ -174,11 +188,7 @@ private:
     fla::BrushSettings effective(PhoenixView& view) const;
 
     /// Keeps a sample to the ruler guide the stroke began on, if any.
-    void snapToGuide(fla::BrushSample& sample) const;
-
-    /// With Auto Fill on, the loop a stroke closes, as its dabs' centers,
-    /// to be filled in; empty when it is off or the stroke stays open.
-    std::vector<fla::Point> closedLoop(const std::vector<fla::BrushDab>& dabs, double size, double zoom) const;
+    void addSample(fla::BrushSample sample, bool shift, double zoom);
 
     /// The texture the style gives a stroke.
     fla::texture::Spec textureSpec() const;

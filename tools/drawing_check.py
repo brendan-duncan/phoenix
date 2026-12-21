@@ -111,6 +111,94 @@ script save.jsfl""")
     assert matching_pixels('redo.png', ink).histogram()[255] > matching_pixels('undo.png', ink).histogram()[255]
     print('Bitmap stroke, keyframe isolation, undo, redo, overflow and FLA reload passed')
 
+    # A held stroke uses the same soft brush tip as the committed pixels.
+    document('')
+    capture("""tool Brush
+check "Bitmap brush" on
+stroke 100,100 500,100 hold
+capture preview.png
+release
+capture finished.png
+expect Bitmap Brush
+dialog "Taper start=50" "Taper end=50" Smoothing=85 press=OK
+menu Modify>Shape>Refine Last Brush Stroke...
+expect Refine Brush Stroke
+menu Edit>Undo Refine Brush Stroke
+expect Bitmap Brush
+menu Edit>Redo Refine Brush Stroke
+expect Refine Brush Stroke
+script save.jsfl""")
+    region = (505, 245, 730, 265)
+    preview = rgb('preview.png').crop(region)
+    finished = rgb('finished.png').crop(region)
+    assert max(ImageStat.Stat(finished).stddev) > 30
+    assert max(ImageStat.Stat(ImageChops.difference(preview, finished)).mean) < 3
+    tapered = exported(1)
+    assert tapered.getpixel((105, 97)) == white and tapered.getpixel((300, 100)) == ink
+    print('Bitmap preview, stroke refinement and undo/redo passed')
+
+    capture("""tool Brush
+drag 100,100 500,100
+expect Brush
+dialog "Taper start=50" "Taper end=50" Smoothing=85 press=OK
+menu Modify>Shape>Refine Last Brush Stroke...
+expect Refine Brush Stroke
+menu Edit>Undo Refine Brush Stroke
+expect Brush
+menu Edit>Redo Refine Brush Stroke
+expect Refine Brush Stroke
+script save.jsfl""")
+    tapered = exported(1)
+    assert tapered.getpixel((105, 97)) == white and tapered.getpixel((300, 100)) == ink
+    print('Vector stroke refinement and undo/redo passed')
+
+    capture("""tool Brush
+check "Bitmap brush" on
+check "Auto fill" on
+menu View>Symmetry>Mirror Left and Right
+menu View>Symmetry>Center Axis on Stage
+stroke 60,60 180,60 180,160 60,160 60,60
+expect Bitmap Brush
+script save.jsfl""")
+    mirrored = exported(1)
+    assert mirrored.getpixel((120, 110)) == mirrored.getpixel((480, 110)) == ink
+    assert mirrored.getpixel((300, 110)) == white
+    print('Independent mirrored auto fills passed')
+
+    # A narrower eraser pass must restore the old paint from the undo tiles.
+    capture("""tool Brush
+check "Bitmap brush" on
+drag 100,180 500,180
+check "Erase pixels" on
+drag 100,180 500,180
+expect Bitmap Erase
+dialog "Taper start=50" "Taper end=50" press=OK
+menu Modify>Shape>Refine Last Brush Stroke...
+expect Refine Brush Stroke
+dialog "Taper start=45" "Taper end=45" press=OK
+menu Modify>Shape>Refine Last Brush Stroke...
+expect Refine Brush Stroke
+script save.jsfl""")
+    erased = exported(1)
+    assert erased.getpixel((300, 180)) == white
+    assert max(abs(a - b) for a, b in zip(erased.getpixel((105, 177)), ink)) <= 2
+    print('Repeated bitmap erase refinement restored the covered pixels')
+
+    document(RECTANGLE.replace('isDrawingObject="true"', ''))
+    capture("""tool Brush
+drag 305,160 495,160
+expect Brush
+dialog "Taper start=50" "Taper end=50" press=OK
+menu Modify>Shape>Refine Last Brush Stroke...
+expect Refine Brush Stroke
+dialog "Taper start=45" "Taper end=45" press=OK
+menu Modify>Shape>Refine Last Brush Stroke...
+expect Refine Brush Stroke
+script save.jsfl""")
+    recut = exported(1)
+    assert recut.getpixel((310, 157)) == (187, 34, 153) and recut.getpixel((400, 160)) == ink
+    print('Repeated vector refinement restored the underlying fill')
+
     document(RECTANGLE, RECTANGLE)
     capture("""tool Eraser
 combo Properties "Erase Inside"
