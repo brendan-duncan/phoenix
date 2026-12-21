@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+from urllib.parse import quote
 
 from PIL import Image
 
@@ -82,6 +83,16 @@ def main():
                       'phoenixBehaviors="animationlayer?target=armSource&amp;clipStart=3&amp;clipLength=16"')
     doc.write_text(xml, encoding='utf-8')
     capture('layers', doc)
+
+    # Inspect a two-channel stack, ease a channel and exercise mixer and link undo.
+    xml = xml.replace('animationlayer?target=armSource&amp;clipStart=3&amp;clipLength=16',
+                      'phyllotaxis?count=8|spatialfield?lift=@0=0;20=80&amp;size=@0=50;20=0')
+    source_link = 'link?layer=Arm&stack=&type=&property=x&index=0&factor=0.1&bias=0&delay=0'
+    xml = xml.replace('spatialfield?lift=', 'spatialfield?@link.x=' + quote(source_link, safe='') +
+                      '&amp;@weight=75&amp;lift=')
+    doc.write_text(xml, encoding='utf-8')
+    capture('motion', doc)
+    run('--roundtrip', doc, OUT / 'motion-roundtrip', '4')
 
     # Copy a curved stroke and convert it to position keys on an existing tween.
     folder = OUT / 'stroke'

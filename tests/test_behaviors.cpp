@@ -2,6 +2,8 @@
 
 #include "../src/data/symbol_instance.h"
 #include "../src/edit/behaviors.h"
+#include "../src/edit/keyframe_tools.h"
+#include "../src/edit/property_links.h"
 #include "../src/data/frame.h"
 #include "../src/data/layer.h"
 #include "../src/data/timeline.h"
@@ -533,12 +535,19 @@ TEST(behaviors_find_other_instances_on_the_timeline_by_name)
     drift.params["amount"] = "50";
     ball->extraAttributes = withBehaviors(*ball, {drift});
     CHECK(near(evaluateOn(engine, *eye, eye->transform, 6, 24.0).front().rotation, 45.0, 1e-6));
+    auto* leader = place("leader", 0, 0);
+    leader->extraAttributes = withBehaviors(*leader, {drift});
+    auto follow = engine.defaults("linkobject", 1);
+    follow.params["target"] = "leader";
+    ball->extraAttributes = withBehaviors(*ball, {follow});
+    CHECK(near(evaluateOn(engine, *eye, eye->transform, 6, 24.0).front().rotation, 45.0, 1e-6));
     // Two that look at each other do not go round for ever.
     Applied back = engine.defaults("lookat", 1);
     back.params["target"] = "eye";
     ball->extraAttributes = withBehaviors(*ball, {back});
-    const Copies settled = evaluateOn(engine, *eye, eye->transform, 3, 24.0);
-    CHECK(settled.size() == 1);
+    std::string cycle;
+    const Copies settled = evaluateOn(engine, *eye, eye->transform, 3, 24.0, &cycle);
+    CHECK(settled.size() == 1 && cycle.find("Cycle") != std::string::npos);
 }
 
 TEST(behaviors_particles_are_born_live_and_die_by_the_clock)
@@ -1587,4 +1596,184 @@ TEST(animation_layers_and_two_point_constraint_follow_keyed_sources)
     CHECK(near(placed.y, 50) && near(placed.rotation, 90) && near(placed.scaleX, 2));
     constraint.params["a"] = "missing";
     CHECK(one(engine, {constraint}, moment).none());
+}
+
+TEST(motion_links_follow_numeric_channels_with_fallback_and_cycle_detection)
+{
+    fla::Timeline timeline(nullptr);
+    auto* layer = new fla::Layer(&timeline);
+    timeline.layers.push_back(layer);
+    layer->name = "Level & gain";
+    auto* frame = new fla::Frame(layer);
+    layer->frames.push_back(frame);
+    frame->duration = 25;
+    auto* obj = new fla::SymbolInstance(frame);
+    frame->elements.push_back(obj);
+    obj->name = "test";
+    obj->libraryItemName = "Art";
+    Applied driver;
+    driver.type = "spin";
+    driver.setKey("speed", 0, "0");
+    driver.setKey("speed", 10, "100");
+    obj->extraAttributes = withBehaviors(*obj, {driver});
+    fla::links::Source source{layer->name, "phoenixBehaviors", "spin", "speed", 0, 2, 1, 2};
+    Applied effect;
+    effect.type = "opacity";
+    effect.params["amount"] = "42";
+    effect.params["@link.amount"] = source.encode();
+    const auto stored = decode(encode({effect}));
+    std::string error;
+    auto linked = fla::links::resolve(*obj, stored, 5, &error);
+    CHECK(error.empty() && near(linked.front().number("amount", 0), 61));
+    CHECK(stored.front().params.at("amount") == "42");
+    CHECK(!fla::links::sources(timeline, 5).empty());
+    driver.params["@link.speed"] = source.encode();
+    obj->extraAttributes = withBehaviors(*obj, {driver});
+    linked = fla::links::resolve(*obj, stored, 5, &error);
+    CHECK(error.find("Cycle") != std::string::npos && linked.front().number("amount", 0) == 42);
+    layer->name = "renamed";
+    linked = fla::links::resolve(*obj, stored, 5, &error);
+    CHECK(error.find("Missing layer") != std::string::npos && linked.front().number("amount", 0) == 42);
+}
+
+TEST(motion_behavior_mixer_and_label_triggers)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    Applied spin = engine.defaults("spin", 1);
+    Applied second = spin;
+    second.params["speed"] = "180";
+    second.params["@weight"] = "50";
+    CHECK(near(one(engine, {spin, second}, still(24)).rotation, 180));
+    second.params["@blend"] = "replace";
+    CHECK(near(one(engine, {spin, second}, still(24)).rotation, 135));
+    second.params["@mute"] = "1";
+    CHECK(near(one(engine, {spin, second}, still(24)).rotation, 90));
+    second.params["@mute"] = "0";
+    second.params["@first"] = "23";
+    second.params["@fade"] = "4";
+    CHECK(near(one(engine, {second}, still(24)).rotation, 45));
+    CHECK(one(engine, {second}, still(15)).none());
+    fla::Timeline timeline(nullptr);
+    auto* layer = new fla::Layer(&timeline);
+    timeline.layers.push_back(layer);
+    auto* frame = new fla::Frame(layer);
+    layer->frames.push_back(frame);
+    frame->duration = 100;
+    auto* obj = new fla::SymbolInstance(frame);
+    frame->elements.push_back(obj);
+    spin.params["@trigger"] = "Beat";
+    spin.params["@duration"] = "25";
+    obj->extraAttributes = withBehaviors(*obj, {spin});
+    auto* guide = new fla::Layer(&timeline);
+    timeline.layers.push_back(guide);
+    for (int at : {5, 40})
+    {
+        auto* label = new fla::Frame(guide);
+        label->index = at;
+        label->name = "Beat";
+        guide->frames.push_back(label);
+    }
+    for (int at : {4, 30, 39, 40, 65})
+        CHECK(evaluateOn(engine, *obj, obj->transform, at, 24).front().none());
+    for (int at : {29, 64})
+        CHECK(near(evaluateOn(engine, *obj, obj->transform, at, 24).front().rotation, 90));
+}
+
+TEST(motion_cloners_fields_inertia_and_particles_are_seekable)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    for (auto id : {"phyllotaxis", "spatialfield", "ballistic", "inertia", "particles", "barchart", "beatpulse"})
+        CHECK(engine.find(id));
+    auto spiral = engine.defaults("phyllotaxis", 1);
+    spiral.params["drawings"] = "3";
+    auto field = engine.defaults("spatialfield", 1);
+    auto copies = engine.evaluate({spiral, field}, still(10));
+    CHECK(copies.size() == 36 && copies.front().hold == 0 && copies.back().hold == 2);
+    CHECK(near(copies.front().y, -45) && copies.front().scaleX > copies.back().scaleX);
+    auto motion = engine.defaults("ballistic", 1);
+    motion.params["floor"] = "100";
+    motion.params["vy"] = "0";
+    motion.params["g"] = "200";
+    auto impact = one(engine, {motion}, still(24));
+    CHECK(near(impact.y, 100) && impact.scaleX > 1 && near(impact.scaleY * impact.scaleX, 1));
+    CHECK(one(engine, {motion}, still(30)).y < 100);
+    CHECK(near(one(engine, {motion}, still(2000)).y, 100));
+    auto moment = still(6);
+    moment.keyedAt = [](int at, Keyed& value) { value.x = std::min(at, 3) * 10; return true; };
+    CHECK(std::abs(one(engine, {engine.defaults("inertia", 1)}, moment).rotation) > 1);
+    auto sparks = engine.defaults("particles", 3);
+    sparks.params["warm"] = "1";
+    sparks.params["emitter"] = "Ring";
+    sparks.params["width"] = sparks.params["height"] = "100";
+    sparks.params["colorize"] = "true";
+    sparks.params["drag"] = "1";
+    sparks.params["drawings"] = "3";
+    const auto atStart = engine.evaluate({sparks}, still(0));
+    CHECK(atStart.size() == 21 && near(std::hypot(atStart.back().x, atStart.back().y), 50));
+    CHECK(atStart.front().tint == 1 && atStart.front().hold >= 0);
+    engine.evaluate({sparks}, still(120));
+    CHECK(near(engine.evaluate({sparks}, still(0)).front().x, atStart.front().x));
+}
+
+TEST(motion_curves_retime_and_format_data)
+{
+    auto counter = fla::textanim::defaults("counter", 1);
+    counter.params["suffix"] = "%";
+    counter.params["places"] = "1";
+    counter.setKey("value", 0, "10");
+    counter.setKey("value", 10, "90");
+    std::string label;
+    CHECK(fla::textanim::sourceTextOf({counter}, 5, label) && label == "50.0%");
+    CHECK(editKeys(counter, "value", KeyEdit::Ease, 40, 0));
+    CHECK(counter.curve("value").front().nextTime == 4);
+    CHECK(editKeys(counter, "value", KeyEdit::Reverse, 0, 0));
+    CHECK(counter.curve("value").front().value == 90 && counter.curve("value").back().previousTime == -4);
+    CHECK(editKeys(counter, "value", KeyEdit::Stretch, 150, 0));
+    CHECK(counter.curve("value").back().time == 15 && counter.curve("value").back().previousTime == -6);
+    CHECK(editKeys(counter, "value", KeyEdit::Stagger, 3, 2));
+    CHECK(counter.curve("value").front().time == 6);
+    auto before = counter;
+    CHECK(!editKeys(counter, "value", KeyEdit::Shift, -7, 0) && counter == before);
+    CHECK(!editKeys(counter, "value", KeyEdit::Stretch, 1, 0) && counter == before);
+    Engine engine;
+    engine.addBuiltIns();
+    auto flow = engine.defaults("flowlayout", 1);
+    flow.params["widths"] = "30 60 80";
+    flow.params["gap"] = "10";
+    flow.params["align"] = "Right";
+    flow.setKey("width", 0, "100");
+    flow.setKey("width", 10, "200");
+    auto layout = engine.evaluate({flow}, still(0));
+    CHECK(layout.size() == 3 && layout.back().y == 60 && layout.back().x == 60 && layout.back().hold == 2);
+    CHECK(engine.evaluate({flow}, still(10)).back().y == 0);
+    auto bars = engine.defaults("barchart", 1);
+    bars.params["values"] = "-1, 2 junk 4";
+    auto chart = engine.evaluate({bars}, still(0));
+    CHECK(chart.size() == 3 && near(chart.front().scaleY, -0.75) && near(chart.back().scaleY, 3));
+}
+
+TEST(motion_beats_use_onsets_and_release)
+{
+    fla::audio::Analysis sound;
+    sound.bands = 2;
+    sound.frames = 60;
+    sound.spectrum.resize(120);
+    CHECK(fla::audio::detectBeats(sound, 24).frames.empty());
+    for (int frame : {0, 12, 24, 36, 48})
+        sound.spectrum[frame*2] = 1;
+    const auto beats = fla::audio::detectBeats(sound, 24);
+    CHECK(beats.frames.size() == 5 && beats.frames.back() == 48 && near(beats.bpm, 120));
+    Engine engine;
+    engine.addBuiltIns();
+    auto pulse = engine.defaults("beatpulse", 1);
+    auto moment = still(13);
+    moment.spectrum = [](int frame, std::vector<double>& bands, std::vector<double>&) {
+        bands = {frame == 12 ? 1.0 : 0.0};
+        return true;
+    };
+    CHECK(near(one(engine, {pulse}, moment).scaleY, 1.4));
+    moment.frame = 22;
+    CHECK(near(one(engine, {pulse}, moment).scaleY, 1));
 }

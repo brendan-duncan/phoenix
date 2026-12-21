@@ -683,6 +683,230 @@ behavior({
     }
 });
 )JS"},
+        {"phyllotaxis", R"JS(
+behavior({
+    name: "Spiral and Radial Cloner",
+    description: "Distribute copies in a sunflower, spiral or rings. Cycle drawings in a graphic symbol.",
+    params: {
+        layout: {label: "Distribution", choices: ["Sunflower", "Spiral", "Rings"]},
+        count: {label: "Copies", value: 36, min: 1, max: 2000},
+        radius: {label: "Radius", value: 120, max: 4000},
+        turns: {label: "Turns or rings", value: 3, min: 1, max: 40},
+        phase: {label: "Start angle", type: "angle", value: 0},
+        jitter: {label: "Jitter (pixels)", value: 0, max: 500},
+        orient: {label: "Face outward", type: "checkbox"},
+        drawings: {label: "Cycle frames (0 off)", value: 0, max: 1000},
+        seed: {label: "Seed", type: "seed", value: 1}
+    },
+    evaluate: function(ctx, p) {
+        var n = Math.min(2000, Math.max(1, Math.round(p.count))), copies = [];
+        var rings = Math.min(n, Math.max(1, Math.round(p.turns)));
+        for (var i = 0; i < n; ++i) {
+            var u = i / Math.max(1, n - 1), angle = p.phase, r = u;
+            if (p.layout === "Rings") {
+                var ring = i % rings;
+                angle += 360 * Math.floor(i / rings) / Math.ceil((n - ring) / rings);
+                r = (ring + 1) / rings;
+            } else if (p.layout === "Spiral") {
+                angle += u * 360 * p.turns;
+            } else {
+                angle += i * 137.507764;
+                r = Math.sqrt(u);
+            }
+            var a = angle * Math.PI / 180;
+            copies.push({x: Math.cos(a) * r * p.radius + p.jitter * (2 * ctx.random(i * 2) - 1),
+                         y: Math.sin(a) * r * p.radius + p.jitter * (2 * ctx.random(i * 2 + 1) - 1),
+                         rotation: p.orient ? angle : 0, holdFrame: p.drawings >= 1 ? i % Math.round(p.drawings) : -1});
+        }
+        return {copies: copies};
+    }
+});
+)JS"},
+        {"spatialfield", R"JS(
+behavior({
+    name: "Spatial Field",
+    description: "Place after a cloner. Use a named instance as the center, or offset it from the original. Stack fields to combine influences.",
+    params: {
+        shape: {label: "Shape", choices: ["Circle", "Box", "Linear", "Wave", "Noise"]},
+        center: {label: "Center", type: "object", value: ""},
+        x: {label: "Center X offset", value: 0, min: -4000, max: 4000},
+        y: {label: "Center Y offset", value: 0, min: -4000, max: 4000},
+        radius: {label: "Reach", value: 150, min: 1, max: 4000},
+        angle: {label: "Angle", type: "angle", value: 0},
+        softness: {label: "Soft edge (%)", value: 100},
+        invert: {label: "Invert", type: "checkbox"},
+        speed: {label: "Wave or noise speed", value: 1, min: -10, max: 10, step: 0.1},
+        lift: {label: "Lift (pixels)", value: 45, min: -1000, max: 1000},
+        turn: {label: "Turn", type: "angle", value: 0},
+        size: {label: "Growth (%)", value: 30, min: -100, max: 500},
+        fade: {label: "Fade (%)", value: 0},
+        tint: {label: "Tint (%)", value: 0},
+        color: {label: "Color (#RRGGBB)", type: "text", value: "#FF9020"}
+    },
+    evaluate: function(ctx, p) {
+        var center = ctx.other(p.center) || ctx.keyed, a = p.angle * Math.PI / 180;
+        var dx = (ctx.keyed.x + ctx.current.x - center.x - p.x) / Math.max(1, p.radius);
+        var dy = (ctx.keyed.y + ctx.current.y - center.y - p.y) / Math.max(1, p.radius);
+        var x = dx * Math.cos(a) + dy * Math.sin(a), y = dy * Math.cos(a) - dx * Math.sin(a);
+        var d = Math.sqrt(x*x + y*y);
+        if (p.shape === "Box") d = Math.max(Math.abs(x), Math.abs(y));
+        if (p.shape === "Linear") d = (1 + x) / 2;
+        if (p.shape === "Wave") d = 0.5 + 0.5 * Math.sin((x - ctx.time * p.speed) * Math.PI * 2);
+        if (p.shape === "Noise") d = 0.5 + 0.5 * ctx.noise(x + ctx.time * p.speed, Math.floor(y * 8));
+        var w = Math.max(0, Math.min(1, (1 - d) / Math.max(0.00001, p.softness / 100)));
+        w = w * w * (3 - 2 * w);
+        if (p.invert) w = 1 - w;
+        return {y: -p.lift * w, rotation: p.turn * w, scale: 1 + p.size * w / 100,
+                alpha: 1 - p.fade * w / 100, tint: p.tint * w / 100, color: p.color};
+    }
+});
+)JS"},
+        {"ballistic", R"JS(
+behavior({
+    name: "Throw and Bounce",
+    description: "Throw from the keyed position. Bounce off a floor with energy loss, drag and impact squash.",
+    params: {
+        vx: {label: "Across (px/s)", value: 130, min: -3000, max: 3000},
+        vy: {label: "Down (px/s)", value: -260, min: -3000, max: 3000},
+        g: {label: "Gravity (px/s squared)", value: 800, min: 1, max: 6000},
+        floor: {label: "Floor below start", value: 120, max: 4000},
+        restitution: {label: "Bounce (%)", value: 65, max: 100},
+        drag: {label: "Horizontal drag", value: 0.7, max: 10, step: 0.1},
+        squash: {label: "Impact squash (%)", value: 30, max: 80}
+    },
+    evaluate: function(ctx, p) {
+        var t = Math.max(0, (ctx.frame - ctx.start) / ctx.fps), g = Math.max(1, p.g);
+        var x = p.vx * (p.drag > 0 ? (1 - Math.exp(-p.drag * t)) / p.drag : t);
+        var hit = Math.sqrt(p.vy*p.vy + 2*g*Math.max(0, p.floor)), first = (hit - p.vy) / g;
+        if (t < first) return {x:x, y:p.vy*t + g*t*t/2};
+        var e = Math.max(0, Math.min(1, p.restitution / 100)), dt = t - first;
+        var period = 2 * hit * e / g;
+        // Sum the geometric series of flight times directly, even on long scrubs.
+        var left = 1 - dt * (1 - e) / Math.max(1e-9, period);
+        if (period === 0 || left <= 0) return {x:x, y:p.floor};
+        var n = e === 1 ? Math.floor(dt / period) : Math.floor(Math.log(left) / Math.log(e));
+        var power = Math.pow(e, n);
+        dt -= e === 1 ? n * period : period * (1 - power) / (1 - e);
+        var squash = p.squash / 100 * power * Math.max(0, 1 - dt * 8);
+        return {x:x, y:p.floor - hit*e*power*dt + g*dt*dt/2,
+                scaleX:1 + squash, scaleY:1 / (1 + squash)};
+    }
+});
+)JS"},
+        {"inertia", R"JS(
+behavior({
+    name: "Inertial Swing",
+    description: "Use recent changes of keyed velocity to swing a hanging prop after the parent motion stops.",
+    params: {
+        strength: {label: "Degrees per 100 px/s", value: 8, min: -90, max: 90, step: 0.1},
+        frequency: {label: "Cycles per second", value: 2, min: 0.1, max: 20, step: 0.1},
+        damping: {label: "Damping", value: 4, min: 0.1, max: 30, step: 0.1},
+        axis: {label: "Velocity", choices: ["Horizontal", "Vertical"]}
+    },
+    evaluate: function(ctx, p) {
+        var turn = 0, previous = 0, axis = p.axis === "Vertical" ? "y" : "x";
+        var start = Math.max(ctx.start, ctx.frame - 240), last = ctx.keyedAt(start);
+        for (var f = start + 1; f <= ctx.frame; ++f) {
+            var at = ctx.keyedAt(f), age = (ctx.frame - f) / ctx.fps;
+            var speed = at && last ? (at[axis] - last[axis]) * ctx.fps : 0;
+            if (start === ctx.start || f > start + 1)
+                turn += (previous - speed) * Math.sin(age * 2 * Math.PI * p.frequency) * Math.exp(-age * p.damping);
+            previous = speed;
+            last = at;
+        }
+        return {rotation: turn * p.strength / 100};
+    }
+});
+)JS"},
+        {"flowlayout", R"JS(
+behavior({
+    name: "Flow Layout",
+    description: "Wrap graphic frames into rows. Set item widths in pixels and key or link the available width to reflow the layout.",
+    params: {
+        widths: {label: "Item widths", type: "text", value: "60, 90, 40, 110, 80"},
+        width: {label: "Available width", value: 300, min: 1, max: 10000},
+        gap: {label: "Gap", value: 12, max: 500},
+        step: {label: "Row height", value: 60, min: 1, max: 1000},
+        align: {label: "Align", choices: ["Left", "Center", "Right", "Justify"]},
+        frames: {label: "Use consecutive drawings", type: "checkbox", value: true}
+    },
+    evaluate: function(ctx, p) {
+        var widths = p.widths.split(/[,;\s]+/).map(Number).filter(function(w) {
+            return w > 0 && isFinite(w);
+        }).slice(0, 1000);
+        var copies = [], row = 0;
+        for (var i = 0; i < widths.length; ++row) {
+            var end = i+1, used = widths[i];
+            while (end < widths.length && used + p.gap + widths[end] <= p.width)
+                used += p.gap + widths[end++];
+            var space = Math.max(0, p.width - used);
+            var x = p.align === "Right" ? space : p.align === "Center" ? space / 2 : 0;
+            var gap = p.gap + (p.align === "Justify" ? space / Math.max(1, end - i - 1) : 0);
+            for (; i < end; ++i) {
+                copies.push({x:x + widths[i] / 2, y:row * p.step, holdFrame:p.frames ? i : -1});
+                x += widths[i] + gap;
+            }
+        }
+        return {copies:copies};
+    }
+});
+)JS"},
+        {"barchart", R"JS(
+behavior({
+    name: "Data Bars",
+    description: "Paste comma or space separated numbers. Use a bottom pivot for upright bars. Negative values extend below the baseline.",
+    params: {
+        values: {label: "Values", type: "text", value: "12, 30, 22, 40, 18"},
+        width: {label: "Layout width", value: 300, max: 10000},
+        max: {label: "Maximum (0 auto)", value: 0, max: 1000000},
+        height: {label: "Peak size (%)", value: 300, max: 5000},
+        reveal: {label: "Reveal (%)", value: 100},
+        layout: {label: "Layout", choices: ["Columns", "Rows", "Radial"]},
+        radius: {label: "Inner radius", value: 80, max: 3000}
+    },
+    evaluate: function(ctx, p) {
+        var data = p.values.trim().split(/[,;\s]+/).filter(function(v) {return v && isFinite(Number(v));}).slice(0, 1000);
+        var max = p.max > 0 ? p.max : data.reduce(function(m, v) {return Math.max(m, Math.abs(v));}, 0) || 1;
+        return {copies: data.map(function(v, i) {
+            var pos = (i / Math.max(1, data.length - 1) - (data.length > 1 ? 0.5 : 0)) * p.width;
+            var size = v / max * p.height / 100 * Math.max(0, Math.min(1, data.length * p.reveal / 100 - i));
+            if (p.layout === "Rows") return {y:pos, rotation:90, scaleY:size};
+            var a = i * 2 * Math.PI / data.length;
+            if (p.layout === "Radial") return {x:p.radius*Math.sin(a), y:-p.radius*Math.cos(a), rotation:a*180/Math.PI, scaleY:size};
+            return {x:pos, scaleY:size};
+        })};
+    }
+});
+)JS"},
+        {"beatpulse", R"JS(
+behavior({
+    name: "Beat Pulse",
+    description: "Trigger a scale and rotation envelope when a frequency band rises above the threshold.",
+    params: {
+        band: {label: "Listen to", choices: ["Bass", "Midrange", "Treble", "All"]},
+        threshold: {label: "Rise threshold (%)", value: 12},
+        attack: {label: "Attack (frames)", value: 1, max: 24},
+        release: {label: "Release (frames)", value: 6, min: 1, max: 96},
+        scale: {label: "Growth (%)", value: 40, min: -100, max: 500},
+        turn: {label: "Turn", type: "angle", value: 0}
+    },
+    evaluate: function(ctx, p) {
+        var value = 0, last = 0, attack = Math.max(0, Math.round(p.attack)), release = Math.max(1, Math.round(p.release));
+        for (var age = Math.min(121, attack + release + 1); age >= 0; --age) {
+            var at = ctx.frame - age, bands = at >= ctx.start ? ctx.spectrum(at) : [], peak = 0;
+            for (var i = 0; i < bands.length; ++i) {
+                var u = i / bands.length;
+                if (p.band === "All" || (u < 0.33 ? "Bass" : u < 0.67 ? "Midrange" : "Treble") === p.band)
+                    peak = Math.max(peak, bands[i]);
+            }
+            if (peak - last > p.threshold / 100)
+                value = Math.max(value, age < attack ? age / attack : 1 - (age - attack) / release);
+            last = peak;
+        }
+        return {scale: 1 + value * p.scale / 100, rotation: value * p.turn};
+    }
+});
+)JS"},
         {"effector", R"JS(
 behavior({
     name: "Effector",
@@ -728,6 +952,15 @@ behavior({
     name: "Particles",
     description: "Sends out copies of it as particles: sparks, smoke, rain, confetti, bubbles. They are born at a steady rate, fly off, fall, turn, grow or shrink and fade, and die. The same frame always shows the same particles.",
     params: {
+        emitter: {label: "Emitter", choices: ["Rectangle", "Ring", "Line", "Guide path"]},
+        warm: {label: "Prewarm (seconds)", value: 0, max: 30, step: 0.1},
+        drag: {label: "Air drag", value: 0, max: 20, step: 0.1},
+        wind: {label: "Wind (px/s squared)", value: 0, min: -5000, max: 5000},
+        curve: {label: "Size over life", choices: ["Linear", "Smooth", "Pulse"]},
+        colorize: {label: "Tint over life", type: "checkbox"},
+        birth: {label: "Birth (#RRGGBB)", type: "text", value: "#FFDD65"},
+        death: {label: "Death (#RRGGBB)", type: "text", value: "#E23817"},
+        drawings: {label: "Random drawing count (0 off)", value: 0, max: 1000},
         rate: { label: "Born per second", value: 20, min: 0, max: 500, step: 0.5 },
         life: { label: "Life (seconds)", value: 2, min: 0.05, max: 30, step: 0.05 },
         emitFor: { label: "Stop after (seconds, 0 never)", value: 0, min: 0, max: 600, step: 0.1 },
@@ -749,8 +982,8 @@ behavior({
         seed: { label: "Seed", type: "seed", value: 1 }
     },
     evaluate: function (ctx, p) {
-        var t = (ctx.frame - ctx.start) / ctx.fps;
-        var rate = Math.max(0, p.rate);
+        var t = (ctx.frame - ctx.start) / ctx.fps + p.warm;
+        var rate = Math.max(0, Math.min(500, p.rate));
         if (rate <= 0)
             return { copies: [] };
         var life = Math.max(0.05, p.life);
@@ -768,19 +1001,43 @@ behavior({
             var angle = (p.direction + (r(1) - 0.5) * p.spread) * Math.PI / 180;
             var speed = p.speed * (1 - p.speedRandom / 100 * r(2));
             var vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed;
-            var x = (r(3) - 0.5) * p.width + vx * age;
-            var y = (r(4) - 0.5) * p.height + vy * age + 0.5 * p.gravity * age * age;
+            var x = (r(3) - 0.5) * p.width, y = (r(4) - 0.5) * p.height;
+            if (p.emitter === "Ring") {
+                x = Math.cos(r(3) * Math.PI * 2) * p.width / 2;
+                y = Math.sin(r(3) * Math.PI * 2) * p.height / 2;
+            } else if (p.emitter === "Line") {
+                y = (r(3) - 0.5) * p.height;
+            } else if (p.emitter === "Guide path" && ctx.path) {
+                var point = ctx.path.at(r(3) * ctx.path.length);
+                x = point.x - ctx.keyed.x;
+                y = point.y - ctx.keyed.y;
+            }
+            var travel = p.drag > 0 ? -Math.expm1(-p.drag * age) / p.drag : age;
+            var accel = p.drag > 0 ? (age - travel) / p.drag : age * age / 2;
+            x += vx * travel + p.wind * accel;
+            y += vy * travel + p.gravity * accel;
             if (p.turbulence > 0) {
                 x += ctx.noise(age * 2, k * 2) * p.turbulence;
                 y += ctx.noise(age * 2, k * 2 + 1) * p.turbulence;
             }
-            var size = (p.startSize + (p.endSize - p.startSize) * u) / 100 * (1 - p.sizeRandom / 100 * r(5));
+            var growth = p.curve === "Pulse" ? Math.sin(Math.PI*u) : p.curve === "Smooth" ? u*u*(3-2*u) : u;
+            var size = (p.startSize + (p.endSize - p.startSize) * growth) / 100 * (1 - p.sizeRandom / 100 * r(5));
             var rotation = (r(6) * 2 - 1) * p.spin * age;
             if (p.turn)
-                rotation += Math.atan2(vy + p.gravity * age, vx) * 180 / Math.PI;
+                rotation += Math.atan2(vy * (1 - p.drag * travel) + p.gravity * travel, vx * (1 - p.drag * travel) + p.wind * travel) * 180 / Math.PI;
             var alpha = p.fade ? Math.min(1, (1 - u) * 3) : 1;
             var copy = { x: x, y: y, rotation: rotation, scale: Math.max(0, size), alpha: alpha };
-            if (p.loopFromBirth)
+            if (p.colorize) {
+                copy.color = "#";
+                for (var j = 1; j < 7; j += 2) {
+                    var from = parseInt(p.birth.slice(j, j+2), 16) || 0;
+                    var to = parseInt(p.death.slice(j, j+2), 16) || 0;
+                    copy.color += ("0" + Math.round(from + u * (to - from)).toString(16)).slice(-2);
+                }
+            }
+            if (p.drawings >= 1)
+                copy.holdFrame = Math.floor(r(7) * Math.round(p.drawings));
+            else if (p.loopFromBirth)
                 copy.frame = Math.round(age * ctx.fps) - (ctx.frame - ctx.start);
             copies.push(copy);
         }

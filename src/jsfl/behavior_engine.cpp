@@ -534,7 +534,7 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
     };
     // Solo affects only the animation layers on this instance.
     const auto solo = [&moment](const Applied& item) {
-        if (!item.enabled || item.type != "animationlayer")
+        if (!item.enabled || item.number("@mute", 0) || item.type != "animationlayer")
             return false;
         const auto value = item.valueAt("solo", moment.frame, "false");
         return value == "true" || value == "1";
@@ -547,14 +547,80 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
         const Definition* definition = applied.enabled ? find(applied.type) : nullptr;
         if (!definition)
             continue;
+        const auto setting = [&](const char* key, double fallback) {
+            if (!applied.params.count(key))
+                return fallback;
+            const double n = std::atof(applied.valueAt(key, moment.frame, "").c_str());
+            return std::isfinite(n) ? n : fallback;
+        };
+        const double first = setting("@first", 1), last = setting("@last", 0);
+        const double at = moment.frame + 1.0, fade = setting("@fade", 0);
+        if (setting("@mute", 0) || at < first || (last > 0 && at > last))
+            continue;
+        double weight = std::clamp(setting("@weight", 100) / 100, 0.0, 1.0);
+        if (fade > 0)
+        {
+            weight *= std::clamp((at - first) / fade, 0.0, 1.0);
+            if (last > 0)
+                weight *= std::clamp((last - at) / fade, 0.0, 1.0);
+        }
+        if (weight <= 0)
+            continue;
+        const bool replace = applied.valueAt("@blend", moment.frame, "") == "replace";
+        const auto mix = [&](Delta& base, JSValueConst result) {
+            Delta delta = readDelta(result);
+            if (replace)
+            {
+                // Only replace channels explicitly emitted by the behavior.
+                const auto has = [&](const char* key) {
+                    JSValue v = JS_GetPropertyStr(ctx, result, key);
+                    const bool found = JS_IsNumber(v);
+                    JS_FreeValue(ctx, v);
+                    return found;
+                };
+                if (has("x")) base.x *= 1 - weight;
+                if (has("y")) base.y *= 1 - weight;
+                if (has("rotation")) base.rotation *= 1 - weight;
+                if (has("frame")) base.frame = std::lround(base.frame * (1 - weight));
+                const auto replaceFactor = [&](double& current, double& change) {
+                    current += (change - current) * weight;
+                    change = 1;
+                };
+                if (has("scaleX") || has("scale")) replaceFactor(base.scaleX, delta.scaleX);
+                if (has("scaleY") || has("scale")) replaceFactor(base.scaleY, delta.scaleY);
+                if (has("alpha")) replaceFactor(base.alpha, delta.alpha);
+            }
+            delta.x *= weight;
+            delta.y *= weight;
+            delta.rotation *= weight;
+            delta.frame = std::lround(delta.frame * weight);
+            delta.scaleX = 1 + (delta.scaleX - 1) * weight;
+            delta.scaleY = 1 + (delta.scaleY - 1) * weight;
+            delta.alpha = 1 + (delta.alpha - 1) * weight;
+            delta.tint *= weight;
+            if (weight < 0.5)
+                delta.hold = -1;
+            base.add(delta);
+        };
+        // Sample animated parameters once. Give each script its own JS object.
+        std::vector<std::string> values;
+        for (const ParamSpec& spec : definition->params)
+        {
+            auto value = applied.valueAt(spec.name, moment.frame, spec.text);
+            if (applied.params.count("@link." + spec.name) && spec.min <= spec.max)
+                value = std::to_string(std::clamp(std::atof(value.c_str()), spec.min, spec.max));
+            values.push_back(std::move(value));
+        }
+        const int start = static_cast<int>(std::clamp(setting("@start", moment.start), 0.0, 2147483647.0));
         Copies next;
         bool failed = false;
-        for (size_t c = 0; c < copies.size() && !failed; ++c)
+        for (size_t c = 0; c < copies.size() && !failed && next.size() < kMostCopies; ++c)
         {
             JSValue params = JS_NewObject(ctx);
-            for (const ParamSpec& spec : definition->params)
+            for (size_t i = 0; i < definition->params.size(); ++i)
             {
-                const std::string value = applied.valueAt(spec.name, moment.frame, spec.text);
+                const ParamSpec& spec = definition->params[i];
+                const auto& value = values[i];
                 JSValue v;
                 if (spec.type == "choice" || spec.type == "text" || spec.type == "object" || spec.type == "controller")
                     v = JS_NewString(ctx, value.c_str());
@@ -567,7 +633,7 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
             JSValue m = JS_NewObject(ctx);
             JS_SetPropertyStr(ctx, m, "frame", JS_NewInt32(ctx, moment.frame));
             JS_SetPropertyStr(ctx, m, "fps", JS_NewFloat64(ctx, moment.frameRate > 0 ? moment.frameRate : 24.0));
-            JS_SetPropertyStr(ctx, m, "start", JS_NewInt32(ctx, moment.start));
+            JS_SetPropertyStr(ctx, m, "start", JS_NewInt32(ctx, start));
             JS_SetPropertyStr(ctx, m, "end", JS_NewInt32(ctx, moment.end));
             JS_SetPropertyStr(ctx, m, "copy", JS_NewInt32(ctx, static_cast<int32_t>(c)));
             JS_SetPropertyStr(ctx, m, "copies", JS_NewInt32(ctx, static_cast<int32_t>(copies.size())));
@@ -605,7 +671,7 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
                 {
                     JSValue item = JS_GetPropertyInt64(ctx, made, i);
                     Delta each = copies[c];
-                    each.add(readDelta(item));
+                    mix(each, item);
                     next.push_back(each);
                     JS_FreeValue(ctx, item);
                 }
@@ -613,7 +679,7 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
             else
             {
                 Delta each = copies[c];
-                each.add(readDelta(result));
+                mix(each, result);
                 next.push_back(each);
             }
             JS_FreeValue(ctx, made);

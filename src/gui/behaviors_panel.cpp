@@ -1,5 +1,10 @@
 #include "behaviors_panel.h"
 #include "modal.h"
+#include "property_link_dialog.h"
+#include "../edit/property_links.h"
+#include "../jsfl/behavior_frames.h"
+#include "../data/document.h"
+#include <QElapsedTimer>
 
 #include "behavior_library.h"
 #include "hot_text.h"
@@ -138,6 +143,11 @@ std::vector<BrowsedPreset> behaviorPresets()
             {make("blink", {{"rate", "8"}, {"shown", "70"}, {"random", "true"}})}},
         {"Ring of Copies", "Copies of it in a ring, turning together.",
             {make("circle", {{"count", "10"}, {"radius", "90"}}), make("spin", {{"speed", "45"}})}},
+        {"Sunflower", "A spiral of drawings with a soft outer falloff.",
+            {make("phyllotaxis", {{"count", "55"}}), make("spatialfield", {{"size", "80"}, {"lift", "0"}})}},
+        {"Ember Ring", "A prewarmed halo of cooling particles.",
+            {make("particles", {{"emitter", "Ring"}, {"width", "150"}, {"height", "150"},
+                {"warm", "2"}, {"colorize", "true"}, {"drag", "1"}, {"gravity", "-50"}})}},
         {"Fountain", "Copies of it spray up and fall, fading.", {make("particles", {})}},
         {"Shaky", "Shakes about nervously.", {make("wiggle", {{"frequency", "8"}, {"position", "5"}, {"rotation", "6"}})}},
     };
@@ -828,6 +838,11 @@ void BehaviorsPanel::refresh()
         QListWidgetItem* item = new QListWidgetItem(
             definition ? QString::fromStdString(definition->name) : QString("%1 (missing)").arg(QString::fromStdString(applied.type)),
             _list);
+        const auto group = applied.valueAt("@group", frame(), "");
+        if (!group.empty())
+            item->setText(QString::fromStdString(group) + " / " + item->text());
+        if (applied.number("@mute", 0))
+            item->setText("[Muted] " + item->text());
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(applied.enabled ? Qt::Checked : Qt::Unchecked);
         if (!definition)
@@ -878,6 +893,94 @@ void BehaviorsPanel::fillSettings()
     }
     _description->setText(QString::fromStdString(definition->description));
     const int now = frame();
+    if (mode() == Mode::Behaviors)
+    {
+        auto* mix = new QPushButton("Mix, group and inspect...", _settings);
+        mix->setObjectName("behaviorMixer");
+        _form->addRow(mix);
+        connect(mix, &QPushButton::clicked, this, [this, row, applied, now]() {
+            const auto selected = targets();
+            if (selected.empty() || mode() != Mode::Behaviors)
+                return;
+            auto* symbol = static_cast<fla::SymbolInstance*>(selected.front());
+            auto* dialog = new QDialog(this);
+            dialog->setWindowTitle("Behavior Mixer");
+            auto* form = new QFormLayout(dialog);
+            auto* group = new QLineEdit(QString::fromStdString(applied.valueAt("@group", now, "")), dialog);
+            form->addRow("Group", group);
+            auto* mute = new QCheckBox("Mute this group (blank for this item only)", dialog);
+            mute->setChecked(applied.number("@mute", 0) != 0);
+            form->addRow(mute);
+            auto* blend = new QComboBox(dialog);
+            blend->addItems({"Add", "Replace emitted channels"});
+            blend->setCurrentIndex(applied.valueAt("@blend", now, "") == "replace");
+            form->addRow("Blend", blend);
+            const auto spin = [&](const char* key, const char* title, int low, int high, int fallback) {
+                auto* field = new QSpinBox(dialog);
+                field->setRange(low, high);
+                field->setValue(QString::fromStdString(applied.valueAt(key, now, std::to_string(fallback))).toInt());
+                form->addRow(title, field);
+                return field;
+            };
+            auto* weight = spin("@weight", "Weight (%)", 0, 100, 100);
+            auto* keyWeight = new QCheckBox("Key weight on this frame", dialog);
+            keyWeight->setChecked(applied.keyed("@weight"));
+            form->addRow(keyWeight);
+            auto* first = spin("@first", "First frame", 1, 1000000, 1);
+            auto* last = spin("@last", "Last frame (0 for end)", 0, 1000000, 0);
+            auto* fade = spin("@fade", "Fade in and out (frames)", 0, 1000000, 0);
+            auto* trigger = new QLineEdit(QString::fromStdString(applied.valueAt("@trigger", now, "")), dialog);
+            form->addRow("Start at frame label", trigger);
+            auto* duration = spin("@duration", "Trigger length (0 for continuous)", 0, 1000000, 0);
+            double fps = 24;
+            for (auto* parent = symbol->parent; parent; parent = parent->parent)
+                if (auto* doc = dynamic_cast<const fla::Document*>(parent))
+                    fps = doc->frameRate;
+            std::string error;
+            QElapsedTimer timer;
+            timer.start();
+            const auto copies = fla::behaviors::evaluateOn(BehaviorLibrary::instance().engine(),
+                *symbol, symbol->transform, now, fps, &error);
+            auto* info = new QLabel(QString("Current stack at frame %1 / %2 copies / %3 ms")
+                .arg(now + 1).arg(copies.size()).arg(timer.nsecsElapsed() / 1e6, 0, 'f', 2), dialog);
+            if (!copies.empty())
+                info->setText(info->text() + QString("\nFirst offset (%1, %2), rotation %3 degrees")
+                    .arg(copies[0].x).arg(copies[0].y).arg(copies[0].rotation));
+            info->setTextFormat(Qt::PlainText);
+            if (!error.empty())
+                info->setText(info->text() + "\n" + QString::fromStdString(error));
+            form->addRow(info);
+            auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
+            form->addRow(buttons);
+            connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+            connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+            modal::open(dialog, [=](int result) {
+                if (result != QDialog::Accepted || targets() != selected)
+                    return;
+                edit("Mix Behaviors", [=](auto& entries) {
+                    if (row >= static_cast<int>(entries.size()) || entries[row].type != applied.type)
+                        return;
+                    auto& entry = entries[row];
+                    auto& p = entry.params;
+                    p["@group"] = group->text().trimmed().toStdString();
+                    p["@blend"] = blend->currentIndex() ? "replace" : "add";
+                    if (keyWeight->isChecked())
+                        entry.setKey("@weight", now, std::to_string(weight->value()));
+                    else
+                        p["@weight"] = std::to_string(weight->value());
+                    p["@first"] = std::to_string(first->value());
+                    p["@last"] = std::to_string(last->value());
+                    p["@fade"] = std::to_string(fade->value());
+                    p["@trigger"] = trigger->text().toStdString();
+                    p["@duration"] = std::to_string(duration->value());
+                    for (auto& other : entries)
+                        if (&other == &entry || (!p["@group"].empty() && other.valueAt("@group", now, "") == p["@group"]))
+                            other.params["@mute"] = mute->isChecked() ? "1" : "0";
+                });
+                refresh();
+            });
+        });
+    }
     for (const fla::behaviors::ParamSpec& spec : definition->params)
     {
         // Keyed settings show their value on the frame shown.
@@ -1040,7 +1143,9 @@ void BehaviorsPanel::fillSettings()
             const double step = spec.step > 0.0 ? spec.step : 1.0;
             const double low = std::min(spec.min, spec.max);
             const double high = std::max(spec.min, spec.max);
-            const int steps = static_cast<int>(std::lround((high - low) / step));
+            // Wide ranges still use the field's precision for typing and scrubbing.
+            const double sliderStep = std::max(step, (high - low) / 1000000.0);
+            const int steps = static_cast<int>(std::lround((high - low) / sliderStep));
             QSlider* slider = new QSlider(Qt::Horizontal, holder);
             slider->setRange(0, std::max(1, steps));
             slider->setMinimumWidth(60);
@@ -1056,18 +1161,46 @@ void BehaviorsPanel::fillSettings()
                 const QSignalBlocker quiet(box);
                 box->setValue(value);
             }
-            slider->setValue(static_cast<int>(std::lround((value - low) / step)));
+            slider->setValue(static_cast<int>(std::lround((std::clamp(value, low, high) - low) / sliderStep)));
             line->addWidget(slider, 1);
             line->addWidget(box);
-            connect(slider, &QSlider::valueChanged, this, [this, row, name, box, low, step](int position) {
-                const double v = low + position * step;
+            auto* link = new QToolButton(_settings);
+            link->setObjectName("propertyLink_" + QString::fromStdString(name));
+            const std::string keyName = "@link." + name;
+            const std::string previous = applied.valueAt(keyName, now, "");
+            link->setText(previous.empty() ? "Link" : "Linked");
+            link->setToolTip("Drive this setting from another channel. The box keeps its fallback value.");
+            line->addWidget(link);
+            connect(link, &QToolButton::clicked, this, [this, row, applied, previous, keyName, now]() {
+                const auto selected = targets();
+                if (selected.empty())
+                    return;
+                const auto* timeline = fla::links::timelineOf(*selected.front());
+                if (!timeline)
+                    return;
+                editPropertyLink(this, timeline, now, previous, [=](const std::string& value) {
+                    if (targets() != selected)
+                        return;
+                    edit("Link Property", [=](auto& list) {
+                        if (row >= static_cast<int>(list.size()) || list[row].type != applied.type)
+                            return;
+                        if (!value.empty())
+                            list[row].params[keyName] = value;
+                        else
+                            list[row].params.erase(keyName);
+                    });
+                    refresh();
+                });
+            });
+            connect(slider, &QSlider::valueChanged, this, [this, row, name, box, low, sliderStep](int position) {
+                const double v = low + position * sliderStep;
                 const QSignalBlocker quiet(box);
                 box->setValue(v);
                 setParam(row, name, numberText(v), true);
             });
-            connect(box, &HotText::valueChanged, this, [this, row, name, slider, low, step](double v, bool) {
+            connect(box, &HotText::valueChanged, this, [this, row, name, slider, low, sliderStep](double v, bool) {
                 const QSignalBlocker quiet(slider);
-                slider->setValue(static_cast<int>(std::lround((v - low) / step)));
+                slider->setValue(static_cast<int>(std::lround((v - low) / sliderStep)));
                 setParam(row, name, numberText(v), true);
             });
             addRow(holder);

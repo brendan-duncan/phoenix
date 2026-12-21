@@ -2,6 +2,7 @@
 
 #include "../src/data/timeline.h"
 #include "../src/edit/node_graph.h"
+#include "../src/edit/property_links.h"
 
 #include <string>
 #include <vector>
@@ -339,4 +340,67 @@ TEST(compound_nodes_preserve_ports_parameters_and_pixels)
     const auto* inner = copy.node(copy.linkInto(4, 0)->from);
     CHECK(inner && inner->applied.number("radius", 0) == 7);
     CHECK(!collapse(copy, {4, output}, "Bad"));
+}
+
+TEST(stage_light_and_motion_trails_preserve_alpha_and_bound_history)
+{
+    Fixture f;
+    f.context.frame = 5;
+    Graph graph;
+    graph.nodes.push_back(make("layer", 1, 0, 0));
+    graph.nodes[0].applied.params["layer"] = "Red";
+    graph.nodes.push_back(make("stagelight", 2, 0, 0));
+    graph.nodes[1].applied.params = {{"x", "0.5"}, {"y", "0.5"}, {"radius", "1"}, {"ambient", "0"}};
+    graph.nodes.push_back(make("output", 3, 0, 0));
+    CHECK(graph.connect(1, 2, 0) && graph.connect(2, 3, 0));
+    f.layers["Red"] = 0x80800000u;
+    Evaluation light(graph, f.context);
+    CHECK(pixel(light.output(), 0, 0) == 0x80800000u);
+    CHECK(pixel(light.output(), 3, 3) == 0x80000000u);
+    graph.nodes[1] = make("trails", 2, 0, 0);
+    f.framesDrawn.clear();
+    f.context.layer = [&](const std::string&, int frame, Image& image) {
+        f.framesDrawn.push_back(frame);
+        image.pixels[frame/2] = kRed;
+        return true;
+    };
+    Evaluation trail(graph, f.context);
+    auto& out = trail.output();
+    CHECK(f.framesDrawn.size() == 3 && f.framesDrawn.front() == 1);
+    CHECK(out.pixels[2] == kRed && out.pixels[1] > out.pixels[0] && out.pixels[0] != 0);
+    trail.output();
+    CHECK(f.framesDrawn.size() == 3);
+}
+
+TEST(node_property_links_survive_grouping_and_report_cycles)
+{
+    Fixture fixture;
+    fla::Timeline timeline(nullptr);
+    fixture.context.timeline = &timeline;
+    Graph graph;
+    graph.nodes.push_back(make("solid", 1, 0, 0));
+    graph.nodes.push_back(make("opacity", 2, 0, 0));
+    graph.nodes.push_back(make("dot", 3, 0, 0));
+    graph.nodes.push_back(make("output", 4, 0, 0));
+    graph.nodes.push_back(make("opacity", 5, 0, 0));
+    CHECK(graph.connect(1, 2, 0) && graph.connect(2, 3, 0) && graph.connect(3, 4, 0));
+    auto& driver = graph.node(5)->applied;
+    driver.setKey("amount", 0, "0");
+    driver.setKey("amount", 10, "100");
+    fixture.context.frame = 5;
+    fla::links::Source source{"Node graph", "phoenixNodeGraph", "opacity", "amount", 5};
+    graph.node(2)->applied.params["@link.amount"] = source.encode();
+    timeline.extraAttributes = withGraph(timeline, &graph);
+    Evaluation linked(graph, fixture.context);
+    CHECK((pixel(linked.output(), 0, 0) >> 24) == 128);
+    driver.params["@link.amount"] = source.encode();
+    timeline.extraAttributes = withGraph(timeline, &graph);
+    Evaluation cycle(graph, fixture.context);
+    CHECK((pixel(cycle.output(), 0, 0) >> 24) == 255);
+    CHECK(cycle.problem(2).find("Cycle") != std::string::npos);
+    driver.params.erase("@link.amount");
+    CHECK(collapse(graph, {2, 3}, "Fader") == 3);
+    timeline.extraAttributes = withGraph(timeline, &graph);
+    Evaluation grouped(graph, fixture.context);
+    CHECK((pixel(grouped.output(), 0, 0) >> 24) == 128);
 }

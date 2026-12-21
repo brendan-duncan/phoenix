@@ -608,6 +608,7 @@ set(SOURCES
     src/gui/sample_profiler.cpp
     src/gui/behavior_library.cpp
     src/gui/behaviors_panel.cpp
+    src/gui/property_link_dialog.cpp
     src/gui/selection_tool.cpp
     src/gui/tool_icons.cpp
     src/gui/cursors.cpp

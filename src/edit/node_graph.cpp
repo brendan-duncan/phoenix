@@ -1,4 +1,5 @@
 #include "node_graph.h"
+#include "property_links.h"
 
 #include "adjustments.h"
 
@@ -127,6 +128,15 @@ std::vector<Type> makeTypes()
     add("opacity", "Opacity", "Transform", "Fades the picture.", {"In"},
         {number("amount", "Opacity (percent)", 100, 0, 100, 1)});
 
+    add("stagelight", "Stage Light", "Lighting", "A colored pool of light in stage space. Keeps the picture's alpha.",
+        {"In"}, {number("x", "Center X", 275, -10000, 10000, 1), number("y", "Center Y", 200, -10000, 10000, 1),
+            number("radius", "Radius", 200, 1, 10000, 1), number("edge", "Soft edge (%)", 75, 0, 100, 1),
+            number("ambient", "Ambient (%)", 25, 0, 200, 1), number("power", "Intensity (%)", 100, 0, 500, 1),
+            typed("color", "color", "Light color", "#FFE3BD")});
+    add("trails", "Motion Trails", "Time", "Fade earlier pictures behind the current frame. Nested trails sample the original input.",
+        {"In"}, {number("count", "Earlier frames", 4, 1, 12, 1), number("step", "Frame spacing", 2, 1, 240, 1),
+            number("decay", "Retain per step (%)", 65, 0, 100, 1),
+            choice("mode", "Blend", {"Normal", "Screen", "Add"})});
     add("timeoffset", "Time Offset", "Time",
         "Shows what comes in as it is some frames earlier (less than 0) or later: a part of the scene running "
         "behind the rest, a trail made of copies.",
@@ -682,7 +692,7 @@ const Type* type(const std::string& id)
 
 const std::vector<std::string>& categories()
 {
-    static const std::vector<std::string> list = {"Input", "Combine", "Transform", "Time", "Blur", "Color", "Distort",
+    static const std::vector<std::string> list = {"Input", "Combine", "Transform", "Time", "Lighting", "Blur", "Color", "Distort",
         "Generate", "Transition", "Utility", "Output"};
     return list;
 }
@@ -905,7 +915,8 @@ int collapse(Graph& graph, const std::vector<int>& ids, const std::string& label
     }
     for (const auto& n : part.nodes)
         for (const auto& [name, value] : n.applied.params)
-            wrapper.applied.params[keyOf(n, name)] = value;
+            wrapper.applied.params[name.compare(0, 6, "@link.") == 0 ?
+                "@link." + keyOf(n, name.substr(6)) : keyOf(n, name)] = value;
     std::vector<Link> links;
     for (auto link : graph.links)
     {
@@ -954,6 +965,11 @@ bool expand(Graph& graph, int id)
             auto it = wrapper->applied.params.find(keyOf(n, spec.name));
             if (it != wrapper->applied.params.end())
                 n.applied.params[spec.name] = it->second;
+            const auto link = wrapper->applied.params.find("@link." + keyOf(n, spec.name));
+            if (link == wrapper->applied.params.end())
+                n.applied.params.erase("@link." + spec.name);
+            else
+                n.applied.params["@link." + spec.name] = link->second;
         }
     }
     for (const auto& link : graph.links)
@@ -1031,7 +1047,21 @@ const Image& Evaluation::compute(int id)
     if (!node || w <= 0 || h <= 0)
         return out;
     const int frame = _context.frame;
-    const behaviors::Applied& applied = node->applied;
+    behaviors::Applied resolved;
+    const bool linked = _context.timeline && std::any_of(node->applied.params.begin(), node->applied.params.end(),
+        [](const auto& item) { return item.first.compare(0, 6, "@link.") == 0; });
+    if (linked)
+    {
+        std::string error;
+        resolved = links::resolve(*_context.timeline, {node->applied}, frame, &error).front();
+        if (!error.empty())
+            _problems[id] = error;
+        for (const auto& spec : settings(*node))
+            if (resolved.params.count("@link." + spec.name) && spec.min <= spec.max)
+                resolved.params[spec.name] = std::to_string(std::clamp(numberAt(resolved, spec.name.c_str(), frame,
+                    spec.value), spec.min, spec.max));
+    }
+    const behaviors::Applied& applied = linked ? resolved : node->applied;
     const std::string& kind = node->type();
     const auto input = [this, id](int index) -> const Image* {
         const Link* link = _graph.linkInto(id, index);
@@ -1195,6 +1225,61 @@ const Image& Evaluation::compute(int id)
                 }
             });
     }
+    else if (kind == "stagelight")
+    {
+        copyOf(input(0));
+        const double x = numberAt(applied, "x", frame, 275), y = numberAt(applied, "y", frame, 200);
+        const double cx = _context.a*x + _context.c*y + _context.tx;
+        const double cy = _context.b*x + _context.d*y + _context.ty;
+        const double radius = std::max(0.001, numberAt(applied, "radius", frame, 200) * _context.pixelsPerUnit());
+        const double edge = std::max(0.00001, numberAt(applied, "edge", frame, 75) / 100);
+        const double ambient = numberAt(applied, "ambient", frame, 25) / 100;
+        const double power = numberAt(applied, "power", frame, 100) / 100;
+        const uint32_t rgb = parseColor(applied.valueAt("color", frame, "#FFE3BD"), 0xFFE3BD);
+        parallelRows(h, w, [&](int row) {
+            const double dy = row + 0.5 - cy;
+            for (int col = 0; col < w; ++col)
+            {
+                auto& pixel = out.pixels[static_cast<size_t>(row) * w + col];
+                const double alpha = pixel >> 24, dx = col + 0.5 - cx;
+                if (!alpha)
+                    continue;
+                const double u = std::clamp((1 - std::sqrt(dx*dx + dy*dy) / radius) / edge, 0.0, 1.0);
+                const double strength = u*u*(3 - 2*u) * power / 255;
+                const auto channel = [&](int shift) {
+                    const double gain = ambient + strength * ((rgb >> shift) & 255);
+                    return std::min(alpha, gain * ((pixel >> shift) & 255));
+                };
+                pixel = pack(alpha, channel(16), channel(8), channel(0));
+            }
+        });
+    }
+    else if (kind == "trails")
+    {
+        const auto* link = _graph.linkInto(id, 0);
+        const int step = static_cast<int>(std::clamp(numberAt(applied, "step", frame, 2), 1.0, 240.0));
+        const int count = static_cast<int>(std::clamp(numberAt(applied, "count", frame, 4), 1.0, 12.0));
+        const double decay = std::clamp(numberAt(applied, "decay", frame, 65) / 100, 0.0, 1.0);
+        const auto mode = applied.valueAt("mode", frame, "Normal");
+        if (_inTrail || !link || frame < step || decay == 0)
+            copyOf(input(0));
+        else
+        {
+            out = Image(w, h);
+            for (int i = std::min(count, frame / step); i >= 1; --i)
+            {
+                Context shifted = _context;
+                shifted.frame -= i * step;
+                Evaluation then(_graph, shifted);
+                then._inTrail = true;
+                const auto& picture = then.at(link->from);
+                if (!picture.empty())
+                    blend(picture, out, mode, std::pow(decay, i));
+            }
+            if (const auto* current = input(0))
+                blend(*current, out, "Normal", 1);
+        }
+    }
     else if (kind == "timeoffset" || kind == "framehold")
     {
         // What comes in, worked out again on another frame.
@@ -1211,6 +1296,7 @@ const Image& Evaluation::compute(int id)
             Context shifted = _context;
             shifted.frame = std::max(0, other);
             Evaluation then(_graph, shifted);
+            then._inTrail = _inTrail;
             const Image& image = then.at(link->from);
             copyOf(image.empty() ? nullptr : &image);
         }

@@ -1,5 +1,6 @@
 #include "node_graph_panel.h"
 #include "modal.h"
+#include "property_link_dialog.h"
 #include <QSettings>
 
 #include "hot_text.h"
@@ -637,6 +638,33 @@ void NodeGraphPanel::fillInspector()
                     if (fla::CommandStack* stack = _links.commands ? _links.commands() : nullptr)
                         stack->breakMergeChain();
                 });
+                if (spec.type != "seed")
+                {
+                    const std::string field = "@link." + name;
+                    const auto previous = node->applied.valueAt(field, frame, "");
+                    auto* link = new QToolButton(holder);
+                    link->setText(previous.empty() ? "Link" : "Linked");
+                    link->setToolTip("Link this setting. The local value is kept as a fallback.");
+                    line->addWidget(link);
+                    connect(link, &QToolButton::clicked, this, [this, field, previous, frame, id]() {
+                        const auto* timeline = _links.timeline ? _links.timeline() : nullptr;
+                        if (!timeline)
+                            return;
+                        editPropertyLink(this, timeline, frame, previous, [=](const std::string& value) {
+                            auto graph = _view->graph();
+                            auto* edited = graph.node(id);
+                            if (!edited || _links.timeline() != timeline)
+                                return;
+                            if (value.empty())
+                                edited->applied.params.erase(field);
+                            else
+                                edited->applied.params[field] = value;
+                            apply(&graph, "Link Node Property", false);
+                            _inspected = -1;
+                            fillInspector();
+                        });
+                    });
+                }
                 control = holder;
             }
             grid->addWidget(control, row, 0, 1, 2);

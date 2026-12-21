@@ -1,0 +1,17 @@
+dialog picture=build/check-motion.png press=Close
+menu Modify>Motion Graphics>Check Motion
+dialog picture=build/edit-keys.png press=OK
+menu Modify>Motion Graphics>Edit Property Keys
+expect Edit Property Keys
+key Ctrl+Z
+click 640,400
+selected instance
+menu Window>Behaviors
+dialog "Group=Pattern" "Weight (%)=75" picture=build/behavior-mix.png press=OK
+target widget:behaviorMixer
+expect Mix Behaviors
+dialog "Source=Arm / x" "Multiply by=0.02" picture=build/property-link.png press=OK
+target widget:propertyLink_count
+expect Link Property
+key Ctrl+Z
+key Ctrl+Z

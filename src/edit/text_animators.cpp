@@ -1,4 +1,6 @@
 #include "text_animators.h"
+#include <sstream>
+#include <iomanip>
 
 #include "../data/static_text.h"
 
@@ -181,6 +183,10 @@ const std::vector<Definition>& definitions()
         definition("blurin", "Blur In", "Each letter comes into focus and fades up, a little after the one before.",
             {number("blur", "Blur from (pixels)", 12, 0, 200, 0.5), number("duration", "Each letter takes (seconds)", 0.5, 0.01, 10, 0.01),
                 number("stagger", "Between letters (seconds)", 0.04, 0, 5, 0.01), number("delay", "Wait first (seconds)", 0, 0, 600, 0.05)}),
+        definition("counter", "Number Counter", "Key or link Value to update a formatted label.",
+            {number("value", "Value", 0, -1000000000, 1000000000, 0.01),
+                number("places", "Decimal places", 0, 0, 6, 1), textParam("prefix", "Prefix", ""),
+                textParam("suffix", "Suffix", ""), checkbox("pad", "Pad single digits", false)}),
         definition("sourcetext", "Source Text",
             "Changes the words the field shows: key Text to other words at other frames, for a countdown, a list, "
             "a caption that changes.",
@@ -219,7 +225,21 @@ bool sourceTextOf(const std::vector<Applied>& list, int frame, std::string& out)
 {
     bool found = false;
     for (const Applied& applied : list)
-        if (applied.enabled && applied.type == "sourcetext")
+        if (applied.enabled && applied.type == "counter")
+        {
+            double value = std::atof(applied.valueAt("value", frame, "0").c_str());
+            const int places = std::clamp(std::atoi(applied.valueAt("places", frame, "0").c_str()), 0, 6);
+            std::ostringstream text;
+            text.imbue(std::locale::classic());
+            if (value < 0)
+                text << '-';
+            if (applied.valueAt("pad", frame, "") == "true")
+                text << std::setw(2 + (places ? places + 1 : 0)) << std::setfill('0');
+            text << std::fixed << std::setprecision(places) << std::abs(value);
+            out = applied.valueAt("prefix", frame, "") + text.str() + applied.valueAt("suffix", frame, "");
+            found = true;
+        }
+        else if (applied.enabled && applied.type == "sourcetext")
         {
             out = applied.valueAt("text", frame, std::string());
             found = true;
@@ -391,7 +411,7 @@ std::vector<Change> apply(const std::vector<Applied>& list, const std::vector<Le
                 changes[i].alpha *= std::min(1.0, t * 2.0);
             }
         }
-        else if (type == "sourcetext")
+        else if (type == "sourcetext" || type == "counter")
             continue;
         else if (type == "path")
         {

@@ -7927,6 +7927,10 @@ void MainWindow::setupMenus()
     rigging->addAction("Set Up Rig...", this, [this]() { rigSetup(false); });
     rigging->addAction("Switch Parent at Keyframe...", this, [this]() { rigSetup(true); });
     rigging->addAction("Create Joint Patch...", this, &MainWindow::jointPatch);
+    auto* graphics = modifyMenu->addMenu("Motion Graphics");
+    graphics->addAction("Edit Property Keys...", this, &MainWindow::editStackKeys);
+    graphics->addAction("Detect Beats...", this, &MainWindow::detectBeats);
+    graphics->addAction("Check Motion...", this, &MainWindow::checkMotion);
     auto* paths = modifyMenu->addMenu("Motion Path");
     paths->addAction("Space Keys by Distance", this, [this]() { editMotionPath(0); });
     paths->addAction("Smooth Path", this, [this]() { editMotionPath(1); });

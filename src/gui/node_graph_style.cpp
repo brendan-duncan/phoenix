@@ -15,6 +15,7 @@ QColor categoryColor(const std::string& category)
         {"Combine", QColor(0x4A, 0x6F, 0xA8)},
         {"Transform", QColor(0x8E, 0x5C, 0xA8)},
         {"Time", QColor(0xB0, 0x5C, 0x86)},
+        {"Lighting", QColor(0xAC, 0x76, 0x1D)},
         {"Blur", QColor(0x3D, 0x84, 0xC6)},
         {"Color", QColor(0xC0, 0x5E, 0x3E)},
         {"Distort", QColor(0xA8, 0x7A, 0x34)},
@@ -62,6 +63,16 @@ void drawIcon(QPainter& painter, const QRectF& box, const std::string& category,
             const QPointF tip = at(5 * dx, 5 * dy);
             painter.drawLine(tip, at(5 * dx - 2 * dx - 1.6 * dy, 5 * dy - 2 * dy - 1.6 * dx));
             painter.drawLine(tip, at(5 * dx - 2 * dx + 1.6 * dy, 5 * dy - 2 * dy + 1.6 * dx));
+        }
+    }
+    else if (category == "Lighting")
+    {
+        painter.translate(c);
+        painter.drawEllipse(QPointF(), 2.5 * u, 2.5 * u);
+        for (int ray = 0; ray < 8; ++ray)
+        {
+            painter.drawLine(QPointF(4*u, 0), QPointF(5.5*u, 0));
+            painter.rotate(45);
         }
     }
     else if (category == "Blur")

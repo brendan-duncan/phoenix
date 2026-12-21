@@ -200,6 +200,8 @@ struct Context
     /// The timeline's layers but \a taken, stacked as usual, on \a frame.
     std::function<bool(const std::vector<std::string>& taken, int frame, Image& into)> rest;
 
+    // Scope for linked parameters, shared by time-shifted evaluations.
+    const Timeline* timeline = nullptr;
     double pixelsPerUnit() const;
 };
 
@@ -229,6 +231,7 @@ private:
     std::unique_ptr<Graph> _expanded;
     const Graph& _graph;
     const Context& _context;
+    bool _inTrail = false;
     std::map<int, Image> _done;
     std::map<int, std::string> _problems;
     std::vector<int> _working;

@@ -1,4 +1,8 @@
 #include "main_window.h"
+#include "../edit/keyframe_tools.h"
+#include "../edit/property_links.h"
+#include "../jsfl/behavior_frames.h"
+#include "behavior_library.h"
 #include "../data/bitmap_instance.h"
 #include "../data/shape.h"
 #include "../data/symbol.h"
@@ -1583,4 +1587,245 @@ void MainWindow::capturePath(bool paste)
     _phoenixView->clearCaches();
     _timelineView->refreshFrames();
     _phoenixView->update();
+}
+
+void MainWindow::editStackKeys()
+{
+    auto* timeline = editedTimeline();
+    if (!timeline || !_player)
+        return;
+    struct Channel
+    {
+        fla::DOMElement* owner;
+        std::string stack;
+        size_t index;
+        std::string name;
+    };
+    std::vector<Channel> channels;
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("Edit Property Keys");
+    auto* layout = new QVBoxLayout(dialog);
+    layout->addWidget(new QLabel("Select numeric channels. Each edit applies to all keys in the selected rows."));
+    auto* rows = new QTreeWidget;
+    rows->setRootIsDecorated(false);
+    rows->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    rows->setHeaderLabels({"Layer / element", "Stack item", "Setting", "Key frames"});
+    layout->addWidget(rows);
+    auto add = [&](const QString& label, fla::DOMElement* owner, const std::string& stack,
+                   size_t index, const fla::behaviors::Applied& item) {
+        for (const auto& [key, value] : item.params)
+        {
+            if (!item.keyed(key))
+                continue;
+            const auto curve = item.curve(key);
+            if (curve.empty() || curve.size() != item.keys(key).size())
+                continue;
+            QStringList frames;
+            for (const auto& point : curve)
+                frames << QString::number(point.time + 1);
+            new QTreeWidgetItem(rows, {label, QString("%1. %2").arg(index+1).arg(text(item.type)), text(key), frames.join(", ")});
+            channels.push_back({owner, stack, index, key});
+        }
+    };
+    for (auto* layer : timeline->layers)
+    {
+        if (!layer || layer->isLocked())
+            continue;
+        auto scan = [&](const QString& label, fla::DOMElement* owner, const char* stack) {
+            const auto items = fla::behaviors::listOf(*owner, stack);
+            for (size_t i = 0; i < items.size(); ++i)
+                add(label, owner, stack, i, items[i]);
+        };
+        scan(text(layer->name), layer, "phoenixAdjustments");
+        for (auto* frame : layer->frames)
+            if (frame)
+                for (size_t i = 0; i < frame->elements.size(); ++i)
+                    if (auto* element = frame->elements[i])
+                        for (auto* stack : stacks)
+                            scan(QString("%1 / F%2 #%3").arg(text(layer->name)).arg(frame->index+1).arg(i+1), element, stack);
+    }
+    const auto graph = fla::nodegraph::of(*timeline);
+    if (graph)
+        for (size_t i = 0; i < graph->nodes.size(); ++i)
+            add("Node graph", timeline, "phoenixNodeGraph", i, graph->nodes[i].applied);
+    if (channels.empty())
+    {
+        delete dialog;
+        return modal::information(this, "Edit Property Keys", "Key a numeric setting on an unlocked stack or node first.");
+    }
+    for (int i = 0; i < 3; ++i)
+        rows->resizeColumnToContents(i);
+    rows->setCurrentItem(rows->topLevelItem(0));
+    auto* form = new QFormLayout;
+    layout->addLayout(form);
+    auto* operation = new QComboBox;
+    operation->addItems({"Ease in and out", "Linear", "Reverse", "Shift", "Stagger in row order", "Stretch from first key"});
+    form->addRow("Operation", operation);
+    auto* amount = new QDoubleSpinBox;
+    auto* label = new QLabel;
+    form->addRow(label, amount);
+    auto change = [=](int i) {
+        const bool enabled = i == 0 || i >= 3;
+        label->setVisible(enabled);
+        amount->setVisible(enabled);
+        label->setText(i == 0 ? "Influence (%)" : i == 5 ? "Duration (%)" : "Frames");
+        amount->setDecimals(i == 0 ? 2 : 0);
+        amount->setRange(i == 0 ? 0 : i == 5 ? 1 : -100000, i == 0 ? 50 : i == 5 ? 10000 : 100000);
+        amount->setValue(i == 0 ? 33.33 : i == 5 ? 150 : 2);
+    };
+    connect(operation, &QComboBox::currentIndexChanged, dialog, change);
+    change(0);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    dialog->resize(720, 440);
+    modal::open(dialog, [=](int result) {
+        if (result != QDialog::Accepted || editedTimeline() != timeline)
+            return;
+        using Attributes = decltype(timeline->extraAttributes);
+        std::map<fla::DOMElement*, Attributes> changes;
+        auto updated = graph ? *graph : fla::nodegraph::Graph();
+        int index = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i)
+        {
+            if (!rows->topLevelItem(i)->isSelected())
+                continue;
+            const auto& channel = channels[i];
+            auto& attributes = changes.try_emplace(channel.owner, channel.owner->extraAttributes).first->second;
+            auto apply = [&](auto& item) {
+                return fla::behaviors::editKeys(item, channel.name,
+                    static_cast<fla::behaviors::KeyEdit>(operation->currentIndex()), amount->value(), index++);
+            };
+            bool valid = false;
+            if (channel.owner == timeline)
+                valid = apply(updated.nodes[channel.index].applied);
+            else
+                for (auto& [name, encoded] : attributes)
+                    if (name == channel.stack)
+                    {
+                        auto list = fla::behaviors::decode(encoded);
+                        valid = channel.index < list.size() && apply(list[channel.index]);
+                        encoded = fla::behaviors::encode(list);
+                        break;
+                    }
+            if (!valid)
+                return modal::warning(this, "Edit Property Keys", "This edit would overlap keys or put them before frame 1. Nothing changed.");
+        }
+        if (changes.count(timeline))
+            changes[timeline] = fla::nodegraph::withGraph(*timeline, &updated);
+        auto& stack = _editContext.commandStack();
+        stack.beginMacro("Edit Property Keys");
+        for (const auto& [owner, after] : changes)
+            if (owner->extraAttributes != after)
+                stack.push(std::make_unique<fla::SetPropertyCommand<Attributes>>(owner->extraAttributes,
+                    owner->extraAttributes, after, "Edit Property Keys"));
+        stack.endMacro();
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+    });
+}
+
+void MainWindow::detectBeats()
+{
+    auto* scene = editedTimeline();
+    auto* doc = _flaDocument ? _flaDocument->document : nullptr;
+    if (!scene || !doc || doc->currentScene() != scene)
+        return modal::information(this, "Detect Beats", "Open the scene containing the soundtrack.");
+    loudnessAt(*doc, 0);
+    const auto beats = fla::audio::detectBeats(_spectrum, doc->frameRate);
+    if (beats.frames.empty())
+        return modal::information(this, "Detect Beats", "No distinct attacks found in this scene's audio.");
+    const QString tempo = beats.bpm > 0 ? QString(" Estimated tempo %1 BPM.").arg(beats.bpm, 0, 'f', 1) : "";
+    modal::getText(this, "Detect Beats", QString("%1 attacks.%2 Choose a repeated frame label for a new guide layer.")
+        .arg(beats.frames.size()).arg(tempo), "Beat", [=](const QString& label) {
+        if (editedTimeline() != scene || label.trimmed().isEmpty())
+            return;
+        auto* layer = fla::newLayerFor(*scene, false);
+        layer->name = label.trimmed().toStdString() + " markers";
+        layer->autoNamed = false;
+        layer->layerType = fla::Layer::Type::Guide;
+        for (int frame : beats.frames)
+            if (auto* key = fla::timeline::insertKeyframe(*layer, frame, true))
+            {
+                key->name = label.trimmed().toStdString();
+                key->labelType = "name";
+            }
+        _editContext.commandStack().push(std::make_unique<fla::AddLayerCommand>(scene, 0, layer, "Detect Beats"));
+    });
+}
+
+void MainWindow::checkMotion()
+{
+    auto* timeline = editedTimeline();
+    if (!timeline || !_player || !_flaDocument || !_flaDocument->document)
+        return;
+    const int now = _player->currentFrame();
+    auto* dialog = report(this, "Check Motion", QString("Links, triggers and behavior stacks on frame %1. Times include script evaluation.").arg(now+1));
+    auto* rows = new QTreeWidget;
+    rows->setRootIsDecorated(false);
+    rows->setHeaderLabels({"Layer", "Stack", "Copies", "ms", "Diagnostics"});
+    static_cast<QVBoxLayout*>(dialog->layout())->insertWidget(1, rows);
+    auto& engine = BehaviorLibrary::instance().engine();
+    std::set<std::string> labels;
+    for (auto* layer : timeline->layers)
+        if (layer)
+            for (auto* frame : layer->frames)
+                if (frame && !frame->name.empty())
+                    labels.insert(frame->name);
+    for (auto* layer : timeline->layers)
+    {
+        if (!layer)
+            continue;
+        auto inspect = [&](fla::DOMElement* owner, const std::string& key) {
+            const auto items = fla::behaviors::listOf(*owner, key);
+            if (items.empty())
+                return;
+            QElapsedTimer timer;
+            timer.start();
+            std::string error;
+            QString count;
+            QStringList warnings;
+            if (auto* symbol = dynamic_cast<fla::SymbolInstance*>(owner); symbol && key == "phoenixBehaviors")
+            {
+                for (const auto& item : items)
+                {
+                    if (!engine.find(item.type))
+                        warnings << "Missing script " + text(item.type);
+                    const auto trigger = item.valueAt("@trigger", now, "");
+                    if (!trigger.empty() && !labels.count(trigger))
+                        warnings << "Missing label " + text(trigger);
+                }
+                const auto copies = fla::behaviors::evaluateOn(engine, *symbol, symbol->transform, now,
+                    _flaDocument->document->frameRate, &error);
+                count = QString::number(copies.size());
+                if (copies.size() >= 5000)
+                    warnings << "Copy limit reached";
+            }
+            else
+                fla::links::resolve(*owner, items, now, &error);
+            if (!error.empty())
+                warnings << text(error);
+            new QTreeWidgetItem(rows, {text(layer->name), text(key.substr(7)), count,
+                QString::number(timer.nsecsElapsed()/1e6, 'f', 2), warnings.isEmpty() ? "OK" : warnings.join(", ")});
+        };
+        inspect(layer, "phoenixAdjustments");
+        if (auto* frame = fla::timeline::spanAt(*layer, now))
+            for (auto* element : frame->elements)
+                if (element)
+                    for (auto* key : stacks)
+                        inspect(element, key);
+    }
+    if (const auto graph = fla::nodegraph::of(*timeline))
+        for (const auto& node : graph->nodes)
+        {
+            std::string error;
+            fla::links::resolve(*timeline, {node.applied}, now, &error);
+            if (!error.empty())
+                new QTreeWidgetItem(rows, {"Node graph", text(node.type()), "", "", text(error)});
+        }
+    for (int i = 0; i < 5; ++i)
+        rows->resizeColumnToContents(i);
+    dialog->resize(760, 420);
+    modal::open(dialog);
 }

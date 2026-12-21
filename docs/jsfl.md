@@ -364,8 +364,7 @@ Notes on `JsflHost`:
 
 ## Compatibility notes
 
-These came from running real scripts. Most are in the 0.21.x changelog, and TODO.md's "4.
-Scripting and extensions" and "Parity 4" sections have the history. When fixing a similar report,
+These came from running real scripts. Most are in the 0.21.x changelog. When fixing a similar report,
 first find out what the script expects, then change the model to match, with a test.
 
 | Behavior | Where | Why |
@@ -483,8 +482,8 @@ The engine has no native E4X. [e4x.cpp](../src/jsfl/e4x.cpp) rewrites the syntax
 `mayUse()` finds markers, onto `XML` and `XMLList` classes built on `Proxy` in `e4x::prelude()`. The
 mapping is documented in [e4x.h](../src/jsfl/e4x.h): `x.@id` becomes `x["@?id"]` (a string) unless
 used as a list, along with `..`, `.*`, `.(filter)` through `with`, literals with `{holes}`,
-`.* +=` and `function::`. Values passed to the model become their XML text (`Binding::isE4X`). The
-gaps recorded in TODO.md: `==` between two XML values compares identity, `typeof` returns
+`.* +=` and `function::`. Values passed to the model become their XML text (`Binding::isE4X`).
+In Phoenix, `==` between two XML values compares identity, `typeof` returns
 "object", namespaces are ignored (names match by local name), and deleting a filter result does
 nothing. Tests are in [tests/test_jsfl_e4x.cpp](../tests/test_jsfl_e4x.cpp).
 
@@ -543,8 +542,7 @@ JSFL and Python engines and emits `eventDispatched`, which HTML panels receive a
   of `MM_Environment` function pointers. `jsval` is `long`. `PHOENIX_NATIVE_EXTENSIONS=off` (or
   `--no-native-extensions`) skips loading entirely. Tests in
   [tests/test_jsfl_native.cpp](../tests/test_jsfl_native.cpp) build two libraries from
-  `tests/native_extension/`. TODO.md lists the table order and `jsval` width as not yet checked
-  against a real extension.
+  `tests/native_extension/`. The tests use fixtures. Compatibility with third-party binaries is unverified.
 
 ## Adding an API member
 

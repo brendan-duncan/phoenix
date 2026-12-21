@@ -1,3 +1,4 @@
+#include "../edit/property_links.h"
 #include "behavior_frames.h"
 
 #include "../data/document.h"
@@ -184,11 +185,20 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
     if (!path.empty())
         moment.path = &path;
 
-    // Other instances on the timeline, by name: as keyed, and moved by
-    // their own behaviors one level deep, so two that look at each other
-    // do not go round for ever.
+    // Keep recursion guards local to the active chain. Shared targets can
+    // still be sampled multiple times at different frames.
+    static thread_local std::vector<const SymbolInstance*> active;
+    active.push_back(&instance);
+    struct Scope { ~Scope() { active.pop_back(); } } scope;
+    std::map<std::pair<std::string, int>, Keyed> samples;
     const auto* timeline = dynamic_cast<const Timeline*>(layer->parent);
-    moment.other = [&engine, timeline, frameRate](const std::string& name, int at, Keyed& out) {
+    moment.other = [&engine, timeline, frameRate, error, &samples](const std::string& name, int at, Keyed& out) {
+        const auto lookup = std::make_pair(name, at);
+        if (const auto cached = samples.find(lookup); cached != samples.end())
+        {
+            out = cached->second;
+            return true;
+        }
         if (!timeline || name.empty())
             return false;
         for (const Layer* each : timeline->layers)
@@ -207,17 +217,26 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
                 Transform transform;
                 if (!keyedOn(*each, i, target->libraryItemName, at, transform, out))
                     return false;
-                if (nesting == 0 && any(*target))
+                if (active.size() >= 16 || std::find(active.begin(), active.end(), target) != active.end())
                 {
-                    const Nested nested;
-                    const Copies moved = evaluateOn(engine, *target, transform, at, frameRate);
+                    if (error)
+                        *error = "Cycle or depth limit at " + name + " (using keyed transform)";
+                    return true;
+                }
+                if (any(*target))
+                {
+                    const Copies moved = evaluateOn(engine, *target, transform, at, frameRate, error);
                     if (!moved.empty())
                         out = keyedOf(apply(transform, target->transformationPoint, moved.front()),
                             target->transformationPoint, target->colorTransform);
                 }
+                if (samples.size() < 1024)
+                    samples.emplace(lookup, out);
                 return true;
             }
         }
+        if (error)
+            *error = "Missing instance " + name;
         return false;
     };
     // Controls on another instance (a null): its control behaviors' values.
@@ -233,7 +252,7 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
                 if (!element || element->elementType() != Element::Type::SymbolInstance ||
                     static_cast<const SymbolInstance*>(element)->name != holder)
                     continue;
-                for (const Applied& applied : of(*static_cast<const SymbolInstance*>(element)))
+                for (const Applied& applied : links::resolve(*element, of(*static_cast<const SymbolInstance*>(element)), at))
                 {
                     static const std::map<std::string, std::string> kinds = {{"slidercontrol", "slider"},
                         {"anglecontrol", "angle"}, {"pointcontrol", "point"}, {"colorcontrol", "color"},
@@ -291,7 +310,25 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
         const Nested nested;
         return rigging()(*layer, at, matrix);
     };
-    return engine.evaluate(of(instance), moment, error);
+    auto list = links::resolve(instance, of(instance), frame, error);
+    for (auto& item : list)
+    {
+        const auto label = item.valueAt("@trigger", frame, "");
+        if (!timeline || label.empty())
+            continue;
+        int latest = -1;
+        for (const auto* track : timeline->layers)
+            if (track)
+                for (const auto* key : track->frames)
+                    if (key && key->name == label && key->index <= frame)
+                        latest = std::max(latest, key->index);
+        const double duration = item.number("@duration", 0);
+        if (latest < 0 || (duration > 0 && frame - latest >= duration))
+            item.enabled = false;
+        else
+            item.params["@start"] = std::to_string(latest);
+    }
+    return engine.evaluate(list, moment, error);
 }
 
 bool drivenValue(Engine& engine, const Layer& layer, int frame, const std::string& key, double frameRate, double& value)

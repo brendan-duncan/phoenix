@@ -9,6 +9,7 @@ aqtinstall.log
 releases/
 
 # Local working notes, kept out of the public repository.
+/TODO/local/
 TODO.md
 PARITY.md
 ANIMATE_COVERAGE.md

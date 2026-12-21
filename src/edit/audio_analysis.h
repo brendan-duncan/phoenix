@@ -24,6 +24,15 @@ struct Analysis
     bool at(int frame, std::vector<double>& bandsOut, std::vector<double>& waveOut) const;
 };
 
+// Local peaks of positive spectral change, measured against the surrounding
+// half second. The spacing estimate is a guide for editing, in beats/minute.
+struct Beats
+{
+    std::vector<int> frames;
+    double bpm = 0;
+};
+Beats detectBeats(const Analysis& sound, double fps, double threshold = 1.5);
+
 /// Analyzes \a stereo (interleaved left and right samples at
 /// \a sampleRate) as \a frames frames at \a fps: \a bands bands spaced
 /// evenly in pitch from 40 Hz to 16 kHz, and \a points points of the wave.

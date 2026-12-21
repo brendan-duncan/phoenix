@@ -1,6 +1,6 @@
 # Animation authoring
 
-These tools are in the desktop source under development. The tables cover the 18 areas from the Toon Boom Harmony and After Effects review. The last column describes work still open.
+This guide covers tools in the desktop build. The [roadmap](../TODO/README.md) lists development work by category.
 
 ## Try a pose controller
 
@@ -14,15 +14,15 @@ Use one symbol per layer, unique names and unlocked layers. On each layer the sa
 
 ## Character work
 
-| Area | Available in Phoenix | Remaining work |
-| --- | --- | --- |
-| Pose controllers | **Modify > Rigging > Capture Poses** samples holds and classic tweens. **Show Stage Controller** opens a movable controller over the stage with a selector for sliders and joysticks. | Multiple simultaneous handles and editing individual grid samples. |
-| Pose and action library | **Controllers > Poses** saves, loads and removes local entries. Apply a slider to selected layers, play backward or mirror horizontal motion and turns around the first source pose. | Animated previews, swapping left and right parts, shared libraries and remapping mismatched rigs. |
-| Joint patches | **Toggle Live Joint Patch** redraws the overlap of a rear fill and front outline as parts move. **Create Joint Patch** still creates an editable copy for plain drawings. | Live patching requires adjacent layers, matching solid fills and actual vector strokes. Renaming the front layer requires relinking. |
-| Parenting and constraints | **Switch Parent at Keyframe** changes the parent from the current key onward and compensates the keyed transforms. **Two-Point Constraint** positions a pivot between named parts, with optional rotation and stretch. | Blending parent transforms, external IK targets and keyed draw order. Check interpolation across a parent change. |
-| Nested properties | **Modify > Instance Overrides** sets X, Y, scale and turn for named movie clips in a symbol. **Reset This Part** clears its offsets. | Exposing arbitrary properties, continuous interpolation of overrides and pushing edits to the master. |
-| Rig setup | **Smart Rig** estimates pivots and builds either a chain with joint sliders or an IK armature with an optional end target. **Set Up Rig** assigns parents manually. | Automatic segmentation of a single drawing and branched rig generation. |
-| Animation layers | **Modify > Animation Layers** offers draggable clip bars, trim, fades, ordering, channel selection, blend mode, weight, speed, mute and solo for one symbol instance. Use Behaviors to bake the result. | Whole-rig mixing across multiple target instances and audio tracks. |
+| Area | Available in Phoenix |
+| --- | --- |
+| Pose controllers | **Modify > Rigging > Capture Poses** samples holds and classic tweens. **Show Stage Controller** opens a movable controller over the stage with a selector for sliders and joysticks. |
+| Pose and action library | **Controllers > Poses** saves, loads and removes local entries. Apply a slider to selected layers, play backward or mirror horizontal motion and turns around the first source pose. |
+| Joint patches | **Toggle Live Joint Patch** redraws the overlap of a rear fill and front outline as parts move. **Create Joint Patch** still creates an editable copy for plain drawings. Live patching requires adjacent layers, matching solid fills and actual vector strokes. Renaming the front layer requires relinking. |
+| Parenting and constraints | **Switch Parent at Keyframe** changes the parent from the current key onward and compensates the keyed transforms. **Two-Point Constraint** positions a pivot between named parts, with optional rotation and stretch. Check interpolation across a parent change. |
+| Nested properties | **Modify > Instance Overrides** sets X, Y, scale and turn for named movie clips in a symbol. **Reset This Part** clears its offsets. |
+| Rig setup | **Smart Rig** estimates pivots and builds either a chain with joint sliders or an IK armature with an optional end target. **Set Up Rig** assigns parents manually. |
+| Animation layers | **Modify > Animation Layers** offers draggable clip bars, trim, fades, ordering, channel selection, blend mode, weight, speed, mute and solo for one symbol instance. Use Behaviors to bake the result. |
 
 **Solo** affects enabled Animation Layer behaviors on the same instance. Other kinds of behavior still run. **Add** uses changes since the start of the span. **Replace** blends toward the source pose. Use distinct instance names for motion sources.
 
@@ -40,28 +40,62 @@ Name source instances on other layers and key their motion. Select a target symb
 
 ## Drawing and timing
 
-| Area | Available in Phoenix | Remaining work |
-| --- | --- | --- |
-| Drawing marks | **Edit > Timeline > Drawing Marks** labels exposures as Key, Breakdown, In-between, Extreme or Retake. Jump by mark, filter **View > Onion Skin Settings > Drawing Mark**, or loop marked keys on the current layer with **Control > Flip Marked Drawings**. | Combining several marks in one filter and reviewing multiple layers at once. |
-| Substitution | In **Frame Picker**, search numbers, labels or tags. Hover to enlarge a picture. Right-click for tags and favorites. Choose a single drawing, a selected range, or matching drawings on the current layer. | Automatic alignment of artwork drawn around different pivots. Batch changes preserve the instance transform and require one Single Frame graphic per hold. |
-| Palette variants | **Modify > Instance Overrides > Linked colors** chooses a palette for linked solid fills, strokes and text. Choose **Inherit palette** to remove the override. | Blending between palettes over time. |
-| Property search | **Window > Inspect Animation > Reveal Animated Properties** and **Reveal Modified Properties** list tween data, transform changes, effects and behavior settings. Filter the current timeline and double-click a row to seek. | A document-wide dependency search including nested timelines. |
-| Motion paths | **Modify > Motion Path** supports copying strokes, smoothing, spatial handles, distance spacing, roving interior positions and linear key reduction. | Selective roving between user-defined fixed interior keys and disconnected strokes. |
-| Drawing checks | **Window > Inspect Animation > Check Drawings** lists marked retakes, possible one-frame gaps and substitutions, and abrupt speed changes. Double-click to review the affected frame. | Detecting sliding feet and inconsistent strokes. Speed warnings compare adjacent key positions and can include intentional accents. |
+| Area | Available in Phoenix |
+| --- | --- |
+| Drawing marks | **Edit > Timeline > Drawing Marks** labels exposures as Key, Breakdown, In-between, Extreme or Retake. Jump by mark, filter **View > Onion Skin Settings > Drawing Mark**, or loop marked keys on the current layer with **Control > Flip Marked Drawings**. |
+| Substitution | In **Frame Picker**, search numbers, labels or tags. Hover to enlarge a picture. Right-click for tags and favorites. Choose a single drawing, a selected range, or matching drawings on the current layer. Batch changes preserve the instance transform and require one Single Frame graphic per hold. |
+| Palette variants | **Modify > Instance Overrides > Linked colors** chooses a palette for linked solid fills, strokes and text. Choose **Inherit palette** to remove the override. |
+| Property search | **Window > Inspect Animation > Reveal Animated Properties** and **Reveal Modified Properties** list tween data, transform changes, effects and behavior settings. Filter the current timeline and double-click a row to seek. |
+| Motion paths | **Modify > Motion Path** supports copying strokes, smoothing, spatial handles, distance spacing, roving interior positions and linear key reduction. |
+| Drawing checks | **Window > Inspect Animation > Check Drawings** lists marked retakes, possible one-frame gaps and substitutions, and abrupt speed changes. Double-click to review the affected frame. Speed warnings compare adjacent key positions and can include intentional accents. |
 
 ### Move along a drawn stroke
 
 Select a shape with one continuous stroke. Choose **Modify > Motion Path > Copy Stroke as Path**, then select a motion tween and choose **Apply Stroke to Tween**. The first point stays at the object's original position. Only the position channels change. Use **Smooth Path** for straight paths with three or more positions. Drag circular tangent handles on curves or drag a square to move a position. **Toggle Roving Position Keys** fixes the endpoints and redistributes interior times by distance as you drag paired position keys and tangents on the stage. Toggle again to keep the current timing.
 
+## Motion graphics
+
+### Drive a stack with another layer
+
+1. Give the source layer a unique name. Place a single symbol there and animate its position. Select a different symbol, add **Spin** in the Behaviors panel and click **Link** beside Speed.
+2. Choose the source layer's X channel. Set a multiplier, an offset and an optional delay in frames. A negative delay looks ahead. The dialog samples the source at the playhead.
+3. The local setting and its keys remain available as a fallback. Choose **Unlinked** to restore them. **Modify > Motion Graphics > Check Motion** reports missing sources, duplicate source layer names and cycles on the current frame.
+
+Links also accept numeric settings from behaviors, instance effects, shape operators, letter animators, adjustment layers and node graphs. Numeric fields in the node inspector have the same Link button. Nodes use their graph ID. Each layer source uses its layer name and, for a stack, the occurrence of that type of item. Recheck links after renaming a layer or reordering repeated items. Transform channels read keyed or tweened values. For motion that includes another instance's behaviors, use **Link to Object**.
+
+### Animate a field of copies
+
+Add **Spiral and Radial Cloner** and then **Spatial Field**. Choose Rings and use a graphic with several drawings to cycle frames across the copies. Set the field center to a moving named instance. Key the reach, lift, size or tint to animate the falloff. **Sunflower** in the preset browser is a ready-made example.
+
+Choose **Mix, group and inspect** for a behavior. Add combines moves and turns and multiplies scales and opacity. Replace blends the channels the behavior emits with the preceding result. Weight can be keyed. First and Last are inclusive timeline frame numbers. Fade works in frames from each specified boundary. A last frame of zero keeps the behavior active through the end. A zero weight bypasses the behavior, including any copies it would create. Items with the same group name on a symbol share a mute switch.
+
+**Modify > Motion Graphics > Edit Property Keys** lists numeric keyed settings in unlocked stacks on this timeline and in its node graph. Select several rows to ease, linearize, reverse, shift, stagger or stretch them together. Stagger follows row order. Stretch keeps the first key of each row fixed. Changes that would merge keys or move them before frame 1 are rejected together.
+
+### Time motion to sound
+
+Choose **Modify > Motion Graphics > Detect Beats** in the scene containing audio. Phoenix finds sharp increases in spectral energy, estimates tempo from the median spacing and creates a guide with the same label at each attack. Percussion and other sharp sounds can both produce markers. Edit the guide to keep the cues you want.
+
+In the mixer, enter that label and a duration. A matching label opens the gate and updates the behavior's start frame. Behaviors using elapsed time from their start, such as **Throw and Bounce**, restart at every cue. Absolute-time oscillators keep their phase. **Beat Pulse** also works directly from bass, midrange, treble or all bands, with adjustable attack and release.
+
+### Secondary motion, particles and data
+
+- **Throw and Bounce** uses gravity, horizontal drag, a floor relative to the keyed position and impact squash. **Inertial Swing** responds to changes in horizontal or vertical keyed velocity over up to 240 frames.
+- **Particles** supports rectangle, line, ring and motion guide emitters. Prewarm starts the simulation before the first visible frame. Try **Ember Ring** for a tinted example with drag. Random drawing selection takes precedence over starting a graphic loop at birth.
+- **Flow Layout** wraps a list of item widths into rows. Use a centered pivot and place each drawing on a separate frame of one graphic. Link Available width to another setting to reflow the rows. Choose left, center, right or justified alignment.
+- Apply **Number Counter** to a text field and key or link Value. Set decimal places and a prefix or suffix. Apply **Data Bars** to a bar symbol with a bottom pivot. Paste comma or space separated values, choose a column, row or radial layout, and key Reveal from 0 to 100.
+
 ## Compositing and output
 
-| Area | Available in Phoenix | Remaining work |
-| --- | --- | --- |
-| Tracking | **Modify > Motion Path > Track Reference Video** tracks one, two or four points on an imported bitmap guide. Supply corrections at later frames, stabilize the result or generate a scene camera. | Automatic recovery after occlusion, direct editing of existing camera keys and paged searches for larger displacements. |
-| Profiling | **Window > Inspect Animation > Profile Layer Rendering** times two isolated CPU renders per layer at the current frame, up to 960 pixels on the long edge. The second pass can reuse cached art. | Per-effect and GPU measurements, cache controls and memory accounting. Adding the rows will not predict playback time. |
-| Presets | **Modify > Animation Presets** saves and replaces a compatible symbol, shape or text stack, including key times. It can also replace the timeline's node graph. | Bundling external assets, custom controls and remapping references. Check layer names before applying a graph. |
-| Node groups | **Node Graph > More** collapses connected effects into a compound with editable settings and named inputs. Save and insert it like a node group. **Compare Nodes** shows two current-frame previews. | Nested compounds, curated subsets of controls, cache points and multiple outputs. |
-| Export preview | **File > Export > Export Preview** runs the FLA for Other Apps, HTML5 or Lottie exporter in a temporary directory. It reports file size and exporter notes. For a scene, FLA also reopens in Phoenix and compares current-frame thumbnails. | Visual playback checks in other applications, HTML5 and Lottie image comparisons and full-resolution sequence comparisons. |
+In the node graph, **Lighting > Stage Light** tints and attenuates the incoming image around a position in stage pixels, preserving alpha. **Time > Motion Trails** composites up to twelve earlier samples behind the current picture. Spacing is in frames. Retention compounds per sample. During history sampling upstream trails pass their input through to bound the render cost.
+
+
+| Area | Available in Phoenix |
+| --- | --- |
+| Tracking | **Modify > Motion Path > Track Reference Video** tracks one, two or four points on an imported bitmap guide. Supply corrections at later frames, stabilize the result or generate a scene camera. |
+| Profiling | **Window > Inspect Animation > Profile Layer Rendering** times two isolated CPU renders per layer at the current frame, up to 960 pixels on the long edge. The second pass can reuse cached art. Adding the rows will not predict playback time. |
+| Presets | **Modify > Animation Presets** saves and replaces a compatible symbol, shape or text stack, including key times. It can also replace the timeline's node graph. Check layer names before applying a graph. |
+| Node groups | **Node Graph > More** collapses connected effects into a compound with editable settings and named inputs. Save and insert it like a node group. **Compare Nodes** shows two current-frame previews. |
+| Export preview | **File > Export > Export Preview** runs the FLA for Other Apps, HTML5 or Lottie exporter in a temporary directory. It reports file size and exporter notes. For a scene, FLA also reopens in Phoenix and compares current-frame thumbnails. |
 
 ### Package a reusable composite
 
@@ -81,7 +115,7 @@ For drift or a lost point, select **Correct frame**, then click all the original
 
 The document stores pose samples in `phoenixControllers`, marks in `phoenixDrawingMark`, and instance overrides in `phoenixTemplate`. Marks are separate from frame labels and scripts. The FLA for Other Apps conversion applies instance overrides to symbol copies. Pose library entries, thumbnails, drawing tags, favorites, stack presets and node groups live in local application settings. Frame Picker tags and favorites use the symbol name and frame number, so equally named symbols share them across files on this machine.
 
-Run `python tools/authoring_check.py` from the repository root with Pillow installed for desktop checks of both rig types, the mixer, stroke conversion, roving, camera tracking, correction and joint overlap pixels. For production files use `python tools/roundtrip_check.py <folder> --samples 4 --jobs 2 --out build/production`. This checks sampled renders after saving FLA and PHX in Phoenix. Use `build/Release/Phoenix.exe benchmark <file> --frames 24 --json build/benchmark.json` for timing and peak memory.
+Run `python tools/authoring_check.py` from the repository root with Pillow installed for desktop checks of both rig types, the mixer, motion diagnostics, linked settings, batch easing and undo, stroke conversion, roving, camera tracking, correction and joint overlap pixels. For production files use `python tools/roundtrip_check.py <folder> --samples 4 --jobs 2 --out build/production`. This checks sampled renders after saving FLA and PHX in Phoenix. Use `build/Release/Phoenix.exe benchmark <file> --frames 24 --json build/benchmark.json` for timing and peak memory.
 
 Run the [native test suite](building.md) for command, serialization, playback and conversion checks. From the repository root on Windows, these desktop checks exercise the head-turn, parenting and node graph tutorials. They write screenshots to `build/`. Inspect the pictures for rendering differences. The offscreen platform can use a different theme from the desktop.
 

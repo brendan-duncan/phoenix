@@ -6,6 +6,50 @@
 
 namespace fla::audio {
 
+Beats detectBeats(const Analysis& sound, double fps, double threshold)
+{
+    Beats result;
+    if (sound.frames <= 0 || sound.bands <= 0 || sound.spectrum.size() / sound.bands < static_cast<size_t>(sound.frames)
+        || !std::isfinite(fps) || fps <= 0 || fps > 10000)
+        return result;
+    std::vector<double> flux(sound.frames), sum(sound.frames + 1);
+    for (int i = 0; i < sound.frames; ++i)
+    {
+        for (int j = 0; j < sound.bands; ++j)
+        {
+            const auto index = static_cast<size_t>(i) * sound.bands + j;
+            const double rise = sound.spectrum[index] - (i ? sound.spectrum[index - sound.bands] : 0);
+            if (rise > 0)
+                flux[i] += rise * rise;
+        }
+        sum[i+1] = sum[i] + flux[i];
+    }
+    const int window = std::max(2, static_cast<int>(fps / 4));
+    const int gap = std::max(1, static_cast<int>(std::round(fps * 0.18)));
+    auto& beats = result.frames;
+    for (int i = 0; i < sound.frames; ++i)
+    {
+        const int left = std::max(0, i - window), right = std::min(sound.frames, i + window + 1);
+        const double mean = (sum[right] - sum[left]) / (right - left);
+        if (flux[i] < 0.001 || flux[i] <= mean * threshold || (i && flux[i] <= flux[i-1]) ||
+            (i + 1 < sound.frames && flux[i] < flux[i+1]))
+            continue;
+        if (beats.empty() || i - beats.back() >= gap)
+            beats.push_back(i);
+        else if (flux[i] > flux[beats.back()])
+            beats.back() = i;
+    }
+    if (beats.size() >= 3)
+    {
+        std::vector<int> gaps;
+        for (size_t i = 1; i < beats.size(); ++i)
+            gaps.push_back(beats[i] - beats[i-1]);
+        std::sort(gaps.begin(), gaps.end());
+        result.bpm = 60 * fps / gaps[gaps.size()/2];
+    }
+    return result;
+}
+
 namespace {
 
 constexpr double kPi = 3.14159265358979323846;

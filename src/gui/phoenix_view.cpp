@@ -1,3 +1,4 @@
+#include "../edit/property_links.h"
 #include "phoenix_view.h"
 #include "behavior_library.h"
 #include "brush_library_store.h"
@@ -1690,6 +1691,7 @@ fla::nodegraph::Context PhoenixView::graphContext(const QTransform& transform, q
     const fla::Timeline* timeline, fla::LoopType loopType, int firstFrame, QPainter::RenderHints hints)
 {
     fla::nodegraph::Context context;
+    context.timeline = timeline;
     context.width = size.width();
     context.height = size.height();
     context.frame = timelineFrame(timeline, loopType, firstFrame);
@@ -1958,7 +1960,7 @@ void PhoenixView::drawAdjustmentLayer(QPainter& painter, const fla::Layer* layer
     const double pixelsPerUnit = std::sqrt(std::fabs(painter.transform().determinant())) * canvas->devicePixelRatio();
     // Other layers an effect draws from (Displacement Map's map), each drawn
     // as a picture the size of the canvas, by name, hidden or not.
-    const std::vector<fla::behaviors::Applied> list = fla::compositing::effectsOf(*layer);
+    const std::vector<fla::behaviors::Applied> list = fla::links::resolve(*layer, fla::compositing::effectsOf(*layer), at);
     std::map<std::string, std::vector<uint32_t>> pictures;
     const auto* timeline = dynamic_cast<const fla::Timeline*>(layer->parent);
     for (const std::string& name : fla::compositing::effects::layersNeeded(list, at))
@@ -6355,11 +6357,13 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
             // and wipes) work on its own picture, after its color effect
             // and before its filters. Keyed settings are keyed on the frames
             // of the timeline it is on, as behaviors are.
-            const std::vector<fla::behaviors::Applied> pictureEffects = !_outlineColor.isValid() &&
+            std::vector<fla::behaviors::Applied> pictureEffects = !_outlineColor.isValid() &&
                     fla::compositing::hasInstanceEffects(*instance)
                 ? fla::compositing::instanceEffectsOf(*instance) : std::vector<fla::behaviors::Applied>();
             const auto* placedOn = dynamic_cast<const fla::Frame*>(element->parent);
             const int effectsFrame = (placedOn ? placedOn->index : 0) + std::max(0, _elapsed);
+            if (!pictureEffects.empty())
+                pictureEffects = fla::links::resolve(*instance, std::move(pictureEffects), effectsFrame);
 
             // Anything but a plain alpha change needs the instance rendered
             // on its own first: a color transform of its pixels, a filter
@@ -8211,7 +8215,8 @@ bool PhoenixView::templatedText(const fla::StaticText& text, fla::StaticText& ou
         if (const fla::Frame* keyframe = owningFrame(&text))
         {
             std::string keyed;
-            if (fla::textanim::sourceTextOf(fla::textanim::of(text), keyframe->index + std::max(0, _elapsed), keyed) &&
+            const int at = keyframe->index + std::max(0, _elapsed);
+            if (fla::textanim::sourceTextOf(fla::links::resolve(text, fla::textanim::of(text), at), at, keyed) &&
                 !keyed.empty())
                 words = keyed;
         }
@@ -8365,7 +8370,7 @@ std::vector<fla::textanim::Change> PhoenixView::textChanges(const fla::StaticTex
             path = &inText;
         }
     }
-    return fla::textanim::apply(fla::textanim::of(text), TextLayout::letters(text), at, start, rate, path);
+    return fla::textanim::apply(fla::links::resolve(text, fla::textanim::of(text), at), TextLayout::letters(text), at, start, rate, path);
 }
 
 std::vector<fla::Shape*> PhoenixView::bakedShape(const fla::Shape& shape, int at)
@@ -8397,7 +8402,7 @@ std::vector<fla::Shape*> PhoenixView::bakedShape(const fla::Shape& shape, int at
         solid->color[3] = static_cast<uint8_t>(c.alpha());
         return std::unique_ptr<fla::FillStyle>(solid);
     };
-    const bool tapered = fla::shapeops::taperOf(fla::shapeops::of(shape), at).on;
+    const bool tapered = fla::shapeops::taperOf(fla::links::resolve(shape, fla::shapeops::of(shape), at), at).on;
     for (int pass = 0; pass < 2; ++pass)
     {
         for (const PathCacheEntry& entry : shapePaths(&shape))
@@ -8465,7 +8470,7 @@ PhoenixView::PathCacheEntry PhoenixView::operatedEntry(const fla::Shape& shape, 
     }
     const double rate = _flaDocument && _flaDocument->document && _flaDocument->document->frameRate > 0.0
         ? _flaDocument->document->frameRate : 24.0;
-    const std::vector<fla::shapeops::Line> out = fla::shapeops::apply(lines, stroke, fla::shapeops::of(shape), at, rate);
+    const std::vector<fla::shapeops::Line> out = fla::shapeops::apply(lines, stroke, fla::links::resolve(shape, fla::shapeops::of(shape), at), at, rate);
     QPainterPath path;
     path.setFillRule(entry.painterPath.fillRule());
     for (const fla::shapeops::Line& line : out)
@@ -8479,7 +8484,7 @@ PhoenixView::PathCacheEntry PhoenixView::operatedEntry(const fla::Shape& shape, 
             path.closeSubpath();
     }
     // Merge Paths: the outlines combined, the first with each after it.
-    const std::string merge = stroke ? std::string() : fla::shapeops::mergeOf(fla::shapeops::of(shape), at);
+    const std::string merge = stroke ? std::string() : fla::shapeops::mergeOf(fla::links::resolve(shape, fla::shapeops::of(shape), at), at);
     if (!merge.empty() && out.size() > 1)
     {
         QPainterPath combined;
@@ -8523,7 +8528,7 @@ PhoenixView::PathCacheEntry PhoenixView::operatedEntry(const fla::Shape& shape, 
         // Tapered: each line's outline, filled with the stroke's color or
         // gradient. Otherwise the stroke's own width profile and effects,
         // worked out again on the new lines.
-        const fla::shapeops::Taper taper = fla::shapeops::taperOf(fla::shapeops::of(shape), at);
+        const fla::shapeops::Taper taper = fla::shapeops::taperOf(fla::links::resolve(shape, fla::shapeops::of(shape), at), at);
         if (taper.on)
         {
             QPainterPath outline;

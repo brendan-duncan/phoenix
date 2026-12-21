@@ -644,6 +644,9 @@ private slots:
     std::vector<fla::StaticText*> bakedText(const fla::StaticText& text, int at);
     void reverseFrames();
     void inspectAnimation(int mode);
+    void editStackKeys();
+    void detectBeats();
+    void checkMotion();
     void compareNodeImages();
     void previewExport(int format);
     void instanceOverrides();

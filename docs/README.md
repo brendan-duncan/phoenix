@@ -5,7 +5,9 @@ Notes for people working on Phoenix's source. The user guide and website are in
 
 ## Start here
 
-- [Animation authoring](animation-authoring.md) covers pose capture, drawing review, rigging, tracking and export previews in development.
+- [Development roadmap](../TODO/README.md) lists work by category.
+
+- [Animation authoring](animation-authoring.md) covers pose capture, drawing review, rigging, motion graphics, tracking and export previews.
 
 - [building.md](building.md): building Phoenix, running the tests, command-line checks
 - [architecture.md](architecture.md): how the source is laid out, the document model, editing and undo, the GUI
