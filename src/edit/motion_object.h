@@ -267,6 +267,11 @@ std::vector<PropertyKey> keysOf(const std::string& xml, const std::string& id);
 /// in the container the FLA files it under when the tween has none.
 bool setKeysOf(std::string& xml, const std::string& id, const std::vector<PropertyKey>& keys);
 
+enum class PathEdit { Space, Smooth, Reduce };
+/// Edit the paired X/Y position curves, keeping endpoint times and other
+/// properties. Reduction measures linear interpolation error in pixels.
+bool editPath(std::string& xml, PathEdit edit, double tolerance = 0.5);
+
 /// Shapes the stretch from keys[\a segment] to the next by an ease given as
 /// a cubic Bezier from (0,0) to (1,1) with handles (x1, y1) and (x2, y2),
 /// as CSS writes one; (1/3, 1/3, 2/3, 2/3) is straight.

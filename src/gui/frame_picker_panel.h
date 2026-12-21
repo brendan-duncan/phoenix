@@ -9,6 +9,7 @@ class QCheckBox;
 class QComboBox;
 class QLabel;
 class QListWidget;
+class QLineEdit;
 class QTimer;
 
 namespace fla {
@@ -38,6 +39,8 @@ public:
     void refresh();
 
 signals:
+    /// Change matching drawings on this layer or within the selected range.
+    void substitute(int frame, bool occurrences);
     /// The frame picked (counting from 0), with whether to set it on a new
     /// keyframe at the playhead.
     void frameChosen(int frame, bool createKeyframe);
@@ -45,7 +48,12 @@ signals:
     void loopChosen(int loopType);
 
 private:
+    bool eventFilter(QObject* watched, QEvent* event) override;
     void renderSome();
+    void filter();
+    QLineEdit* _search;
+    QCheckBox* _favorites;
+    QComboBox* _scope;
 
     const fla::SymbolInstance* _instance = nullptr;
     QLabel* _title = nullptr;

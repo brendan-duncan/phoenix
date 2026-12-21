@@ -391,6 +391,25 @@ std::vector<std::pair<std::string, int>> usage(const Document& document)
     return std::vector<std::pair<std::string, int>>(counts.begin(), counts.end());
 }
 
+bool applyToCopy(Element& element, const Palette& palette)
+{
+    bool changed = false;
+    slotsOf(&element, [&](const Slot& slot) {
+        const auto name = attribute(*slot.attributes, kLink);
+        if (name.empty())
+            return;
+        for (const auto& color : palette.colors)
+            if (color.name == name)
+            {
+                std::copy(color.rgba, color.rgba + 4, slot.rgba);
+                *slot.attributes = withAttribute(*slot.attributes, kLink, {});
+                changed = true;
+                break;
+            }
+    });
+    return changed;
+}
+
 CommandPtr recolor(Document& document, const Palettes& palettes)
 {
     const Palette* palette = palettes.activePalette();

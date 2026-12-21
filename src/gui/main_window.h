@@ -508,6 +508,7 @@ private slots:
     bool documentAlive(const fla::Document* document) const;
     /// Layer parenting: \a layer follows \a parent (null for none) from
     /// now on, its objects staying where they are on every keyframe.
+    void parentFrom(fla::Timeline* timeline, fla::Layer* layer, fla::Layer* parent, int start);
     void setParentLayer(fla::Timeline* timeline, fla::Layer* layer, fla::Layer* parent);
     /// Insert > Peg: a peg layer above the current one, which it follows.
     void addPeg();
@@ -616,7 +617,7 @@ private slots:
     /// being written for other apps) as a layer of pictures each, the layers
     /// they composited kept as guides.
     void bakeNodeGraphs(fla::Document& copy, std::vector<std::string>& notes);
-    bool writeForOtherApps(const QString& path, QString& error, int* bakedLayers);
+    bool writeForOtherApps(const QString& path, QString& error, int* bakedLayers, QStringList* report = nullptr);
     /// Behaviors, shape operators and text animators on every timeline
     /// baked into keyframes for a copy being written or published; undo()
     /// of what is returned puts them back (null when there were none).
@@ -642,6 +643,15 @@ private slots:
     /// owns them.
     std::vector<fla::StaticText*> bakedText(const fla::StaticText& text, int at);
     void reverseFrames();
+    void inspectAnimation(int mode);
+    void compareNodeImages();
+    void previewExport(int format);
+    void instanceOverrides();
+    void rigSetup(bool switchParent);
+    void editMotionPath(int command);
+    void trackReference();
+    void jointPatch();
+    void stackPreset(bool save, bool graph);
     void showFramesMenu(const QPoint& globalPos);
     void addLayer(bool folder);
     void deleteCurrentLayer();
@@ -983,6 +993,7 @@ private:
         int after = 2;
         bool outline = false;
         bool keyframesOnly = false;
+        int mark = -1;
         double opacity = 0.45;
         QColor beforeColor = QColor(0, 102, 255);
         QColor afterColor = QColor(0, 170, 60);

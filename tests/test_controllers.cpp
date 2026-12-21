@@ -187,3 +187,72 @@ TEST(a_joystick_drives_its_axes_and_picks_from_a_frame_grid)
     const auto* face = dynamic_cast<const fla::SymbolInstance*>(scene->layers[1]->frames[1]->elements.front());
     CHECK(face && face->firstFrame == 2);
 }
+
+TEST(captured_grid_and_sequence_round_trip_and_key_as_one_edit)
+{
+    using namespace fla;
+    Document doc(nullptr);
+    auto* scene = new Timeline(&doc);
+    doc.timelines.push_back(scene);
+    auto* layer = new Layer(scene);
+    scene->layers.push_back(layer);
+    layer->name = "Brow|left";
+    for (int i = 0; i < 4; ++i)
+    {
+        auto* frame = new Frame(layer);
+        frame->index = i * 4;
+        frame->extraAttributes.emplace_back("parentLayerIndex", "3");
+        frame->duration = 4;
+        layer->frames.push_back(frame);
+        auto* item = new SymbolInstance(frame);
+        item->libraryItemName = "brow";
+        item->transform.tx = i * 10;
+        item->firstFrame = i * 3;
+        frame->elements.push_back(item);
+    }
+    auto grid = controllers::capture(doc, *scene, {layer}, {0, 4, 8, 12}, 2, true);
+    CHECK(grid.joystick && grid.bindings.size() == 2);
+    grid.name = "Turn;~";
+    auto sequence = controllers::capture(doc, *scene, {layer}, {0, 8, 4}, 0, true);
+    sequence.name = "Raise";
+    doc.extraAttributes = controllers::saved(doc, {grid, sequence});
+    auto loaded = controllers::load(doc);
+    CHECK(loaded.size() == 2 && loaded[0].name == grid.name);
+    CHECK(loaded[0].bindings[0].layer == layer->name);
+    CommandStack commands;
+    commands.push(controllers::apply(doc, loaded[0], 0.25, 0.75, 2));
+    double value = 0;
+    CHECK(controllers::currentValue(*layer, 2, "x", value) && std::abs(value - 17.5) < 1e-7);
+    CHECK(controllers::currentValue(*layer, 2, "frame", value) && value == 7);
+    commands.undo();
+    CHECK(layer->frames.size() == 4);
+    commands.push(controllers::action(doc, loaded[1], 0, 3, 0.5, true));
+    CHECK(layer->frames.size() == 7);
+    CHECK(layer->frames[1]->extraAttributes == layer->frames[0]->extraAttributes);
+    CHECK(controllers::currentValue(*layer, 0, "x", value) && value == 5);
+    CHECK(controllers::currentValue(*layer, 1, "x", value) && value == 10);
+    CHECK(controllers::currentValue(*layer, 2, "x", value) && value == 0);
+    commands.undo();
+    CHECK(layer->frames.size() == 4 && layer->frames.front()->duration == 4);
+    CHECK(controllers::currentValue(*layer, 0, "x", value) && value == 0);
+    commands.redo();
+    CHECK(controllers::currentValue(*layer, 1, "x", value) && value == 10);
+    commands.undo();
+    commands.push(controllers::action(doc, loaded[1], 0, 3, 1.0, false, true));
+    CHECK(controllers::currentValue(*layer, 1, "x", value) && value == -20);
+    CHECK(controllers::currentValue(*layer, 2, "x", value) && value == -10);
+    CHECK(controllers::currentValue(*layer, 3, "x", value) && value == 0);
+    commands.undo();
+    CHECK(controllers::capture(doc, *scene, {layer}, {0, 4, 8}, 2, true).bindings.empty());
+    layer->locked = true;
+    CHECK(!controllers::action(doc, loaded[1], 0, 3));
+    CHECK(controllers::capture(doc, *scene, {layer}, {0}, 0, false).bindings.empty());
+}
+
+TEST(captured_rotation_crosses_the_short_arc)
+{
+    fla::controllers::Binding binding;
+    binding.property = "rotation";
+    binding.samples = {170, -170};
+    CHECK(std::abs(fla::controllers::valueAt(binding, 0.5) - 180) < 1e-7);
+}

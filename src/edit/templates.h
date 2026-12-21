@@ -8,6 +8,7 @@
 namespace fla {
 
 class Symbol;
+class Transform;
 class SymbolInstance;
 
 /// Symbol templates, Phoenix's own: a symbol's named parts become fields
@@ -80,6 +81,12 @@ std::string fontKey(const std::string& field);
 std::vector<Field> fieldsOf(const Symbol& symbol);
 
 using Values = std::map<std::string, std::string>;
+
+/// Reserved instance fields. A named part keeps its source animation,
+/// with these offsets added in the parent symbol's space.
+inline constexpr const char* paletteKey = "@phoenix.palette";
+std::string transformKey(const std::string& part, const char* property);
+void offsetTransform(Transform& transform, const std::string& part, const Values& values);
 
 /// The values \a instance gives its symbol's fields, and its attributes
 /// with \a values kept in them (none when \a values is empty).

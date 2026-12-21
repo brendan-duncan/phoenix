@@ -1,4 +1,6 @@
 #include "node_graph_panel.h"
+#include "modal.h"
+#include <QSettings>
 
 #include "hot_text.h"
 #include "node_graph_style.h"
@@ -185,6 +187,32 @@ NodeGraphPanel::NodeGraphPanel(NodeGraphLinks links, QWidget* parent)
     connect(_pictures, &QToolButton::toggled, this, [this](bool on) { _view->setShowPictures(on); });
     connect(_minimap, &QToolButton::toggled, this, [this](bool on) { _view->setShowMinimap(on); });
     moreMenu->addAction("Add Backdrop", this, [this]() { _view->backdropSelection(); });
+    moreMenu->addAction("Save Node Group...", this, [this]() {
+        const auto group = _view->selectedGroup();
+        if (group.nodes.empty())
+            return modal::information(this, "Node Group", "Select the nodes to reuse. Output stays on this timeline.");
+        modal::getText(this, "Save Node Group", "New group name", {}, [this, group](QString name) {
+            name = name.trimmed();
+            if (name.isEmpty())
+                return;
+            QVariantMap library = QSettings().value("animationPresets/nodeGroups").toMap();
+            if (library.contains(name))
+                return modal::information(this, "Node Group", "That name is already in use.");
+            library[name] = QString::fromStdString(fla::nodegraph::encode(group));
+            QSettings().setValue("animationPresets/nodeGroups", library);
+        });
+    });
+    moreMenu->addAction("Insert Node Group...", this, [this]() {
+        const auto library = QSettings().value("animationPresets/nodeGroups").toMap();
+        if (library.isEmpty())
+            return modal::information(this, "Node Group", "Save a group first.");
+        auto* owner = _links.timeline();
+        modal::getItem(this, "Insert Node Group", "Saved groups", library.keys(), 0, false, [=](const QString& name) {
+            fla::nodegraph::Graph group;
+            if (_links.timeline() == owner && fla::nodegraph::decode(library.value(name).toString().toStdString(), group))
+                _view->insertGroup(group);
+        });
+    });
     moreMenu->addAction("Frame All", this, [this]() { _view->frameAll(); });
     moreMenu->addSeparator();
     moreMenu->addAction("Remove Node Graph...", this, [this]() {

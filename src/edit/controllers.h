@@ -41,6 +41,9 @@ struct Binding
     /// under it (a head drawn turned left to right across each row and up
     /// to down from row to row). Both axes drive it.
     int columns = 0;
+    /// Captured values, in row order. A slider has one row. A joystick
+    /// uses columns to distinguish its rows from its columns.
+    std::vector<double> samples;
 };
 
 struct Controller
@@ -56,6 +59,11 @@ struct Controller
     /// A joystick's down, 0 at the top to 1 at the bottom.
     double valueY = 0.5;
 };
+
+/// Sample one symbol per named layer at the given frames. A grid has
+/// at least two rows and columns. A slider uses columns = 0.
+Controller capture(const Document& document, Timeline& timeline, const std::vector<Layer*>& layers,
+    const std::vector<int>& frames, int columns, bool changingOnly);
 
 /// The properties a binding can drive, in menu order.
 const std::vector<std::string>& properties();
@@ -88,6 +96,12 @@ bool currentValue(const Layer& layer, int frame, const std::string& property, do
 CommandPtr apply(Document& document, const Controller& controller, double value, int frame);
 /// The same for a joystick put at \a x, \a y.
 CommandPtr apply(Document& document, const Controller& controller, double x, double y, int frame);
+
+/// Bake a slider across existing spans, with one frame snapshot per layer.
+/// Restore the original hold after the action. Mirror X, rotation and skew
+/// around their values at the beginning of the source slider.
+CommandPtr action(Document& document, const Controller& controller, int start, int duration,
+    double weight = 1.0, bool reverse = false, bool mirror = false);
 
 } // namespace controllers
 

@@ -532,8 +532,18 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
         }
         return delta;
     };
+    // Solo affects only the animation layers on this instance.
+    const auto solo = [&moment](const Applied& item) {
+        if (!item.enabled || item.type != "animationlayer")
+            return false;
+        const auto value = item.valueAt("solo", moment.frame, "false");
+        return value == "true" || value == "1";
+    };
+    const bool hasSolo = std::any_of(list.begin(), list.end(), solo);
     for (const Applied& applied : list)
     {
+        if (hasSolo && applied.type == "animationlayer" && !solo(applied))
+            continue;
         const Definition* definition = applied.enabled ? find(applied.type) : nullptr;
         if (!definition)
             continue;

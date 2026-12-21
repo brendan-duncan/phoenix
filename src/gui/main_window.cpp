@@ -479,7 +479,7 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
             _onion.afterColor = theme::color("stage.onionAfter");
         if (_phoenixView)
             _phoenixView->setOnionStyle(_onion.outline, _onion.keyframesOnly, _onion.opacity, _onion.beforeColor,
-                _onion.afterColor);
+                _onion.afterColor, _onion.mark);
         refreshStyleSwatches();
         if (_propertiesPanel)
             _propertiesPanel->refresh();
@@ -742,6 +742,7 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
         _onion.before = settings.value("onion/before", 2).toInt();
         _onion.after = settings.value("onion/after", 2).toInt();
         _onion.outline = settings.value("onion/outline", false).toBool();
+        _onion.mark = settings.value("onion/mark", -1).toInt();
         _onion.keyframesOnly = settings.value("onion/keyframesOnly", false).toBool();
         _onion.opacity = settings.value("onion/opacity", 0.45).toDouble();
         // The theme's colors, unless others were chosen from the onion menu.
@@ -751,7 +752,7 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
             ? QColor(settings.value("onion/afterColor").toString()) : theme::color("stage.onionAfter");
         if (_phoenixView)
             _phoenixView->setOnionStyle(_onion.outline, _onion.keyframesOnly, _onion.opacity, _onion.beforeColor,
-                _onion.afterColor);
+                _onion.afterColor, _onion.mark);
     }
 
     // A copy of unsaved work every few minutes, for after a crash, is
@@ -2451,6 +2452,16 @@ void MainWindow::createPanels()
                 _phoenixView->update();
             }
         };
+        links.preview = [this]() {
+            if (!_phoenixView || !_player)
+                return QImage();
+            auto* timeline = editedTimeline();
+            const auto area = _phoenixView->stageInScope();
+            if (!timeline || area.isEmpty())
+                return QImage();
+            return _phoenixView->renderTimelineFrame(timeline, _player->currentFrame(), area,
+                std::min(224.0 / area.width(), 144.0 / area.height()));
+        };
         _controllers = new ControllersPanel(links);
         _controllersDock = new QDockWidget("Controllers", this);
         _controllersDock->setObjectName("controllersDock");
@@ -3045,6 +3056,12 @@ void MainWindow::setupWindowMenu()
         _renderQueue->raise();
         _renderQueue->activateWindow();
     });
+    auto* inspect = windowMenu->addMenu("Inspect Animation");
+    inspect->addAction("Reveal Animated Properties...", this, [this]() { inspectAnimation(0); });
+    inspect->addAction("Reveal Modified Properties...", this, [this]() { inspectAnimation(1); });
+    inspect->addAction("Check Drawings...", this, [this]() { inspectAnimation(2); });
+    inspect->addAction("Profile Layer Rendering...", this, [this]() { inspectAnimation(3); });
+    inspect->addAction("Compare Nodes...", this, &MainWindow::compareNodeImages);
     QMenu* extensionsMenu = windowMenu->addMenu("E&xtensions");
     web_page::desktopOnly(extensionsMenu);
     // The extensions' HTML panels, then the SWF panels.
@@ -4267,6 +4284,11 @@ void MainWindow::editShapeHints(bool add)
 
 void MainWindow::setParentLayer(fla::Timeline* timeline, fla::Layer* layer, fla::Layer* parent)
 {
+    parentFrom(timeline, layer, parent, 0);
+}
+
+void MainWindow::parentFrom(fla::Timeline* timeline, fla::Layer* layer, fla::Layer* parent, int start)
+{
     if (!timeline || !layer || !_phoenixView || layer->isLocked())
         return;
     using Attributes = std::vector<std::pair<std::string, std::string>>;
@@ -4316,7 +4338,7 @@ void MainWindow::setParentLayer(fla::Timeline* timeline, fla::Layer* layer, fla:
         parent->extraAttributes = parentAfter;
     for (fla::Frame* frame : layer->frames)
     {
-        if (!frame)
+        if (!frame || frame->index < start)
             continue;
         const QTransform old = _phoenixView->parentingAt(layer, frame, frame->index);
         const Attributes was = frame->extraAttributes;
@@ -4327,7 +4349,12 @@ void MainWindow::setParentLayer(fla::Timeline* timeline, fla::Layer* layer, fla:
         bool invertible = false;
         const QTransform undo = now.inverted(&invertible);
         if (!invertible)
-            continue;
+        {
+            if (parent)
+                parent->extraAttributes = parentBefore;
+            statusBar()->showMessage("Cannot switch to a parent with zero scale.", 4000);
+            return;
+        }
         for (fla::Element* element : frame->elements)
         {
             if (!element)
@@ -6681,7 +6708,7 @@ bool MainWindow::publishHtml5(const Html5Publish::Settings& settings, QStringLis
     return published;
 }
 
-bool MainWindow::writeForOtherApps(const QString& path, QString& error, int* bakedLayers)
+bool MainWindow::writeForOtherApps(const QString& path, QString& error, int* bakedLayers, QStringList* report)
 {
     if (!_flaDocument || !_flaDocument->document)
     {
@@ -6787,9 +6814,15 @@ bool MainWindow::writeForOtherApps(const QString& path, QString& error, int* bak
     if (baked)
         baked->undo();
     for (const std::string& each : *errors)
-        BehaviorLibrary::instance().reportOnce(QString::fromStdString(each));
+        if (report)
+            report->append(QString::fromStdString(each));
+        else
+            BehaviorLibrary::instance().reportOnce(QString::fromStdString(each));
     for (const std::string& each : notes)
-        BehaviorLibrary::instance().reportOnce(QString("Export FLA for Other Apps: %1").arg(QString::fromStdString(each)));
+        if (report)
+            report->append(QString::fromStdString(each));
+        else
+            BehaviorLibrary::instance().reportOnce(QString("Export FLA for Other Apps: %1").arg(QString::fromStdString(each)));
     if (_phoenixView)
     {
         _phoenixView->clearCaches();
@@ -7391,6 +7424,10 @@ void MainWindow::setupMenus()
     exportLottieAction->setStatusTip("The movie as a Lottie animation (JSON) for web and app players");
     connect(exportLottieAction, &QAction::triggered, this, &MainWindow::exportLottie);
     exportMenu->addAction(exportLottieAction);
+    auto* preview = exportMenu->addMenu("Export Preview");
+    preview->addAction("FLA for Other Apps...", this, [this]() { previewExport(0); });
+    preview->addAction("HTML5...", this, [this]() { previewExport(1); });
+    preview->addAction("Lottie...", this, [this]() { previewExport(2); });
 
     // Publish: Publish Settings, then the document's publish configurations,
     // the current one first (Shift+F12), each publishing as it says.
@@ -7765,7 +7802,50 @@ void MainWindow::setupMenus()
     editMenu->addMenu(editTimelineMenu);
 
     // The same commands on a right-click in the frames.
+    auto* marks = editTimelineMenu->addMenu("Drawing Marks");
+    for (int index = 0; index <= static_cast<int>(std::size(fla::drawingMarks)); ++index)
+    {
+        const int mark = index == std::size(fla::drawingMarks) ? -1 : index;
+        const QString label = mark < 0 ? "Clear Mark" : QString::fromLatin1(fla::drawingMarks[mark]);
+        marks->addAction(label, this, [this, mark]() {
+            auto selection = framesToEdit();
+            auto& stack = _editContext.commandStack();
+            stack.beginMacro("Mark Drawings");
+            auto apply = [&](const fla::Layer* layer, int first, int last) {
+                if (!layer || layer->isLocked())
+                    return;
+                for (auto* key : layer->frames)
+                    if (key && key->index <= last && key->index + key->duration > first)
+                        stack.push(fla::markDrawing(*key, mark));
+            };
+            for (auto* layer : selection.layers)
+                apply(layer, selection.first, selection.last);
+            for (const auto& [layer, frame] : selection.cells)
+                apply(layer, frame, frame);
+            stack.endMacro();
+            if (_timelineView)
+                _timelineView->refreshFrames();
+        });
+    }
+    marks->addSeparator();
+    for (int mark = 0; mark < static_cast<int>(std::size(fla::drawingMarks)); ++mark)
+        for (bool forward : {false, true})
+            marks->addAction(QString(forward ? "Next %1" : "Previous %1").arg(fla::drawingMarks[mark]),
+                this, [this, mark, forward]() {
+                    fla::Timeline* owner = nullptr;
+                    int layer = 0;
+                    if (!_player || !_timelineView || !_timelineView->currentLayer(owner, layer) || !owner ||
+                        layer < 0 || layer >= static_cast<int>(owner->layers.size()) || !owner->layers[layer])
+                        return;
+                    const int frame = fla::flipDrawing(*owner->layers[layer], _player->currentFrame(), mark, forward);
+                    if (frame >= 0)
+                        _player->setCurrentFrame(frame);
+                    else
+                        statusBar()->showMessage("No drawings with that mark on this layer.", 3000);
+                });
+
     _framesMenu = new QMenu(this);
+    _framesMenu->addMenu(marks);
     _framesMenu->addAction(motionTweenAction);
     _framesMenu->addAction(classicTweenAction);
     _framesMenu->addAction(shapeTweenAction);
@@ -7827,6 +7907,29 @@ void MainWindow::setupMenus()
     editTimelineMenu->addMenu(poseMenu);
 
     QMenu* modifyMenu = menuBar->addMenu("&Modify");
+    modifyMenu->addAction("Instance Overrides...", this, &MainWindow::instanceOverrides);
+    auto* rigging = modifyMenu->addMenu("Rigging");
+    rigging->addAction("Capture Poses...", this, [this]() {
+        if (_controllers && _controllersDock)
+        {
+            _controllersDock->show();
+            _controllersDock->raise();
+            _controllers->capturePoses();
+        }
+    });
+    rigging->addAction("Set Up Rig...", this, [this]() { rigSetup(false); });
+    rigging->addAction("Switch Parent at Keyframe...", this, [this]() { rigSetup(true); });
+    rigging->addAction("Create Joint Patch...", this, &MainWindow::jointPatch);
+    auto* paths = modifyMenu->addMenu("Motion Path");
+    paths->addAction("Space Keys by Distance", this, [this]() { editMotionPath(0); });
+    paths->addAction("Smooth Path", this, [this]() { editMotionPath(1); });
+    paths->addAction("Reduce Position Keys...", this, [this]() { editMotionPath(2); });
+    paths->addAction("Track Reference Video...", this, &MainWindow::trackReference);
+    auto* stacks = modifyMenu->addMenu("Animation Presets");
+    stacks->addAction("Save Selected Stack...", this, [this]() { stackPreset(true, false); });
+    stacks->addAction("Apply Stack...", this, [this]() { stackPreset(false, false); });
+    stacks->addAction("Save Node Graph...", this, [this]() { stackPreset(true, true); });
+    stacks->addAction("Apply Node Graph...", this, [this]() { stackPreset(false, true); });
 
     QAction* documentAction = modifyMenu->addAction("&Document...");
     documentAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_J));
@@ -8730,6 +8833,45 @@ void MainWindow::setupMenus()
     sketchAction->setStatusTip("Press on the stage and move: the movie plays and the selected instance follows where you point");
     connect(sketchAction, &QAction::triggered, this, &MainWindow::motionSketch);
     controlMenu->addAction(sketchAction);
+    auto* flip = controlMenu->addMenu("Flip Marked Drawings");
+    for (int i = 0; i < static_cast<int>(std::size(fla::drawingMarks)); ++i)
+        flip->addAction(fla::drawingMarks[i], this, [this, i]() {
+            fla::Timeline* timeline = nullptr;
+            int index = 0;
+            if (!_player || !_timelineView || !_timelineView->currentLayer(timeline, index) ||
+                !timeline || index < 0 || index >= static_cast<int>(timeline->layers.size()))
+                return;
+            auto* layer = timeline->layers[index];
+            if (!layer)
+                return;
+            std::vector<int> keys;
+            for (auto* frame : layer->frames)
+                if (frame && fla::drawingMark(*frame) == i)
+                    keys.push_back(frame->index);
+            if (keys.empty())
+                return modal::information(this, "Flip Drawings", "No drawings with this mark on the current layer.");
+            if (_player->isPlaying())
+                _timelineView->timelines()->playStop();
+            auto* dialog = new QDialog(this);
+            dialog->setWindowTitle("Flip Marked Drawings");
+            auto* form = new QFormLayout(dialog);
+            auto* fps = new QSpinBox;
+            fps->setRange(1, 60);
+            fps->setValue(6);
+            form->addRow("Drawings per second", fps);
+            auto* stop = new QPushButton("Stop");
+            form->addRow(stop);
+            connect(stop, &QPushButton::clicked, dialog, &QDialog::accept);
+            auto* timer = new QTimer(dialog);
+            connect(timer, &QTimer::timeout, dialog, [this, keys, timeline, dialog, timer, fps, at = size_t(0)]() mutable {
+                if (editedTimeline() != timeline)
+                    return dialog->reject();
+                _player->setCurrentFrame(keys[at++ % keys.size()]);
+                timer->setInterval(1000 / fps->value());
+            });
+            timer->start(1);
+            modal::open(dialog);
+        });
     controlMenu->addSeparator();
     const auto addControl = [this, controlMenu](const QString& text, const QKeySequence& key,
                                 std::function<void()> act) {
@@ -12508,6 +12650,27 @@ void MainWindow::setupPropertiesPanel()
     _framePickerDock->hide();
     _framePicker->setPreviewProvider([this](const QString& name, int frame, const QSize& size) {
         return _phoenixView ? _phoenixView->libraryPreview("symbol", name, size, frame) : QImage();
+    });
+    connect(_framePicker, &FramePickerPanel::substitute, this, [this](int drawing, bool occurrences) {
+        auto* instance = dynamic_cast<fla::SymbolInstance*>(_selection.single());
+        auto* frame = instance ? dynamic_cast<fla::Frame*>(instance->parent) : nullptr;
+        auto* layer = frame ? dynamic_cast<fla::Layer*>(frame->parent) : nullptr;
+        if (!layer || layer->isLocked() || !_timelineView)
+            return;
+        const auto selected = _timelineView->frameSelection();
+        if (!occurrences && (std::find(selected.layers.begin(), selected.layers.end(), layer) == selected.layers.end() ||
+            !selected.cells.empty()))
+            return modal::information(this, "Substitute Drawings", "Select a continuous range on this layer.");
+        const int changed = fla::substituteDrawings(_editContext.commandStack(), *layer,
+            instance->libraryItemName, instance->firstFrame, drawing, selected.first, selected.last, occurrences);
+        statusBar()->showMessage(changed ? QString("Changed %1 drawing(s).").arg(changed) :
+            "No matching holds. Use one graphic per frame with Single Frame looping.", 4500);
+        _timelineView->refreshFrames();
+        if (_phoenixView)
+        {
+            _phoenixView->clearCaches();
+            _phoenixView->update();
+        }
     });
     connect(_framePicker, &FramePickerPanel::frameChosen, this, &MainWindow::pickInstanceFrame);
     connect(_propertiesPanel, &PropertiesPanel::swapSymbolRequested, this, &MainWindow::swapSymbol);
@@ -17708,7 +17871,7 @@ void MainWindow::applyOnion()
     if (_phoenixView)
     {
         _phoenixView->setOnionStyle(_onion.outline, _onion.keyframesOnly, _onion.opacity, _onion.beforeColor,
-            _onion.afterColor);
+            _onion.afterColor, _onion.mark);
         _phoenixView->setOnionSkin(on, _onion.before, _onion.after);
     }
     if (_timelineView)
@@ -17717,6 +17880,7 @@ void MainWindow::applyOnion()
     settings.setValue("onion/before", _onion.before);
     settings.setValue("onion/after", _onion.after);
     settings.setValue("onion/outline", _onion.outline);
+    settings.setValue("onion/mark", _onion.mark);
     settings.setValue("onion/keyframesOnly", _onion.keyframesOnly);
     settings.setValue("onion/opacity", _onion.opacity);
     // Kept only when they are not the theme's.
@@ -17783,8 +17947,20 @@ void MainWindow::fillOnionMenu(QMenu* menu)
     keyframes->setStatusTip("Show the keyframes either side rather than every frame");
     connect(keyframes, &QAction::toggled, this, [this](bool on) {
         _onion.keyframesOnly = on;
+        _onion.mark = -1;
         applyOnion();
     });
+    auto* filter = menu->addMenu("Drawing Mark");
+    for (int i = -1; i < static_cast<int>(std::size(fla::drawingMarks)); ++i)
+    {
+        auto* action = filter->addAction(i < 0 ? "All" : fla::drawingMarks[i]);
+        action->setCheckable(true);
+        action->setChecked(_onion.mark == i);
+        connect(action, &QAction::triggered, this, [this, i]() {
+            _onion.mark = i;
+            applyOnion();
+        });
+    }
     QMenu* opacity = menu->addMenu("Opacity");
     for (const int percent : {25, 45, 65, 85})
     {

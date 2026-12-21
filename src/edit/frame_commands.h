@@ -9,6 +9,18 @@ namespace fla {
 
 class Frame;
 class Layer;
+class CommandStack;
+
+inline constexpr const char* drawingMarks[] = {"Key", "Breakdown", "In-between", "Retake", "Extreme"};
+/// Index into drawingMarks or -1 for an unmarked drawing.
+int drawingMark(const Frame& frame);
+CommandPtr markDrawing(Frame& frame, int mark);
+int flipDrawing(const Layer& layer, int frame, int mark, bool forward);
+
+/// Change a range of held graphic exposures or every matching drawing on
+/// a layer. Only plain single-part holds may be split at range boundaries.
+int substituteDrawings(CommandStack& stack, Layer& layer, const std::string& symbol,
+    int fromDrawing, int toDrawing, int first, int last, bool occurrences);
 
 /// Inserts a keyframe at a frame index on a layer, as Insert
 /// Keyframe (F6) does: the span the index falls in is cut there and the new

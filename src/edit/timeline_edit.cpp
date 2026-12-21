@@ -489,6 +489,10 @@ Frame* insertKeyframe(Layer& layer, int index, bool blank)
     {
         const int spanEnd = span->index + std::max(span->duration, 1);
         frame->duration = std::max(1, spanEnd - index);
+        // The parent belongs to the entire exposure, unlike a label or script.
+        for (const auto& attribute : span->extraAttributes)
+            if (attribute.first == "parentLayerIndex")
+                frame->extraAttributes.push_back(attribute);
         if (!blank && inside && span->tweenType != TweenType::None)
         {
             // A keyframe in a classic or shape tween takes the pose the tween

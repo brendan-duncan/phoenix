@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <memory>
+#include <map>
 #include <sstream>
 
 namespace fla {
@@ -129,6 +130,12 @@ void set(SymbolInstance& instance, const std::string& property, double value)
             parts.scaleY = value;
         t = parts.matrix(t.tx, t.ty);
     }
+    else if (property == "skew")
+    {
+        auto parts = TransformParts::of(t);
+        parts.skewX = parts.skewY + value;
+        t = parts.matrix(t.tx, t.ty);
+    }
     else if (property == "alpha")
         instance.colorTransform.alphaMultiplier = std::clamp(value / 100.0, 0.0, 1.0);
     else if (property == "frame" || property == "frameGrid")
@@ -149,6 +156,8 @@ double get(const SymbolInstance& instance, const std::string& property)
         return parts.scaleX;
     if (property == "scaleY")
         return parts.scaleY;
+    if (property == "skew")
+        return std::remainder(parts.skewX - parts.skewY, 360.0);
     if (property == "alpha")
         return instance.colorTransform.alphaMultiplier * 100.0;
     if (property == "frame" || property == "frameGrid")
@@ -165,16 +174,24 @@ struct Change
     int firstFrame[2];
 };
 
+struct Target
+{
+    Layer* layer;
+    int frame;
+    std::string property;
+    double value;
+    double weight;
+};
+
 /// Inserts the keyframes a move needs, then sets the instances; undo puts
 /// the instances back and the keyframes go.
 class ApplyCommand : public Command
 {
 public:
-    ApplyCommand(std::vector<std::pair<Layer*, int>> keys, std::vector<std::pair<Binding, double>> targets,
+    ApplyCommand(std::vector<std::pair<Layer*, int>> keys, std::vector<Target> targets,
         Document* document, std::string name)
         : _keys(std::move(keys))
         , _targets(std::move(targets))
-        , _document(document)
         , _name(std::move(name))
         , _frameRate(document && document->frameRate > 0.0 ? document->frameRate : 24.0)
     {
@@ -233,14 +250,10 @@ public:
         {
             _made = true;
             _changes.clear();
-            for (const auto& [binding, value] : _targets)
+            std::map<SymbolInstance*, size_t> changed;
+            for (const auto& [layer, frame, property, value, weight] : _targets)
             {
-                Timeline* timeline = timelineOf(*_document, binding.timeline);
-                Layer* layer = timeline ? layerNamed(*timeline, binding.layer) : nullptr;
-                Frame* key = nullptr;
-                for (const auto& [owner, index] : _keys)
-                    if (owner == layer)
-                        key = keyAt(*layer, index);
+                Frame* key = keyAt(*layer, frame);
                 if (!key)
                     continue;
                 for (Element* element : key->elements)
@@ -248,27 +261,26 @@ public:
                     auto* instance = dynamic_cast<SymbolInstance*>(element);
                     if (!instance)
                         continue;
-                    Change change{instance, {instance->transform, instance->transform},
-                        {instance->colorTransform.alphaMultiplier, instance->colorTransform.alphaMultiplier},
-                        {instance->firstFrame, instance->firstFrame}};
-                    // Several bindings may touch one instance; the first
-                    // record keeps what it was.
-                    auto existing = std::find_if(_changes.begin(), _changes.end(),
-                        [instance](const Change& c) { return c.instance == instance; });
-                    set(*instance, binding.property, value);
-                    if (existing == _changes.end())
+                    auto [it, added] = changed.emplace(instance, _changes.size());
+                    if (added)
+                        _changes.push_back({instance, {instance->transform, instance->transform},
+                            {instance->colorTransform.alphaMultiplier, instance->colorTransform.alphaMultiplier},
+                            {instance->firstFrame, instance->firstFrame}});
+                    const double base = get(*instance, property);
+                    double delta = value - base;
+                    if (property == "rotation" || property == "skew")
+                        delta = std::remainder(delta, 360.0);
+                    if (property == "frame" || property == "frameGrid")
                     {
-                        change.transform[1] = instance->transform;
-                        change.alpha[1] = instance->colorTransform.alphaMultiplier;
-                        change.firstFrame[1] = instance->firstFrame;
-                        _changes.push_back(change);
+                        if (weight >= 0.5)
+                            set(*instance, property, value);
                     }
                     else
-                    {
-                        existing->transform[1] = instance->transform;
-                        existing->alpha[1] = instance->colorTransform.alphaMultiplier;
-                        existing->firstFrame[1] = instance->firstFrame;
-                    }
+                        set(*instance, property, weight == 1.0 ? value : base + weight * delta);
+                    Change& change = _changes[it->second];
+                    change.transform[1] = instance->transform;
+                    change.alpha[1] = instance->colorTransform.alphaMultiplier;
+                    change.firstFrame[1] = instance->firstFrame;
                 }
             }
             return;
@@ -292,12 +304,16 @@ public:
         _frames->undo();
     }
 
+    size_t memoryUse() const override
+    {
+        return _frames->memoryUse() + _changes.size() * sizeof(Change) + _targets.size() * sizeof(Target);
+    }
+
     std::string name() const override { return _name; }
 
 private:
     std::vector<std::pair<Layer*, int>> _keys;
-    std::vector<std::pair<Binding, double>> _targets;
-    Document* _document;
+    std::vector<Target> _targets;
     std::string _name;
     bool _made = false;
     std::unique_ptr<EditFramesCommand> _frames;
@@ -351,7 +367,22 @@ std::vector<Controller> load(const Document& document)
             binding.to = std::atof(fields[4].c_str());
             binding.axis = fields.size() > 5 && fields[5] == "y" ? 'y' : 'x';
             binding.columns = fields.size() > 6 ? std::atoi(fields[6].c_str()) : 0;
-            controller.bindings.push_back(binding);
+            if (fields.size() > 7)
+            {
+                for (size_t s = 7; s < fields.size(); ++s)
+                {
+                    char* end = nullptr;
+                    double v = std::strtod(fields[s].c_str(), &end);
+                    if (end == fields[s].c_str() || *end || !std::isfinite(v) || std::abs(v) > 1e9)
+                        break;
+                    binding.samples.push_back(v);
+                }
+                if (binding.samples.size() != fields.size() - 7 ||
+                    (controller.joystick && (binding.columns < 2 || binding.samples.size() % binding.columns ||
+                        binding.samples.size() / binding.columns < 2)))
+                    continue;
+            }
+            controller.bindings.push_back(std::move(binding));
         }
         if (!controller.name.empty())
             controllers.push_back(controller);
@@ -374,10 +405,12 @@ std::vector<std::pair<std::string, std::string>> saved(const Document& document,
         {
             text += ";" + escaped(binding.timeline) + "|" + escaped(binding.layer) + "|" + escaped(binding.property) +
                     "|" + number(binding.from) + "|" + number(binding.to);
-            if (controller.joystick && (binding.axis == 'y' || binding.columns > 0))
+            if (!binding.samples.empty() || (controller.joystick && (binding.axis == 'y' || binding.columns > 0)))
                 text += std::string("|") + binding.axis;
-            if (controller.joystick && binding.columns > 0)
+            if (!binding.samples.empty() || (controller.joystick && binding.columns > 0))
                 text += "|" + std::to_string(binding.columns);
+            for (double sample : binding.samples)
+                text += "|" + number(sample);
         }
     }
     std::vector<std::pair<std::string, std::string>> attributes = document.extraAttributes;
@@ -418,13 +451,101 @@ std::string nameOf(const Document& document, const Timeline* timeline)
     return std::string();
 }
 
+Controller capture(const Document& document, Timeline& timeline, const std::vector<Layer*>& layers,
+    const std::vector<int>& frames, int columns, bool changingOnly)
+{
+    Controller result;
+    const std::string owner = nameOf(document, &timeline);
+    if (owner.empty() || frames.empty() || frames.size() > 1000 ||
+        (columns && (columns < 2 || frames.size() % columns || frames.size() / columns < 2)))
+        return result;
+    result.joystick = columns > 0;
+    result.value = columns ? 0.5 : 0.0;
+    for (Layer* layer : layers)
+    {
+        if (!layer || layer->isLocked() || layer->name.empty() ||
+            std::count_if(timeline.layers.begin(), timeline.layers.end(),
+                [layer](const Layer* other) { return other && other->name == layer->name; }) != 1)
+            continue;
+        std::map<std::string, std::vector<double>> channels;
+        std::string symbol;
+        for (int index : frames)
+        {
+            Frame* key = timeline::spanAt(*layer, index);
+            if (!key || key->elements.size() != 1 || !key->otherTweenType.empty())
+                break;
+            auto* instance = dynamic_cast<SymbolInstance*>(key->elements.front());
+            if (!instance || (!symbol.empty() && symbol != instance->libraryItemName))
+                break;
+            symbol = instance->libraryItemName;
+            // Evaluate the tween once for all the channels at this time.
+            std::vector<Element*> pose;
+            if (index != key->index && key->tweenType == TweenType::Motion)
+            {
+                pose = frames::elementsAt(*key, keyAt(*layer, key->index + key->duration),
+                    index - key->index, document.frameRate, nullptr);
+                if (!pose.empty())
+                    instance = dynamic_cast<SymbolInstance*>(pose.front());
+            }
+            if (instance)
+            {
+                for (const char* p : {"x", "y", "rotation", "skew", "scaleX", "scaleY", "alpha"})
+                    channels[p].push_back(get(*instance, p));
+                if (instance->symbolType == SymbolType::Graphic)
+                    channels["frame"].push_back(get(*instance, "frame"));
+            }
+            for (Element* element : pose)
+                delete element;
+        }
+        for (auto& [property, samples] : channels)
+        {
+            if (samples.size() != frames.size() || (changingOnly &&
+                std::all_of(samples.begin(), samples.end(), [&](double a) { return std::abs(a - samples[0]) < 1e-8; })))
+                continue;
+            Binding binding{owner, layer->name, property, samples.front(), samples.back()};
+            binding.columns = columns;
+            binding.samples = std::move(samples);
+            result.bindings.push_back(std::move(binding));
+        }
+    }
+    return result;
+}
+
+static double sampled(const Binding& binding, double x, double y)
+{
+    const int count = static_cast<int>(binding.samples.size());
+    const int width = binding.columns > 0 && count % binding.columns == 0 ? binding.columns : count;
+    const int height = count / width;
+    const double u = (std::isfinite(x) ? std::clamp(x, 0.0, 1.0) : 0.0) * (width - 1);
+    const double v = (std::isfinite(y) ? std::clamp(y, 0.0, 1.0) : 0.0) * (height - 1);
+    const int col = static_cast<int>(u);
+    const int row = static_cast<int>(v);
+    if (binding.property == "frame")
+        return binding.samples[std::lround(v) * width + std::lround(u)];
+    auto blend = [&](double a, double b, double t) {
+        double delta = b - a;
+        if (binding.property == "rotation" || binding.property == "skew")
+            delta = std::remainder(delta, 360.0);
+        return a + t * delta;
+    };
+    auto along = [&](int r) {
+        const int i = r * width + col;
+        return blend(binding.samples[i], binding.samples[i + (col + 1 < width)], u - col);
+    };
+    return blend(along(row), along(std::min(row + 1, height - 1)), v - row);
+}
+
 double valueAt(const Binding& binding, double value)
 {
+    if (!binding.samples.empty())
+        return sampled(binding, value, 0.0);
     return binding.from + (binding.to - binding.from) * std::clamp(value, 0.0, 1.0);
 }
 
 double valueAt(const Controller& controller, const Binding& binding, double x, double y)
 {
+    if (!binding.samples.empty())
+        return sampled(binding, x, y);
     if (!controller.joystick)
         return valueAt(binding, x);
     if (binding.property == "frameGrid")
@@ -463,23 +584,70 @@ CommandPtr apply(Document& document, const Controller& controller, double value,
     return apply(document, controller, value, controller.valueY, frame);
 }
 
-CommandPtr apply(Document& document, const Controller& controller, double x, double y, int frame)
+static CommandPtr applyRange(Document& document, const Controller& controller, double x, double y,
+    int start, int duration, double weight, bool reverse, bool mirror, bool action)
 {
+    if (duration < 1 || duration > 1000 || start < 0 || start > kMaxFrames - duration ||
+        !std::isfinite(weight) || weight <= 0.0 || weight > 1.0)
+        return nullptr;
     std::vector<std::pair<Layer*, int>> keys;
-    std::vector<std::pair<Binding, double>> targets;
+    std::vector<Target> targets;
+    std::map<Layer*, std::vector<const Binding*>> layers;
     for (const Binding& binding : controller.bindings)
     {
         Timeline* timeline = timelineOf(document, binding.timeline);
         Layer* layer = timeline ? layerNamed(*timeline, binding.layer) : nullptr;
-        if (!layer || layer->isLocked() || !timeline::spanAt(*layer, frame))
+        if (!layer || layer->isLocked())
             continue;
-        if (std::find_if(keys.begin(), keys.end(), [layer](const auto& key) { return key.first == layer; }) == keys.end())
-            keys.emplace_back(layer, frame);
-        targets.emplace_back(binding, valueAt(controller, binding, x, y));
+        if (!binding.samples.empty() && std::count_if(timeline->layers.begin(), timeline->layers.end(),
+                [&](const Layer* l) { return l && l->name == binding.layer; }) != 1)
+            continue;
+        layers[layer].push_back(&binding);
+    }
+    for (const auto& [layer, bindings] : layers)
+    {
+        for (int i = 0; i < duration; ++i)
+        {
+            Frame* span = timeline::spanAt(*layer, start + i);
+            if (!span)
+                continue;
+            const double position = duration == 1 ? x : double(reverse ? duration - i - 1 : i) / (duration - 1);
+            const auto before = targets.size();
+            for (const Binding* binding : bindings)
+            {
+                if (!binding->samples.empty() && (span->elements.size() != 1 || !span->otherTweenType.empty() ||
+                    !dynamic_cast<SymbolInstance*>(span->elements.front())))
+                    continue;
+                double value = valueAt(controller, *binding, position, y);
+                const auto& property = binding->property;
+                if (mirror && (property == "x" || property == "rotation" || property == "skew"))
+                    value = 2 * valueAt(controller, *binding, 0.0, y) - value;
+                targets.push_back({layer, start + i, property, value, weight});
+            }
+            if (targets.size() != before)
+                keys.emplace_back(layer, start + i);
+        }
+        // Include the first untouched frame when an action ends mid-span.
+        // All splits happen before the first instance property is changed.
+        if (action && !keys.empty() && keys.back().first == layer && keys.back().second == start + duration - 1)
+            if (auto* tail = timeline::spanAt(*layer, start + duration); tail && tail->index < start + duration)
+                keys.emplace_back(layer, start + duration);
     }
     if (targets.empty())
         return nullptr;
     return CommandPtr(new ApplyCommand(std::move(keys), std::move(targets), &document, controller.name));
+}
+
+CommandPtr apply(Document& document, const Controller& controller, double x, double y, int frame)
+{
+    return applyRange(document, controller, x, y, frame, 1, 1.0, false, false, false);
+}
+
+CommandPtr action(Document& document, const Controller& controller, int start, int duration, double weight, bool reverse, bool mirror)
+{
+    if (controller.joystick)
+        return nullptr;
+    return applyRange(document, controller, reverse ? 1.0 : 0.0, 0.0, start, duration, weight, reverse, mirror, true);
 }
 
 } // namespace controllers

@@ -1,4 +1,5 @@
 #include "templates.h"
+#include "transform_parts.h"
 
 #include "../data/bitmap_instance.h"
 #include "../data/frame.h"
@@ -271,6 +272,38 @@ std::vector<Field> fieldsOf(const Symbol& symbol)
     std::set<const Symbol*> seen;
     collect(symbol, fields, names, seen);
     return fields;
+}
+
+std::string transformKey(const std::string& part, const char* property)
+{
+    return std::string("@phoenix.") + property + "." + part;
+}
+
+void offsetTransform(Transform& transform, const std::string& part, const Values& values)
+{
+    if (part.empty() || values.empty())
+        return;
+    auto number = [&](const char* property, double fallback) {
+        const auto it = values.find(transformKey(part, property));
+        if (it == values.end())
+            return fallback;
+        char* end = nullptr;
+        const double v = std::strtod(it->second.c_str(), &end);
+        return end != it->second.c_str() && !*end && std::isfinite(v) && std::abs(v) <= 1e6 ? v : fallback;
+    };
+    transform.tx += number("x", 0);
+    transform.ty += number("y", 0);
+    const double scale = number("scale", 100) * 0.01;
+    const double angle = number("angle", 0);
+    if (scale != 1 || angle != 0)
+    {
+        auto parts = TransformParts::of(transform);
+        parts.skewX += angle;
+        parts.skewY += angle;
+        parts.scaleX *= scale;
+        parts.scaleY *= scale;
+        transform = parts.matrix(transform.tx, transform.ty);
+    }
 }
 
 Values valuesOf(const SymbolInstance& instance)

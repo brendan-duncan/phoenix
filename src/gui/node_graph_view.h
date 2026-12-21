@@ -81,6 +81,8 @@ public:
     void setView(const View& view);
 
     /// Copies the selected nodes, as text on the clipboard.
+    fla::nodegraph::Graph selectedGroup() const;
+    void insertGroup(const fla::nodegraph::Graph& part);
     void copy();
     void paste();
     void duplicate();

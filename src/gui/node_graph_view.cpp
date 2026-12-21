@@ -1146,7 +1146,7 @@ void NodeGraphView::backdropSelection()
     startRename(backdrop.id);
 }
 
-void NodeGraphView::copy()
+fla::nodegraph::Graph NodeGraphView::selectedGroup() const
 {
     Graph part;
     for (const Node& node : _graph.nodes)
@@ -1158,6 +1158,12 @@ void NodeGraphView::copy()
     for (const fla::nodegraph::Backdrop& backdrop : _graph.backdrops)
         if (_selected.contains(backdrop.id))
             part.backdrops.push_back(backdrop);
+    return part;
+}
+
+void NodeGraphView::copy()
+{
+    Graph part = selectedGroup();
     if (part.nodes.empty() && part.backdrops.empty())
         return;
     auto* data = new QMimeData;
@@ -1172,6 +1178,13 @@ void NodeGraphView::paste()
         return;
     Graph part;
     if (!fla::nodegraph::decode(text.mid(text.indexOf('\n') + 1).toStdString(), part))
+        return;
+    insertGroup(part);
+}
+
+void NodeGraphView::insertGroup(const Graph& part)
+{
+    if (!_hasGraph || (part.nodes.empty() && part.backdrops.empty()))
         return;
     // New ids, and the copies centered where the pointer is.
     QRectF bounds;
@@ -2156,6 +2169,18 @@ void NodeGraphView::contextMenuEvent(QContextMenuEvent* event)
     {
         const int id = hit.node;
         menu->addAction("Rename...", this, [this, id]() { startRename(id); });
+        menu->addAction("Select Group", this, [this, id]() {
+            auto* box = _graph.backdrop(id);
+            if (!box)
+                return;
+            const QRectF bounds(box->x, box->y, box->width, box->height);
+            _selected = {id};
+            for (const auto& node : _graph.nodes)
+                if (bounds.contains(nodeRect(node)))
+                    _selected.insert(node.id);
+            emit selectionChanged();
+            update();
+        });
         QMenu* colors = menu->addMenu("Color");
         static const std::pair<const char*, uint32_t> named[] = {{"Blue", 0x5B8CFF}, {"Green", 0x46C27A},
             {"Orange", 0xE5A548}, {"Purple", 0xC86ADB}, {"Red", 0xE5564B}, {"Teal", 0x3FB8B0}, {"Gray", 0x8A8F9C}};

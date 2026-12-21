@@ -512,3 +512,41 @@ TEST(motion_eases_follow_the_time_map_types)
     other.strength = 5.0;
     CHECK(other.none());
 }
+
+TEST(path_commands_space_smooth_and_reduce_position_keys)
+{
+    using namespace fla::motion;
+    auto xml = create(fla::MotionState(), 10, 10.0);
+    CHECK(setKeysOf(xml, "Motion_X", {PropertyKey::at(0,0), PropertyKey::at(15000,25), PropertyKey::at(30000,100)}));
+    CHECK(setKeysOf(xml, "Motion_Y", {PropertyKey::at(0,0), PropertyKey::at(15000,0), PropertyKey::at(30000,0)}));
+    CHECK(editPath(xml, PathEdit::Space));
+    const auto keys = keysOf(xml, "Motion_X");
+    CHECK(keys.size() == 3 && std::abs(keys[1].time - 7500) < 0.01);
+    auto smooth = xml;
+    CHECK(editPath(smooth, PathEdit::Smooth));
+    const auto curved = keysOf(smooth, "Motion_X");
+    CHECK(curved[1].previousTime < 0 && curved[1].nextTime > 0);
+    CHECK(!editPath(smooth, PathEdit::Reduce));
+    CHECK(editPath(xml, PathEdit::Reduce));
+    CHECK(keysOf(xml, "Motion_X").size() == 2 && keysOf(xml, "Motion_Y").size() == 2);
+}
+
+#include "../src/edit/point_tracker.h"
+
+TEST(point_tracking_rejects_flat_art_and_follows_textured_translation)
+{
+    using namespace fla::tracking;
+    uint8_t a[48][52]{}, b[48][52]{};
+    GrayFrame first{a[0],48,48,52}, second{b[0],48,48,52};
+    int x = 20, y = 24;
+    CHECK(!trackPoint(first, second, 20, 24, x, y));
+    for (int j = 18; j <= 30; ++j)
+        for (int i = 14; i <= 26; ++i)
+        {
+            a[j][i] = static_cast<uint8_t>((i * j + i * 23) % 180);
+            b[j-4][i+8] = a[j][i] + 18;
+        }
+    CHECK(trackPoint(first, second, 20, 24, x, y));
+    CHECK(x == 28 && y == 20);
+    CHECK(!trackPoint(first, second, 1, 1, x, y));
+}

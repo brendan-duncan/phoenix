@@ -335,6 +335,79 @@ behavior({
     }
 });
 )JS"},
+        {"animationlayer", R"JS(
+behavior({
+    name: "Animation Layer",
+    description: "Mix the keyed motion of another named instance into this one. Add follows its change from the start. Replace blends toward its pose. Stack layers for independent performances.",
+    params: {
+        solo: { label: "Solo", type: "checkbox", value: false },
+        target: { label: "Motion source", type: "object", value: "" },
+        mix: { label: "Blend", choices: ["Add", "Replace"] },
+        channels: { label: "Channels", choices: ["All", "Position", "Rotation", "Scale", "Alpha"] },
+        weight: { label: "Weight (%)", value: 100, min: 0, max: 100 },
+        offset: { label: "Time offset (frames)", value: 0, min: -10000, max: 10000 },
+        rate: { label: "Speed (%)", value: 100, min: -400, max: 400 },
+        mirror: { label: "Mirror movement", type: "checkbox", value: false }
+    },
+    evaluate: function(ctx, p) {
+        var frame = ctx.start + Math.round((ctx.frame - ctx.start) * p.rate / 100) - p.offset;
+        var source = ctx.other(p.target, frame);
+        var start = ctx.other(p.target, ctx.start);
+        if (!source || !start || !p.weight) return {};
+        var base = p.mix === "Replace" ? {
+            x: ctx.keyed.x + ctx.current.x, y: ctx.keyed.y + ctx.current.y,
+            rotation: ctx.keyed.rotation + ctx.current.rotation,
+            scaleX: ctx.keyed.scaleX * ctx.current.scaleX, scaleY: ctx.keyed.scaleY * ctx.current.scaleY,
+            alpha: ctx.keyed.alpha * ctx.current.alpha
+        } : start;
+        var d = {}, w = p.weight / 100, sign = p.mirror ? -1 : 1;
+        function factor(v, b) { return Math.abs(b) < 0.00001 ? 1 : 1 + w * (v / b - 1); }
+        if (p.channels === "All" || p.channels === "Position") {
+            d.x = sign * w * (source.x - base.x);
+            d.y = w * (source.y - base.y);
+        }
+        if (p.channels === "All" || p.channels === "Rotation") {
+            var angle = source.rotation - base.rotation;
+            d.rotation = sign * w * (angle - 360 * Math.round(angle / 360));
+        }
+        if (p.channels === "All" || p.channels === "Scale") {
+            d.scaleX = factor(source.scaleX, base.scaleX);
+            d.scaleY = factor(source.scaleY, base.scaleY);
+        }
+        if (p.channels === "All" || p.channels === "Alpha") d.alpha = factor(source.alpha, base.alpha);
+        return d;
+    }
+});
+)JS"},
+        {"twopoint", R"JS(
+behavior({
+    name: "Two-Point Constraint",
+    description: "Place the pivot between two named parts and optionally turn and stretch the local X axis to span them.",
+    params: {
+        a: { label: "From", type: "object", value: "" },
+        b: { label: "To", type: "object", value: "" },
+        bias: { label: "Between (%)", value: 50, min: 0, max: 100 },
+        weight: { label: "Strength (%)", value: 100, min: 0, max: 100 },
+        aim: { label: "Aim along line", type: "checkbox", value: true },
+        length: { label: "Art width (0 keeps scale)", value: 0, min: 0, max: 100000 }
+    },
+    evaluate: function(ctx, p) {
+        var a = ctx.other(p.a), b = ctx.other(p.b);
+        if (!a || !b) return {};
+        var dx = b.x - a.x, dy = b.y - a.y, t = p.bias / 100, w = p.weight / 100;
+        var result = { x: w * (a.x + t * dx - ctx.keyed.x - ctx.current.x),
+                       y: w * (a.y + t * dy - ctx.keyed.y - ctx.current.y) };
+        var distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance && p.aim) {
+            var delta = Math.atan2(dy, dx) * 180 / Math.PI - ctx.keyed.rotation - ctx.current.rotation;
+            result.rotation = w * (delta - 360 * Math.round(delta / 360));
+        }
+        var width = p.length * Math.abs(ctx.keyed.scaleX * ctx.current.scaleX);
+        if (width > 0.00001) result.scaleX = 1 + w * (distance / width - 1);
+        return result;
+    }
+});
+)JS"},
         {"linkobject", R"JS(
 behavior({
     name: "Link to Object",

@@ -575,3 +575,43 @@ TEST(clear_frames_leaves_blank_frames_and_keeps_what_follows)
     CHECK(removed.size() == 1 && removed[0] == keyed);
     delete keyed;
 }
+
+#include "../src/edit/frame_commands.h"
+#include "../src/edit/command_stack.h"
+#include "../src/data/symbol_instance.h"
+
+TEST(drawing_substitutions_preserve_neighbors_marks_and_undo)
+{
+    using namespace fla;
+    Layer layer(nullptr);
+    auto* frame = new Frame(&layer);
+    layer.frames.push_back(frame);
+    frame->duration = 12;
+    frame->name = "shot";
+    frame->extraAttributes.emplace_back("parentLayerIndex", "4");
+    auto* hand = new SymbolInstance(frame);
+    hand->libraryItemName = "hand";
+    hand->loopType = LoopType::SingleFrame;
+    frame->elements.push_back(hand);
+    CommandStack stack;
+    stack.push(markDrawing(*frame, 3));
+    CHECK(drawingMark(*frame) == 3 && frame->name == "shot");
+    CHECK(substituteDrawings(stack, layer, "hand", 0, 8, 2, 6, false) == 1);
+    CHECK(layer.frames.size() == 3 && frame->duration == 2);
+    CHECK(layer.frames[1]->duration == 5 && layer.frames[2]->index == 7);
+    CHECK(layer.frames[1]->extraAttributes.size() == 1 && layer.frames[1]->extraAttributes[0].second == "4");
+    CHECK(layer.frames[2]->extraAttributes == layer.frames[1]->extraAttributes);
+    auto drawing = [&](int i) { return static_cast<SymbolInstance*>(layer.frames[i]->elements[0])->firstFrame; };
+    CHECK(drawing(0) == 0 && drawing(1) == 8 && drawing(2) == 0);
+    CHECK(flipDrawing(layer, 3, 3, true) == 0);
+    CHECK(substituteDrawings(stack, layer, "hand", 0, 2, 0, 0, true) == 2);
+    CHECK(drawing(0) == 2 && drawing(1) == 8 && drawing(2) == 2);
+    stack.undo();
+    stack.undo();
+    CHECK(layer.frames.size() == 1 && frame->duration == 12 && hand->firstFrame == 0);
+    stack.undo();
+    CHECK(drawingMark(*frame) == -1 && frame->name == "shot");
+    stack.redo();
+    stack.redo();
+    CHECK(drawing(1) == 8 && drawingMark(*frame) == 3);
+}

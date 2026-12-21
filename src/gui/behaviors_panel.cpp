@@ -1136,7 +1136,7 @@ void BehaviorsPanel::browsePresets()
     const size_t made = presets.size();
     // Then every one on its own, as it comes, but those that need another
     // instance, a path or a sound to show anything.
-    static const std::set<std::string> needMore = {"followpath", "pathrepeat", "lookat", "linkobject", "linkcontrol",
+    static const std::set<std::string> needMore = {"animationlayer", "twopoint", "followpath", "pathrepeat", "lookat", "linkobject", "linkcontrol",
         "linkcontroller", "sound", "recorded", "timeremap", "slidercontrol", "anglecontrol", "pointcontrol", "colorcontrol",
         "checkboxcontrol", "effector", "follow", "jiggle", "path", "sourcetext"};
     for (const fla::behaviors::Definition& definition : available())

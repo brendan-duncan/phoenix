@@ -4,6 +4,7 @@
 #include "../edit/adjustments.h"
 #include "../edit/node_graph.h"
 #include "../edit/templates.h"
+#include "../edit/palettes.h"
 #include "../edit/three_d.h"
 #include "../edit/text_animators.h"
 
@@ -441,7 +442,8 @@ public:
 
     /// How the onion skin draws: frames as outlines, only keyframes, how
     /// strongly, and the colors of the frames before and after.
-    void setOnionStyle(bool outline, bool keyframesOnly, double opacity, const QColor& before, const QColor& after);
+    void setOnionStyle(bool outline, bool keyframesOnly, double opacity, const QColor& before, const QColor& after,
+        int mark = -1);
 
     /// The frame of its symbol an instance in \a frame shows at the playhead,
     /// as the stage draws it: a graphic by its loop setting, counted from
@@ -1254,6 +1256,7 @@ private:
     int _onionAfter = 2;
     bool _onionOutline = false;
     bool _onionKeyframesOnly = false;
+    int _onionMark = -1;
     double _onionOpacity = 0.45;
     QColor _onionBeforeColor = QColor(0, 102, 255);
     QColor _onionAfterColor = QColor(0, 170, 60);
@@ -1686,6 +1689,8 @@ private:
     /// drawn, outermost first; the first to name a field wins.
     fla::templates::Values _documentTemplateValues;
     std::vector<fla::templates::Values> _templateStack;
+    const fla::palettes::Palette* _instancePalette = nullptr;
+    QColor instanceColor(const fla::FillStyle& style, QColor color) const;
     /// A template's image field: the file drawn in place of the bitmap
     /// of the clip being drawn, empty when none.
     QString _templateImage;

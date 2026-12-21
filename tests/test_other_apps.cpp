@@ -20,6 +20,8 @@
 #include "../src/edit/deformers.h"
 #include "../src/edit/other_apps.h"
 #include "../src/edit/templates.h"
+#include "../src/edit/palettes.h"
+#include "../src/data/solid_color.h"
 #include "../src/parser/fla_parser.h"
 #include "../src/writer/xfl_folder_writer.h"
 
@@ -685,4 +687,37 @@ TEST(other_apps_bake_several_masks)
     std::unique_ptr<fla::FLADocument> back(again.parse((root / "masks_out").string()));
     CHECK(back && back->document && symbolNamed(*back->document, "Art masked") &&
         symbolNamed(*back->document, "Art added by Wide"));
+}
+
+TEST(instance_palette_and_transform_bake_only_into_the_overridden_copy)
+{
+    const fs::path root = fs::temp_directory_path() / "phoenix_override_tests";
+    writeSample(root);
+    FLAParser parser;
+    std::unique_ptr<fla::FLADocument> file(parser.parse(root.string()));
+    CHECK(file && file->document);
+    if (!file || !file->document)
+        return;
+    auto& doc = *file->document;
+    auto* bar = symbolNamed(doc, "Bar");
+    auto* art = static_cast<fla::Shape*>(bar->timelines[0]->layers[0]->frames[0]->elements[0]);
+    auto* paint = static_cast<fla::SolidColor*>(art->fills[0]);
+    paint->extraAttributes.emplace_back("phoenixColor", "Ink");
+    fla::palettes::Palettes colors;
+    colors.list.push_back({"Night", {{"Ink", {10,20,30,255}}}, ""});
+    colors.active = "Night";
+    doc.extraAttributes = fla::palettes::saved(doc, colors);
+    auto* instance = static_cast<fla::SymbolInstance*>(doc.timelines[0]->layers[2]->frames[0]->elements[0]);
+    fla::templates::Values values{{fla::templates::paletteKey, "Night"},
+        {fla::templates::transformKey("bar", "x"), "21"},
+        {fla::templates::transformKey("bar", "scale"), "150"}};
+    instance->extraAttributes = fla::templates::withValues(*instance, values);
+    std::vector<std::string> notes;
+    fla::otherapps::bakeTemplates(doc, notes, nullptr);
+    const auto* inside = static_cast<fla::SymbolInstance*>(instance->symbol->timelines[0]->layers[0]->frames[0]->elements[1]);
+    CHECK(inside->symbol != bar && near(inside->transform.tx, 21) && near(inside->transform.m11, 1.5));
+    auto* changed = static_cast<fla::Shape*>(inside->symbol->timelines[0]->layers[0]->frames[0]->elements[0]);
+    CHECK(static_cast<fla::SolidColor*>(changed->fills[0])->color[0] == 10);
+    CHECK(paint->color[0] == 255 && !paint->extraAttributes.empty());
+    fs::remove_all(root);
 }

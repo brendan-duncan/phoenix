@@ -6,6 +6,7 @@
 #include "library_panel.h"
 #include "player.h"
 #include "../edit/frame_actions.h"
+#include "../edit/frame_commands.h"
 #include "../edit/motion_object.h"
 #include "../edit/timeline_edit.h"
 
@@ -1479,6 +1480,14 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
                 painter.setPen(QPen(mark, 1.0));
                 painter.setBrush(hasContent ? mark : QColor(255, 255, 255));
                 painter.drawEllipse(QPointF(dotX, dotY), dotRadius, dotRadius);
+
+                const int drawing = fla::drawingMark(*frame);
+                if (drawing >= 0)
+                {
+                    static const QColor colors[] = {QColor("#e6414c"), QColor("#387adc"), QColor("#269a53"),
+                        QColor("#f08820"), QColor("#9554c7")};
+                    painter.fillRect(x0, y + frameHeight - 3, std::max(1, x1 - x0 - 1), 3, colors[drawing]);
+                }
 
                 // A script on the keyframe is marked with an "a" over its dot.
                 if (frame->actionScript && !frame->actionScript->code.empty())

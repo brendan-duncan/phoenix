@@ -1360,6 +1360,143 @@ bool setKeysOf(std::string& xml, const std::string& id, const std::vector<Proper
     return true;
 }
 
+bool editPath(std::string& xml, PathEdit edit, double tolerance)
+{
+    auto x = keysOf(xml, "Motion_X"), y = keysOf(xml, "Motion_Y");
+    if (x.empty() || y.empty() || !std::isfinite(tolerance) || tolerance < 0)
+        return false;
+    std::vector<double> times;
+    for (auto* axis : {&x, &y})
+    {
+        for (const auto& key : *axis)
+        {
+            if (!std::isfinite(key.time) || !std::isfinite(key.value))
+                return false;
+            times.push_back(key.time);
+        }
+    }
+    std::sort(times.begin(), times.end());
+    times.erase(std::unique(times.begin(), times.end()), times.end());
+    if (times.size() < 3 || times.size() > 10000)
+        return false;
+    for (auto* axis : {&x, &y})
+    {
+        if (axis->front().time > times.front())
+            axis->insert(axis->begin(), PropertyKey::at(times.front(), axis->front().value));
+        if (axis->back().time < times.back())
+            axis->push_back(PropertyKey::at(times.back(), axis->back().value));
+        for (double t : times)
+            splitAt(*axis, t);
+        if (axis->size() != times.size())
+            return false;
+    }
+    const size_t n = x.size();
+    if (edit == PathEdit::Space)
+    {
+        std::vector<double> length(n);
+        for (size_t i = 1; i < n; ++i)
+        {
+            // Sample both channels at the same time along the curved segment.
+            double px = x[i-1].value, py = y[i-1].value;
+            length[i] = length[i-1];
+            std::vector<PropertyKey> sx{x[i-1], x[i]}, sy{y[i-1], y[i]};
+            for (int k = 1; k <= 24; ++k)
+            {
+                const double t = times[i-1] + (times[i] - times[i-1]) * k / 24;
+                const double a = valueOf(sx, t), b = valueOf(sy, t);
+                length[i] += std::hypot(a - px, b - py);
+                px = a;
+                py = b;
+            }
+            if (!std::isfinite(length[i]) || length[i] <= length[i-1])
+                return false;
+        }
+        for (size_t i = 1; i < n; ++i)
+        {
+            const double t = i == n - 1 ? times.back() :
+                times.front() + (times.back() - times.front()) * length[i] / length.back();
+            if (t <= x[i-1].time)
+                return false;
+            const double factor = (t - x[i-1].time) / (times[i] - times[i-1]);
+            for (auto* axis : {&x, &y})
+            {
+                (*axis)[i-1].nextTime *= factor;
+                (*axis)[i].previousTime *= factor;
+                (*axis)[i].time = t;
+            }
+        }
+    }
+    else if (edit == PathEdit::Smooth)
+    {
+        for (auto* axis : {&x, &y})
+            for (size_t i = 0; i < n; ++i)
+            {
+                auto& key = (*axis)[i];
+                const auto& a = (*axis)[i ? i - 1 : i];
+                const auto& b = (*axis)[std::min(n - 1, i + 1)];
+                const double slope = (b.value - a.value) / (b.time - a.time);
+                key.previousTime = (a.time - key.time) / 3;
+                key.nextTime = (b.time - key.time) / 3;
+                key.previousValue = key.value + slope * key.previousTime;
+                key.nextValue = key.value + slope * key.nextTime;
+            }
+    }
+    else
+    {
+        // Only linear segments. Comparing all source key times bounds
+        // the error everywhere on each of the original straight pieces.
+        for (auto* axis : {&x, &y})
+            for (const auto& k : *axis)
+                if (k.previousTime || k.nextTime || k.previousValue != k.value || k.nextValue != k.value)
+                    return false;
+        std::vector<bool> keep(n);
+        keep[0] = keep[n-1] = true;
+        std::vector<std::pair<size_t, size_t>> pending{{0, n - 1}};
+        while (!pending.empty())
+        {
+            const auto [a, b] = pending.back();
+            pending.pop_back();
+            double worst = tolerance;
+            size_t cut = 0;
+            for (size_t i = a + 1; i < b; ++i)
+            {
+                const double t = (times[i] - times[a]) / (times[b] - times[a]);
+                auto error = [&](const auto& keys) {
+                    return keys[i].value - (keys[a].value * (1-t) + keys[b].value * t);
+                };
+                const double distance = std::hypot(error(x), error(y));
+                if (distance > worst)
+                {
+                    worst = distance;
+                    cut = i;
+                }
+            }
+            if (cut)
+            {
+                keep[cut] = true;
+                pending.emplace_back(a, cut);
+                pending.emplace_back(cut, b);
+            }
+        }
+        size_t out = 0;
+        for (size_t i = 0; i < n; ++i)
+            if (keep[i])
+            {
+                x[out] = x[i];
+                y[out++] = y[i];
+            }
+        if (out == n)
+            return false;
+        x.resize(out);
+        y.resize(out);
+    }
+    std::string copy = xml;
+    if (!setKeysOf(copy, "Motion_X", x) || !setKeysOf(copy, "Motion_Y", y))
+        return false;
+    xml.swap(copy);
+    return true;
+}
+
 void easeSegment(std::vector<PropertyKey>& keys, size_t segment, double x1, double y1, double x2, double y2)
 {
     if (segment + 1 >= keys.size())

@@ -4,6 +4,12 @@ What changed in each release of Phoenix, newest first.
 
 ## Unreleased
 
+- [Animation authoring](docs/animation-authoring.md) adds pose capture, a local action library, rig setup, joint patches, parent switching, two-point constraints and animation layer behaviors
+- Mark and flip between drawings, filter onion skins by mark, search and tag Frame Picker drawings, and substitute drawings across a range
+- Override palettes and nested transforms on individual symbols, edit motion path spacing and track details in reference video
+- Save animation stacks and node groups, compare nodes, inspect properties, check drawing continuity and profile layer rendering
+- Preview FLA for Other Apps, HTML5 and Lottie exports before choosing where to save them
+
 - Help > Report a Bug opens a form for telling Phoenix's developers about a problem, with your version and system filled in. No account is needed, and you can attach a screenshot or the file that shows the problem
 - About Phoenix links to phoenixanimate.com
 

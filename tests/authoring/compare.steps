@@ -1,0 +1,2 @@
+dialog press=Close picture=build/compare-nodes.png
+menu Window>Inspect Animation>Compare Nodes

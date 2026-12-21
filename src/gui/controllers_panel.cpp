@@ -7,6 +7,12 @@
 #include "../edit/controllers.h"
 #include "../edit/property_command.h"
 
+#include "../data/timeline.h"
+#include <QCheckBox>
+#include <QListWidget>
+#include <QSettings>
+#include <QBuffer>
+#include <QRegularExpression>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -187,6 +193,8 @@ QString propertyLabel(const std::string& property)
 /// What a binding drives, for the list: "X: 0 → 40", "across, Rotation...".
 QString bindingText(const fla::controllers::Controller& controller, const fla::controllers::Binding& binding)
 {
+    if (!binding.samples.empty())
+        return QString("%1, %2 poses").arg(propertyLabel(binding.property)).arg(binding.samples.size());
     if (binding.property == "frameGrid")
         return QString("%1: frames %2 to %3, %4 a row")
             .arg(propertyLabel(binding.property))
@@ -246,6 +254,13 @@ ControllersPanel::ControllersPanel(ControllersLinks links, QWidget* parent)
     remove->setToolTip("Take out the selected binding or controller");
     buttons->addWidget(add);
     buttons->addWidget(bind);
+    auto* poses = new QPushButton("Poses", this);
+    auto* menu = new QMenu(poses);
+    menu->addAction("Capture Poses...", this, &ControllersPanel::capturePoses);
+    menu->addAction("Pose and Action Library...", this, &ControllersPanel::poseLibrary);
+    menu->addAction("Apply Action...", this, &ControllersPanel::applyAction);
+    poses->setMenu(menu);
+    buttons->addWidget(poses);
     buttons->addStretch(1);
     buttons->addWidget(remove);
     layout->addLayout(buttons);
@@ -349,7 +364,7 @@ void ControllersPanel::refresh()
                 child->setData(0, ControllerRole, static_cast<int>(c));
                 child->setData(0, BindingRole, static_cast<int>(b));
             }
-            item->setExpanded(true);
+            item->setExpanded(controller.bindings.size() <= 10);
             if (static_cast<int>(c) == keep)
                 _list->setCurrentItem(item);
         }
@@ -390,6 +405,269 @@ void ControllersPanel::addController(bool joystick)
             refresh();
             _list->setCurrentItem(_list->topLevelItem(_list->topLevelItemCount() - 1));
         });
+}
+
+void ControllersPanel::capturePoses()
+{
+    auto* document = _links.document();
+    fla::Timeline* timeline = nullptr;
+    auto* current = _links.currentLayer(timeline);
+    if (!document || !timeline || !current)
+        return;
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("Capture Poses");
+    auto* form = new QFormLayout(dialog);
+    auto* name = new QLineEdit(QString("Poses %1").arg(fla::controllers::load(*document).size() + 1));
+    auto* frames = new QLineEdit(QString::number(_links.currentFrame() + 1));
+    auto* grid = new QSpinBox;
+    grid->setRange(1, 32);
+    grid->setSpecialValueText("Slider");
+    auto* changes = new QCheckBox("Only properties that change between poses");
+    auto* layers = new QListWidget;
+    layers->setSelectionMode(QAbstractItemView::MultiSelection);
+    for (auto* layer : timeline->layers)
+    {
+        if (!layer || layer->isLocked() || layer->layerType != fla::Layer::Type::Normal)
+            continue;
+        auto* item = new QListWidgetItem(QString::fromStdString(layer->name), layers);
+        item->setSelected(layer == current);
+    }
+    form->addRow("Name", name);
+    form->addRow("Frame numbers", frames);
+    form->addRow("Grid columns", grid);
+    form->addRow(new QLabel("Enter 1, 5, 9 for a slider or 1-9 with 3 columns for a grid.\n"
+                            "Use one symbol per layer and unique layer names."));
+    form->addRow("Layers", layers);
+    form->addRow(changes);
+    auto* message = new QLabel;
+    message->setWordWrap(true);
+    form->addRow(message);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=]() {
+        fla::Timeline* active = nullptr;
+        if (_links.document() != document || !_links.currentLayer(active) || active != timeline)
+            return dialog->reject();
+        std::vector<int> times;
+        for (const auto& token : frames->text().split(QRegularExpression("[,\\s]+"), Qt::SkipEmptyParts))
+        {
+            const auto range = token.split('-');
+            const int start = range.first().toInt(), end = range.last().toInt();
+            if (range.size() > 2 || start < 1 || end < start || end > fla::kMaxFrames ||
+                end - start + 1 > 1000 - static_cast<int>(times.size()))
+                return message->setText("Enter up to 1000 valid frame numbers or ranges.");
+            for (int i = start; i <= end; ++i)
+                times.push_back(i - 1);
+        }
+        const int columns = grid->value() == 1 ? 0 : grid->value();
+        if (name->text().trimmed().isEmpty() || times.empty() ||
+            (columns && (times.size() % columns || times.size() / columns < 2)))
+            return message->setText("Enter a name and frames. A grid needs at least two complete rows.");
+        std::vector<fla::Layer*> picked;
+        for (auto* item : layers->selectedItems())
+            for (auto* layer : active->layers)
+                if (layer && layer->name == item->text().toStdString())
+                    picked.push_back(layer);
+        auto pose = fla::controllers::capture(*document, *active, picked, times, columns, changes->isChecked());
+        if (pose.bindings.empty())
+            return message->setText("No matching properties. Check the selected layers and frame numbers.");
+        for (auto* layer : picked)
+            if (std::none_of(pose.bindings.begin(), pose.bindings.end(),
+                [layer](const auto& b) { return layer->name == b.layer; }))
+                return message->setText("No eligible properties on " + QString::fromStdString(layer->name) +
+                    ". Check the frames or deselect this layer.");
+        pose.name = name->text().trimmed().toStdString();
+        auto list = fla::controllers::load(*document);
+        list.push_back(pose);
+        _links.commands()->push(std::make_unique<fla::SetPropertyCommand<Attributes>>(document->extraAttributes,
+            document->extraAttributes, fla::controllers::saved(*document, list), "Capture Poses"));
+        refresh();
+        _list->setCurrentItem(_list->topLevelItem(_list->topLevelItemCount() - 1));
+        _list->scrollToItem(_list->currentItem());
+        dialog->accept();
+    });
+    modal::open(dialog);
+}
+
+void ControllersPanel::poseLibrary()
+{
+    auto* document = _links.document();
+    if (!document)
+        return;
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("Pose and Action Library");
+    auto* layout = new QVBoxLayout(dialog);
+    auto* library = new QListWidget;
+    library->setIconSize(QSize(112, 72));
+    const QString key = "controllers/poseLibrary";
+    auto populate = [library, key]() {
+        library->clear();
+        const auto entries = QSettings().value(key).toMap();
+        const auto icons = QSettings().value("controllers/poseImages").toMap();
+        for (const auto& name : entries.keys())
+        {
+            QPixmap pixmap;
+            pixmap.loadFromData(icons.value(name).toByteArray(), "PNG");
+            auto* row = new QListWidgetItem(QIcon(pixmap), name, library);
+            row->setToolTip(name);
+        }
+    };
+    populate();
+    layout->addWidget(new QLabel("Load by matching layer names on the current timeline."));
+    layout->addWidget(library);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+    auto* save = buttons->addButton("Save Selected Controller...", QDialogButtonBox::ActionRole);
+    auto* load = buttons->addButton("Load", QDialogButtonBox::ActionRole);
+    auto* remove = buttons->addButton("Delete", QDialogButtonBox::ActionRole);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    const auto list = fla::controllers::load(*document);
+    const int index = currentController();
+    save->setToolTip("Save the controller with a thumbnail of the current frame");
+    save->setEnabled(index >= 0 && index < static_cast<int>(list.size()));
+    connect(save, &QPushButton::clicked, dialog, [=]() {
+        auto controller = list[index];
+        modal::getText(dialog, "Save Controller", "New library name", QString::fromStdString(controller.name),
+            [=](const QString& text) mutable {
+                const auto name = text.trimmed();
+                if (name.isEmpty() || _links.document() != document)
+                    return;
+                auto items = QSettings().value(key).toMap();
+                if (items.contains(name))
+                    return modal::information(dialog, "Library", "Choose a new name or remove the previous entry first.");
+                controller.name = name.toStdString();
+                items[name] = QString::fromStdString(fla::controllers::saved(*document, {controller}).back().second);
+                QSettings().setValue(key, items);
+                if (_links.preview)
+                {
+                    const auto image = _links.preview();
+                    QByteArray bytes;
+                    QBuffer buffer(&bytes);
+                    buffer.open(QIODevice::WriteOnly);
+                    if (!image.isNull() && image.save(&buffer, "PNG"))
+                    {
+                        auto icons = QSettings().value("controllers/poseImages").toMap();
+                        icons[name] = bytes;
+                        QSettings().setValue("controllers/poseImages", icons);
+                    }
+                }
+                populate();
+                library->setCurrentRow(items.keys().indexOf(name));
+            });
+    });
+    connect(remove, &QPushButton::clicked, dialog, [=]() {
+        if (!library->currentItem())
+            return;
+        const auto name = library->currentItem()->text();
+        modal::ask(dialog, QMessageBox::Question, "Remove from Library", "Delete " + name + "?",
+            QMessageBox::Yes | QMessageBox::No, QMessageBox::No, [=](auto answer) {
+                if (answer != QMessageBox::Yes)
+                    return;
+                auto items = QSettings().value(key).toMap();
+                items.remove(name);
+                QSettings().setValue(key, items);
+                auto icons = QSettings().value("controllers/poseImages").toMap();
+                icons.remove(name);
+                QSettings().setValue("controllers/poseImages", icons);
+                populate();
+            });
+    });
+    connect(load, &QPushButton::clicked, dialog, [=]() {
+        fla::Timeline* timeline = nullptr;
+        if (!library->currentItem() || _links.document() != document || !_links.currentLayer(timeline) || !timeline)
+            return;
+        fla::Document temp(nullptr);
+        temp.extraAttributes.emplace_back("phoenixControllers",
+            QSettings().value(key).toMap().value(library->currentItem()->text()).toString().toStdString());
+        auto saved = fla::controllers::load(temp);
+        if (saved.size() != 1)
+            return;
+        for (auto& binding : saved[0].bindings)
+        {
+            if (std::count_if(timeline->layers.begin(), timeline->layers.end(), [&](auto* l) {
+                    return l && l->name == binding.layer; }) != 1)
+                return modal::information(dialog, "Library", "Missing or ambiguous layer " +
+                    QString::fromStdString(binding.layer));
+            binding.timeline = fla::controllers::nameOf(*document, timeline);
+        }
+        auto updated = fla::controllers::load(*document);
+        updated.push_back(saved[0]);
+        _links.commands()->push(std::make_unique<fla::SetPropertyCommand<Attributes>>(document->extraAttributes,
+            document->extraAttributes, fla::controllers::saved(*document, updated), "Load Controller"));
+        refresh();
+        _list->setCurrentItem(_list->topLevelItem(_list->topLevelItemCount() - 1));
+        _list->scrollToItem(_list->currentItem());
+        dialog->accept();
+    });
+    modal::open(dialog);
+}
+
+void ControllersPanel::applyAction()
+{
+    auto* document = _links.document();
+    if (!document)
+        return;
+    const int index = currentController();
+    const auto list = fla::controllers::load(*document);
+    if (index < 0 || index >= static_cast<int>(list.size()) || list[index].joystick || list[index].bindings.empty())
+        return modal::information(this, "Apply Action", "Select a slider or a captured sequence first.");
+    const auto& controller = list[index];
+    const int length = std::max(1, static_cast<int>(controller.bindings.front().samples.size()));
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("Apply Action");
+    auto* form = new QFormLayout(dialog);
+    auto* count = new QSpinBox;
+    count->setRange(1, 1000);
+    count->setValue(length);
+    auto* weight = new QSpinBox;
+    weight->setRange(1, 100);
+    weight->setValue(100);
+    weight->setSuffix("%");
+    auto* reverse = new QCheckBox("Play backward");
+    form->addRow(new QLabel("Key every frame from the playhead on existing spans."));
+    form->addRow("Frames", count);
+    form->addRow("Strength", weight);
+    form->addRow(reverse);
+    auto* mirror = new QCheckBox("Mirror horizontal motion and turns");
+    mirror->setToolTip("Reflect movement around the first source pose. Layer names stay the same.");
+    form->addRow(mirror);
+    auto* layers = new QListWidget;
+    layers->setMaximumHeight(140);
+    QMap<QPair<QString, QString>, QListWidgetItem*> parts;
+    auto part = [](const fla::controllers::Binding& b) {
+        return qMakePair(QString::fromStdString(b.timeline), QString::fromStdString(b.layer));
+    };
+    for (const auto& binding : controller.bindings)
+    {
+        const auto id = part(binding);
+        if (!parts.contains(id))
+        {
+            auto* row = new QListWidgetItem(id.second + " (" + id.first + ")", layers);
+            row->setCheckState(Qt::Checked);
+            parts.insert(id, row);
+        }
+    }
+    form->addRow("Layers", layers);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    modal::open(dialog, [=](int result) {
+        if (result != QDialog::Accepted || _links.document() != document)
+            return;
+        auto selected = controller;
+        auto& bindings = selected.bindings;
+        bindings.erase(std::remove_if(bindings.begin(), bindings.end(), [&](const auto& binding) {
+            return parts.value(part(binding))->checkState() != Qt::Checked;
+        }), bindings.end());
+        auto command = fla::controllers::action(*document, selected, _links.currentFrame(),
+            count->value(), weight->value() / 100.0, reverse->isChecked(), mirror->isChecked());
+        if (!command)
+            return modal::information(this, "Apply Action", "No editable frames found on the bound layers.");
+        _links.commands()->push(std::move(command));
+        _links.changed();
+    });
 }
 
 void ControllersPanel::bind()

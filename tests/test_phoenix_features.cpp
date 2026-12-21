@@ -50,7 +50,7 @@ void writeSample(const fs::path& folder)
         "<DOMFrame index=\"0\"><elements/></DOMFrame></frames></DOMLayer>"
         "<DOMLayer name=\"Glow\" phoenixEffect=\"glow\" phoenixTransparency=\"50\" phoenixLineArt=\"Ink\" phoenixMatte=\"alpha\" "
         "phoenixParentScale=\"false\"><frames>"
-        "<DOMFrame index=\"0\" phoenixShapeHints=\"0,0,10,10\"><elements>"
+        "<DOMFrame index=\"0\" phoenixDrawingMark=\"Key\" phoenixShapeHints=\"0,0,10,10\"><elements>"
         "<DOMSymbolInstance libraryItemName=\"Peg\" phoenixDeformer=\"bend\" phoenixBehaviors=\"wiggle\" phoenixEffects=\"glow\" phoenixTemplate=\"title=Hi\" phoenixPin=\"text=title&amp;mode=width\" phoenixRotationX=\"20\" phoenixZ=\"5\" "
         "phoenixPaint=\"1\" phoenixBinding=\"anchors\" phoenixCorrections=\"Armature_1|ikNode_2|frame|0|90|1|5|\" phoenixLocked=\"true\">"
         "<filters><AdjustColorFilter phoenixColorMatrix=\"1,0,0,0,0,0,1,0,0,0,0,0,1,0,0,0,0,0,1,0\"/></filters></DOMSymbolInstance>"

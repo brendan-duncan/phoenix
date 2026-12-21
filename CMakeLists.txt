@@ -593,6 +593,7 @@ set(SOURCES
     src/gui/hint_bubble.cpp
     src/gui/main_window_friendly.cpp
     src/gui/main_window_artist.cpp
+    src/gui/main_window_animation.cpp
     src/gui/stage_drawers.cpp
     src/gui/starter_templates.cpp
     src/gui/video_import.cpp

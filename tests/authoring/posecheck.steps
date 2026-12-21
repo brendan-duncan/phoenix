@@ -1,0 +1,11 @@
+target layer:Tuft
+dialog Name=Look "Frame numbers=1,13,31,1" "Grid columns=2" "Only properties that change between poses=on" picture=build/posecheck-grid.png press=OK
+menu Modify>Rigging>Capture Poses
+expect Capture Poses
+grab controllersDock build/posecheck-panel.png
+menu Edit>Timeline>Drawing Marks>Breakdown
+expect Mark Drawings
+dialog press=Stop
+menu Control>Flip Marked Drawings>Breakdown
+dialog press=Close
+menu Window>Inspect Animation>Check Drawings

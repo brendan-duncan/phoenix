@@ -1,6 +1,9 @@
 #include "frame_commands.h"
 
 #include "element_clone.h"
+#include "property_command.h"
+#include "command_stack.h"
+#include "../data/symbol_instance.h"
 
 #include "../data/element.h"
 #include "../data/frame.h"
@@ -9,6 +12,86 @@
 #include <algorithm>
 
 namespace fla {
+
+int drawingMark(const Frame& frame)
+{
+    for (const auto& [name, value] : frame.extraAttributes)
+        if (name == "phoenixDrawingMark")
+            for (int i = 0; i < static_cast<int>(std::size(drawingMarks)); ++i)
+                if (value == drawingMarks[i])
+                    return i;
+    return -1;
+}
+
+CommandPtr markDrawing(Frame& frame, int mark)
+{
+    if (mark < -1 || mark >= static_cast<int>(std::size(drawingMarks)) || drawingMark(frame) == mark)
+        return nullptr;
+    auto attributes = frame.extraAttributes;
+    attributes.erase(std::remove_if(attributes.begin(), attributes.end(),
+        [](const auto& a) { return a.first == "phoenixDrawingMark"; }), attributes.end());
+    if (mark >= 0)
+        attributes.emplace_back("phoenixDrawingMark", drawingMarks[mark]);
+    return std::make_unique<SetPropertyCommand<decltype(attributes)>>(
+        frame.extraAttributes, frame.extraAttributes, attributes, "Mark Drawing");
+}
+
+int flipDrawing(const Layer& layer, int frame, int mark, bool forward)
+{
+    int next = -1, wrap = -1;
+    for (auto* key : layer.frames)
+    {
+        if (!key || drawingMark(*key) != mark)
+            continue;
+        if (wrap < 0 || (forward ? key->index < wrap : key->index > wrap))
+            wrap = key->index;
+        if ((forward ? key->index > frame : key->index < frame) &&
+            (next < 0 || (forward ? key->index < next : key->index > next)))
+            next = key->index;
+    }
+    return next >= 0 ? next : wrap;
+}
+
+int substituteDrawings(CommandStack& stack, Layer& layer, const std::string& symbol,
+    int fromDrawing, int toDrawing, int first, int last, bool occurrences)
+{
+    if (layer.isLocked() || toDrawing < 0 || (!occurrences && (first < 0 || last < first || last >= kMaxFrames)))
+        return 0;
+    auto eligible = [&](Frame* key) -> SymbolInstance* {
+        if (!key || key->elements.size() != 1 || !key->otherTweenType.empty() || key->tweenType != TweenType::None)
+            return nullptr;
+        auto* part = dynamic_cast<SymbolInstance*>(key->elements.front());
+        if (!part || part->libraryItemName != symbol || part->symbolType != SymbolType::Graphic ||
+            part->loopType != LoopType::SingleFrame || part->firstFrame == toDrawing ||
+            (occurrences && part->firstFrame != fromDrawing))
+            return nullptr;
+        return part;
+    };
+    stack.beginMacro("Substitute Drawings");
+    if (!occurrences)
+    {
+        for (int boundary : {last + 1, first})
+        {
+            Frame* span = InsertKeyframeCommand::spanAt(layer, boundary);
+            if (eligible(span) && span->index < boundary)
+                stack.push(std::make_unique<InsertKeyframeCommand>(&layer, boundary, "Split Hold"));
+        }
+    }
+    int count = 0;
+    for (auto* frame : layer.frames)
+    {
+        auto* part = eligible(frame);
+        if (part && (occurrences || (frame->index >= first && frame->index <= last)))
+        {
+            stack.push(std::make_unique<SetPropertyCommand<int>>(part->firstFrame,
+                part->firstFrame, toDrawing, "Substitute Drawing"));
+            ++count;
+        }
+    }
+    stack.endMacro();
+    return count;
+}
+
 
 InsertKeyframeCommand::InsertKeyframeCommand(Layer* layer, int index, const std::string& name)
     : _layer(layer)
@@ -81,6 +164,9 @@ void InsertKeyframeCommand::redo()
             const int spanEnd = _span->index + _span->duration;
             _frame->duration = spanEnd > _index ? spanEnd - _index : 1;
             _frame->keyMode = _span->keyMode;
+            for (const auto& attribute : _span->extraAttributes)
+                if (attribute.first == "parentLayerIndex")
+                    _frame->extraAttributes.push_back(attribute);
             for (const Element* element : _span->elements)
             {
                 if (element)

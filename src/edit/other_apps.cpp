@@ -11,6 +11,7 @@
 #include "library_commands.h"
 #include "library_media.h"
 #include "templates.h"
+#include "palettes.h"
 
 #include "../data/bitmap.h"
 #include "../data/bitmap_decoder.h"
@@ -107,7 +108,8 @@ struct TemplateBaker
     {
         if (!symbol || depth > 16 || values.empty())
             return symbol;
-        bool touched = false;
+        bool touched = std::any_of(values.begin(), values.end(),
+            [](const auto& v) { return v.first.compare(0, 9, "@phoenix.") == 0; });
         for (const templates::Field& field : templates::fieldsOf(*symbol))
             touched = touched || values.count(field.name);
         if (!touched)
@@ -124,11 +126,21 @@ struct TemplateBaker
         Symbol* copy = library::cloneSymbol(*symbol, uniqueName(document, symbol->name + " (" + (label.empty() ? "baked" : label) + ")"));
         addSymbol(document, copy);
         made[key] = copy;
+        palettes::Palettes palette;
+        if (auto it = values.find(templates::paletteKey); it != values.end())
+        {
+            palette = palettes::load(document);
+            palette.active = it->second;
+            if (palette.activePalette() && palette.activePalette()->name != palette.active)
+                palette.list.clear();
+        }
         for (Timeline* timeline : copy->timelines)
         {
             if (!timeline)
                 continue;
             eachElement(*timeline, [&](Element* element) {
+                if (auto* colors = palette.activePalette())
+                    palettes::applyToCopy(*element, *colors);
                 if (element->elementType() == Element::Type::StaticText)
                 {
                     auto* text = static_cast<StaticText*>(element);
@@ -153,6 +165,7 @@ struct TemplateBaker
                 if (element->elementType() != Element::Type::SymbolInstance)
                     return;
                 auto* instance = static_cast<SymbolInstance*>(element);
+                templates::offsetTransform(instance->transform, instance->name, values);
                 unsigned char rgb[3];
                 const auto value = instance->name.empty() ? values.end() : values.find(instance->name);
                 if (value != values.end() && templates::colorOf(value->second, rgb))

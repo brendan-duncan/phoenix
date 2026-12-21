@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QWidget>
+#include <QImage>
 
 #include <functional>
 
@@ -23,6 +24,7 @@ struct ControllersLinks
     std::function<int()> currentFrame;
     /// The layer picked in the timeline, and the timeline it is on.
     std::function<fla::Layer*(fla::Timeline*&)> currentLayer;
+    std::function<QImage()> preview;
     std::function<void()> changed;
 };
 
@@ -40,11 +42,14 @@ public:
     explicit ControllersPanel(ControllersLinks links, QWidget* parent = nullptr);
 
     void refresh();
+    void capturePoses();
 
 private:
     int currentController() const;
     void addController(bool joystick);
     void bind();
+    void poseLibrary();
+    void applyAction();
     void removeSelected();
     void moved(int position);
     /// Sets the current controller to \a x, \a y on the frame shown.

@@ -1537,3 +1537,44 @@ TEST(time_remap_frame_shown_shaped_as_a_curve)
     remap.removeKey("frame", 20, "5");
     CHECK(!remap.keyed("frame") && remap.valueAt("frame", 3, "") == "5");
 }
+
+TEST(animation_layers_and_two_point_constraint_follow_keyed_sources)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    Moment moment = still(10, 0, 20);
+    moment.keyed = Keyed();
+    moment.other = [](const std::string& name, int frame, Keyed& keyed) {
+        keyed = Keyed();
+        if (name == "start")
+            return true;
+        if (name != "end")
+            return false;
+        keyed.y = 10 * frame;
+        keyed.rotation = 3 * frame;
+        return true;
+    };
+    auto layer = engine.defaults("animationlayer", 0);
+    layer.params["target"] = "end";
+    layer.params["weight"] = "50";
+    layer.params["offset"] = "2";
+    auto mixed = one(engine, {layer, layer}, moment);
+    CHECK(near(mixed.y, 80) && near(mixed.rotation, 24));
+    auto solo = layer;
+    solo.params["solo"] = "true";
+    CHECK(near(one(engine, {layer, solo}, moment).y, 40));
+    CHECK(near(one(engine, {solo, solo}, moment).y, 80));
+    solo.enabled = false;
+    CHECK(near(one(engine, {solo, layer}, moment).y, 40));
+    layer.params["mix"] = "Replace";
+    mixed = one(engine, {layer, layer}, moment);
+    CHECK(near(mixed.y, 60) && near(mixed.rotation, 18));
+    auto constraint = engine.defaults("twopoint", 0);
+    constraint.params["a"] = "start";
+    constraint.params["b"] = "end";
+    constraint.params["length"] = "50";
+    auto placed = one(engine, {constraint}, moment);
+    CHECK(near(placed.y, 50) && near(placed.rotation, 90) && near(placed.scaleX, 2));
+    constraint.params["a"] = "missing";
+    CHECK(one(engine, {constraint}, moment).none());
+}

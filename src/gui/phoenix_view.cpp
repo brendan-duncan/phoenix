@@ -6,6 +6,8 @@
 #include "../edit/adjustments.h"
 #include "../edit/swf_movie.h"
 #include "../edit/templates.h"
+#include "../edit/frame_commands.h"
+#include <QScopedValueRollback>
 #include "../edit/text_animators.h"
 #include "../edit/vector_import.h"
 #include "../edit/paint_brushes.h"
@@ -2448,7 +2450,7 @@ void PhoenixView::drawStageContents(QPainter& painter, const fla::Document* docu
         // either side when only keyframes are wanted.
         std::vector<int> before;
         std::vector<int> after;
-        if (_onionKeyframesOnly)
+        if (_onionKeyframesOnly || _onionMark >= 0)
         {
             std::set<int> keys;
             const fla::Timeline* timeline = scopeTimeline() ? scopeTimeline() : document->currentScene();
@@ -2459,7 +2461,8 @@ void PhoenixView::drawStageContents(QPainter& painter, const fla::Document* docu
                     if (!layer || !layer->isVisible() || layer->layerType == fla::Layer::Type::Guide)
                         continue;
                     for (const fla::Frame* frame : layer->frames)
-                        keys.insert(frame->index);
+                        if (frame && (_onionMark < 0 || (!layer->isLocked() && fla::drawingMark(*frame) == _onionMark)))
+                            keys.insert(frame->index);
                 }
             }
             for (auto it = keys.rbegin(); it != keys.rend() && static_cast<int>(before.size()) < _onionBefore; ++it)
@@ -2680,8 +2683,9 @@ void PhoenixView::setOnionSkin(bool on, int before, int after)
 }
 
 void PhoenixView::setOnionStyle(bool outline, bool keyframesOnly, double opacity, const QColor& before,
-    const QColor& after)
+    const QColor& after, int mark)
 {
+    _onionMark = mark;
     _onionOutline = outline;
     _onionKeyframesOnly = keyframesOnly;
     _onionOpacity = std::clamp(opacity, 0.05, 1.0);
@@ -5701,7 +5705,21 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
     }
     // Pinned to a text field of a template, it keeps up with the words.
     if (element->elementType() == fla::Element::Type::SymbolInstance)
-        transform = pinnedTransform(*static_cast<const fla::SymbolInstance*>(element), transform);
+    {
+        const auto& part = *static_cast<const fla::SymbolInstance*>(element);
+        transform = pinnedTransform(part, transform);
+        if (!_templateStack.empty() && !part.name.empty())
+        {
+            fla::templates::Values values;
+            for (const char* field : {"x", "y", "scale", "angle"})
+            {
+                const auto key = fla::templates::transformKey(part.name, field);
+                if (auto* value = templateValue(key))
+                    values.emplace(key, *value);
+            }
+            fla::templates::offsetTransform(transform, part.name, values);
+        }
+    }
 
     // Behaviors move, turn, scale and fade it on top of its keys; one
     // that repeats it has each copy drawn in turn.
@@ -6172,6 +6190,16 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
             } templateScope{_templateStack, fla::templates::any(*instance)};
             if (templateScope.pushed)
                 _templateStack.push_back(fla::templates::valuesOf(*instance));
+            fla::palettes::Palettes palettes;
+            QScopedValueRollback<const fla::palettes::Palette*> restorePalette(_instancePalette);
+            if (templateScope.pushed && !_instancePalette && _flaDocument && _flaDocument->document)
+                if (auto* name = templateValue(fla::templates::paletteKey))
+                {
+                    palettes = fla::palettes::load(*_flaDocument->document);
+                    for (const auto& palette : palettes.list)
+                        if (palette.name == *name)
+                            _instancePalette = &palette;
+                }
             const bool alphaOnly = color.tintMultiplier == 0.0 && color.brightness == 0.0 &&
                 color.redMultiplier == 1.0 && color.greenMultiplier == 1.0 &&
                 color.blueMultiplier == 1.0 && color.redOffset == 0 &&
@@ -6802,7 +6830,7 @@ QPen PhoenixView::getPen(const fla::StrokeStyle* strokeStyle, bool scaleForEleme
     {
         const fla::SolidColor* fill = static_cast<const fla::SolidColor*>(strokeStyle->fill);
         QColor color(fill->color[0], fill->color[1], fill->color[2], fill->color[3]);
-        pen.setColor(color);
+        pen.setColor(instanceColor(*fill, color));
     }
     else
     {
@@ -7166,6 +7194,17 @@ QBrush PhoenixView::texturedBrush(const QColor& color, const fla::texture::Spec&
     return brush;
 }
 
+QColor PhoenixView::instanceColor(const fla::FillStyle& style, QColor color) const
+{
+    if (_instancePalette)
+        for (const auto& [key, name] : style.extraAttributes)
+            if (key == "phoenixColor")
+                for (const auto& c : _instancePalette->colors)
+                    if (c.name == name)
+                        return QColor(c.rgba[0], c.rgba[1], c.rgba[2], c.rgba[3]);
+    return color;
+}
+
 QBrush PhoenixView::getFillBrush(const fla::FillStyle* fillStyle, const fla::Rect& bounds)
 {
     if (!fillStyle)
@@ -7179,7 +7218,7 @@ QBrush PhoenixView::getFillBrush(const fla::FillStyle* fillStyle, const fla::Rec
     {
         const fla::SolidColor* solidFill = static_cast<const fla::SolidColor*>(fillStyle);
         QColor color(solidFill->color[0], solidFill->color[1], solidFill->color[2], solidFill->color[3]);
-        return QBrush(color);
+        return QBrush(instanceColor(*solidFill, color));
     }
     else if (fillStyle->type() == fla::FillStyle::Type::LinearGradient)
     {
@@ -7890,6 +7929,15 @@ const PhoenixView::PathCacheList& PhoenixView::shapePaths(const fla::Shape* shap
 void PhoenixView::drawShape(QPainter& painter, const fla::Shape* shape, const fla::Shape* tweenShape,
     double tweenProgress, const QTransform& ownTransform)
 {
+    // An override is local to one instance. Keep its brushes out of
+    // the path cache shared by all copies of this shape.
+    PathCacheList local;
+    auto paths = [&]() -> const PathCacheList& {
+        if (!_instancePalette)
+            return shapePaths(shape);
+        buildShapePaths(shape, local);
+        return local;
+    };
     const bool isSelected = isElementSelected(shape);
 
     // Inside a warped puppet the shape is drawn through the warp, in the
@@ -7899,7 +7947,7 @@ void PhoenixView::drawShape(QPainter& painter, const fla::Shape* shape, const fl
         const QTransform toPuppet = painter.transform() * _warpBaseInverse;
         painter.save();
         painter.setTransform(_warpBase);
-        for (const PathCacheEntry& entry : shapePaths(shape))
+        for (const PathCacheEntry& entry : paths())
         {
             PathCacheEntry warped = entry;
             warped.painterPath = warpedPath(entry.painterPath, toPuppet);
@@ -7954,14 +8002,14 @@ void PhoenixView::drawShape(QPainter& painter, const fla::Shape* shape, const fl
     if (fla::shapeops::any(*shape))
     {
         const int at = (frame ? frame->index : 0) + std::max(0, _elapsed);
-        for (const PathCacheEntry& entry : shapePaths(shape))
+        for (const PathCacheEntry& entry : paths())
             paintEntry(painter, operatedEntry(*shape, entry, at));
         if (isSelected && _showBounds)
             drawOverlayPoints(painter, shape);
         return;
     }
 
-    for (const PathCacheEntry& entry : shapePaths(shape))
+    for (const PathCacheEntry& entry : paths())
         paintEntry(painter, entry);
 
     // Control points on a tree-selected shape are an inspection aid, so they
@@ -8075,9 +8123,11 @@ bool PhoenixView::templatedText(const fla::StaticText& text, fla::StaticText& ou
                 !keyed.empty())
                 words = keyed;
         }
-    if (!words && !font)
+    if (!words && !font && !_instancePalette)
         return false;
     out = text;
+    if (_instancePalette)
+        fla::palettes::applyToCopy(out, *_instancePalette);
     if (words)
     {
         fla::TextRun run = text.runs.empty() ? fla::TextRun() : text.runs.front();

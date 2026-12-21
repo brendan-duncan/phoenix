@@ -1,0 +1,15 @@
+target layer:Hand
+menu Edit>Timeline>Drawing Marks>Key
+expect Mark Drawings
+dialog press=Close picture=build/animation-rows.png
+menu Window>Inspect Animation>Reveal Modified Properties
+dialog press=Close picture=build/animation-render.png
+menu Window>Inspect Animation>Profile Layer Rendering
+dialog press=Cancel picture=build/animation-rig.png
+menu Modify>Rigging>Set Up Rig
+dialog press=Close picture=build/animation-fla.png
+menu File>Export>Export Preview>FLA for Other Apps
+dialog press=Close picture=build/animation-lottie.png
+menu File>Export>Export Preview>Lottie
+dialog press=Close picture=build/animation-html.png
+menu File>Export>Export Preview>HTML5

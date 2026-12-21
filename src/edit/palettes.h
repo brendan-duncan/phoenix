@@ -46,6 +46,9 @@ struct Palettes
 };
 
 Palettes load(const Document& document);
+/// Recolor linked art on a temporary or baked copy and release its links
+/// so the document palette cannot overwrite the baked colors.
+bool applyToCopy(Element& element, const Palette& palette);
 /// \a document's attributes with \a palettes kept in them.
 std::vector<std::pair<std::string, std::string>> saved(const Document& document, const Palettes& palettes);
 
