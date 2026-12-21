@@ -2,7 +2,7 @@
 
 What changed in each release of Phoenix, newest first.
 
-## Unreleased
+## 0.27.0
 
 - Smart Rig builds joint sliders or an IK chain from layered symbols. Position controls over the stage and hide overlapping outlines with live joint patches
 - Mix performances on the Animation Layers timeline, reshape motion paths with tangent handles, convert strokes to paths and let interior keys follow distance
