@@ -548,3 +548,52 @@ TEST(brush_drops_readings_that_are_not_numbers)
         fla::Point(std::nan(""), 1.0), fla::Point(10.0, 0.0), fla::Point(10.0, 10.0), fla::Point(0.0, 10.0)});
     CHECK(hull.size() == 4);
 }
+
+TEST(incremental_brush_filters_match_full_strokes)
+{
+    using namespace fla::BrushStroke;
+    FilterCache cache;
+    BrushSettings brush = BrushSettings::inkDefaults();
+    brush.velocity = BrushSettings::Velocity::ThinToThick;
+    brush.angleFunction = BrushSettings::AngleFunction::Heading;
+    brush.smoothing = 100;
+    brush.taperEnd = 18.0;
+    brush.fadeEnd = 22.0;
+    auto input = straightDrag(450, 2);
+    for (size_t i = 0; i < input.size(); ++i)
+    {
+        auto& s = input[i];
+        s.y = std::sin(i * 0.17) * 7.0;
+        s.tiltX = 45 * std::cos(i * 0.3);
+        s.pressure = 0.6 + 0.3 * std::sin(i * 0.31);
+        s.time += 3.0 * std::sin(i * 0.81);
+    }
+    const auto compare = [&](size_t count, double zoom) {
+        std::vector<BrushSample> points(input.begin(), input.begin() + count);
+        const auto full = dabs(points, brush, zoom, false);
+        const auto preview = dabs(points, brush, zoom, false, &cache);
+        CHECK(full.size() == preview.size());
+        bool same = true;
+        for (size_t i = 0; i < std::min(full.size(), preview.size()); ++i)
+        {
+            const auto& a = full[i];
+            const auto& b = preview[i];
+            same = same && a.x == b.x && a.y == b.y && a.angle == b.angle &&
+                a.pressure == b.pressure && a.width == b.width && a.height == b.height && a.opacity == b.opacity;
+        }
+        CHECK(same);
+    };
+    for (size_t n = 5; n < input.size(); n += 11)
+        compare(n, 1.5);
+    input[175].pressure = 0.05;
+    compare(220, 1.5);
+    input[160].time += 5.0;
+    compare(210, 1.5);
+    brush.smoothing = 0;
+    compare(210, 1.5);
+    brush.velocitySensitivity = 99.0;
+    compare(210, 1.5);
+    compare(218, 2.0);
+    compare(50, 2.0);
+    compare(220, 2.0);
+}

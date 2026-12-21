@@ -54,6 +54,8 @@ public:
     /// The next paint starts the stroke over, and the image goes.
     void reset();
 
+    fla::BrushStroke::FilterCache filters;
+
     /// Fills the sweep of \a dabs, and its \a copies, with the painter's
     /// brush, as drawing the swept outline with drawWithCopies would.
     /// Dabs within \a reach of the pen (settleReach) are never kept, so a
@@ -189,6 +191,10 @@ private:
     /// Adds the pen's readings since the last, or, from a mouse, the
     /// cursor's position at full pressure.
     void takeSamples(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos);
+
+    struct PaintTiles;
+    std::weak_ptr<const PaintTiles> _lastTiles;
+    std::weak_ptr<const void> _lastPixels;
 
     Kind _kind;
     fla::Selection& _selection;

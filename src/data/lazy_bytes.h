@@ -51,6 +51,16 @@ public:
         _state->location = std::move(location);
     }
 
+    /// An immutable snapshot that can produce its encoding on demand. Copies
+    /// (including undo and background saves) share the same one-time conversion.
+    static LazyBytes generated(std::function<std::vector<uint8_t>()> encode)
+    {
+        LazyBytes result;
+        result._state = std::make_shared<State>();
+        result._state->encode = std::move(encode);
+        return result;
+    }
+
     LazyBytes& operator=(std::vector<uint8_t> bytes)
     {
         *this = LazyBytes(std::move(bytes));
@@ -67,7 +77,12 @@ public:
         if (!_state->loaded)
         {
             const ByteLocation* location = _state->location.get();
-            if (!location || !location->load || !location->load(*location, _state->bytes))
+            if (_state->encode)
+            {
+                _state->bytes = _state->encode();
+                _state->encode = {};
+            }
+            else if (!location || !location->load || !location->load(*location, _state->bytes))
                 _state->bytes.clear();
             _state->loaded = true;
         }
@@ -148,6 +163,7 @@ private:
         std::mutex mutex;
         std::vector<uint8_t> bytes;
         std::shared_ptr<ByteLocation> location;
+        std::function<std::vector<uint8_t>()> encode;
         bool loaded = false;
     };
     // Copies share the bytes, as the value they hold never changes; a new

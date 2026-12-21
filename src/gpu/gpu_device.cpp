@@ -210,6 +210,10 @@ void GpuDevice::request()
 
 GpuDevice::~GpuDevice()
 {
+#ifndef __EMSCRIPTEN__
+    if (_readback)
+        wgpuBufferRelease(_readback);
+#endif
     if (_queue)
         wgpuQueueRelease(_queue);
     if (_device)
@@ -329,7 +333,7 @@ void GpuDevice::finish() const
     wait(wgpuQueueOnSubmittedWorkDone(_queue, callback));
 }
 
-QImage GpuDevice::read(WGPUTexture texture, const QSize& size) const
+QImage GpuDevice::read(WGPUTexture texture, const QSize& size)
 {
     const uint32_t width = static_cast<uint32_t>(size.width());
     const uint32_t height = static_cast<uint32_t>(size.height());
@@ -338,7 +342,15 @@ QImage GpuDevice::read(WGPUTexture texture, const QSize& size) const
     WGPUBufferDescriptor bufferDescriptor = WGPU_BUFFER_DESCRIPTOR_INIT;
     bufferDescriptor.usage = WGPUBufferUsage_CopyDst | WGPUBufferUsage_MapRead;
     bufferDescriptor.size = static_cast<uint64_t>(rowBytes) * height;
-    WGPUBuffer buffer = wgpuDeviceCreateBuffer(_device, &bufferDescriptor);
+    if (!_readback || wgpuBufferGetSize(_readback) < bufferDescriptor.size)
+    {
+        if (_readback)
+            wgpuBufferRelease(_readback);
+        _readback = wgpuDeviceCreateBuffer(_device, &bufferDescriptor);
+        if (!_readback)
+            return {};
+    }
+    WGPUBuffer buffer = _readback;
 
     WGPUCommandEncoder encoder = wgpuDeviceCreateCommandEncoder(_device, nullptr);
     WGPUTexelCopyTextureInfo source = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
@@ -363,18 +375,25 @@ QImage GpuDevice::read(WGPUTexture texture, const QSize& size) const
     callback.userdata1 = &mapped;
     wait(wgpuBufferMapAsync(buffer, WGPUMapMode_Read, 0, bufferDescriptor.size, callback));
 
-    QImage image(size, QImage::Format_ARGB32_Premultiplied);
-    if (mapped)
+    if (!mapped)
     {
-        const auto* bytes = static_cast<const uchar*>(wgpuBufferGetConstMappedRange(buffer, 0, bufferDescriptor.size));
-        // BGRA bytes are ARGB32 on a little-endian machine.
-        for (uint32_t y = 0; y < height; ++y)
-            std::memcpy(image.scanLine(static_cast<int>(y)), bytes + static_cast<size_t>(y) * rowBytes, width * 4);
-        wgpuBufferUnmap(buffer);
+        wgpuBufferRelease(_readback);
+        _readback = nullptr;
+        return {};
+    }
+    QImage image(size, QImage::Format_ARGB32_Premultiplied);
+    const auto* bytes = static_cast<const uchar*>(wgpuBufferGetConstMappedRange(buffer, 0, bufferDescriptor.size));
+    if (bytes && !image.isNull())
+    {
+        if (rowBytes == width * 4)
+            std::memcpy(image.bits(), bytes, static_cast<size_t>(rowBytes) * height);
+        else
+            for (uint32_t y = 0; y < height; ++y)
+                std::memcpy(image.scanLine(static_cast<int>(y)), bytes + static_cast<size_t>(y) * rowBytes, width * 4);
     }
     else
-        image.fill(Qt::magenta);
-    wgpuBufferRelease(buffer);
+        image = QImage();
+    wgpuBufferUnmap(buffer);
     return image;
 }
 #endif

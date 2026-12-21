@@ -47,12 +47,15 @@ public:
     /// Waits until the work given to the queue so far is done.
     void finish() const;
     /// \a texture's pixels (BGRA8, premultiplied), as an image.
-    QImage read(WGPUTexture texture, const QSize& size) const;
+    QImage read(WGPUTexture texture, const QSize& size);
 #endif
 
 private:
     GpuDevice() = default;
 #ifndef __EMSCRIPTEN__
+    // Desktop stage reads are synchronous on the GUI thread. Once unmapped,
+    // the same staging allocation can serve the next frame or a smaller view.
+    WGPUBuffer _readback = nullptr;
     bool make(QString& error);
     void wait(WGPUFuture future) const;
 #else

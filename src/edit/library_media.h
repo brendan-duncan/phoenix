@@ -86,6 +86,7 @@ class SetBitmapPixelsCommand : public Command
 {
 public:
     SetBitmapPixelsCommand(Bitmap* bitmap, std::vector<uint8_t> data, int width, int height, const std::string& name);
+    SetBitmapPixelsCommand(Bitmap* bitmap, LazyBytes data, int width, int height, const std::string& name);
     void redo() override;
     void undo() override;
     std::string name() const override { return _name; }

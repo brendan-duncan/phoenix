@@ -10127,8 +10127,8 @@ int MainWindow::stageBenchmarkCommand(const QString& source, int start, int fram
     {
         std::printf("  paint      %7.2f ms (Phoenix walking the document, Rive taking it in)\n", sum.paintMs / n);
         std::printf("  flush      %7.2f ms (Rive preparing the frame)\n", sum.flushMs / n);
-        std::printf("  gpu        %7.2f ms\n", sum.gpuMs / n);
-        std::printf("  read back  %7.2f ms\n", sum.readMs / n);
+        std::printf("  submit     %7.2f ms\n", sum.gpuMs / n);
+        std::printf("  wait+read  %7.2f ms\n", sum.readMs / n);
         std::printf("  paths      %7.0f a frame, %.0f converted\n", sum.paths / n, sum.pathsMade / n);
     }
     return 0;

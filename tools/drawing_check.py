@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""Run Phoenix drawing regressions with Qt offscreen and Pillow.
+
+    python tools/drawing_check.py --exe build/Release/Phoenix.exe
+    python tools/drawing_check.py --gpu  # also require the GPU stage
+"""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+from xml.etree import ElementTree
+from zipfile import ZipFile
+
+from PIL import Image, ImageChops, ImageStat
+
+
+RECTANGLE = """<DOMShape isDrawingObject="true">
+<matrix><Matrix tx="300" ty="100"/></matrix>
+<fills><FillStyle index="1"><SolidColor color="#BB2299"/></FillStyle></fills>
+<edges><Edge fillStyle1="1" edges="!0 0|4000 0|4000 2400|0 2400|0 0"/></edges></DOMShape>"""
+
+GRADIENT = """<DOMShape isDrawingObject="true"><fills><FillStyle index="1">
+<RadialGradient focalPointRatio="0.75" spreadMethod="reflect">
+<matrix><Matrix a="0.12" d="0.12" tx="300" ty="125"/></matrix>
+<GradientEntry color="#FFDD22" ratio="0"/><GradientEntry color="#221166" ratio="1"/>
+</RadialGradient></FillStyle></fills>
+<edges><Edge fillStyle1="1" edges="!400 400|11600 400|11600 4600|400 4600|400 400"/></edges></DOMShape>"""
+
+
+def check(exe, folder, gpu):
+    def run(*args, renderer='cpu'):
+        env = dict(os.environ, QT_QPA_PLATFORM='offscreen', QT_SCALE_FACTOR='1',
+                   PHOENIX_STAGE_RENDERER=renderer)
+        result = subprocess.run([exe, *args], cwd=folder, env=env,
+                                capture_output=True, timeout=90, text=True)
+        if result.returncode:
+            raise RuntimeError(result.stdout + result.stderr)
+        return result.stdout
+
+    def document(*drawings):
+        frames = ''.join(f'<DOMFrame index="{i * 5}" duration="5"><elements>{shape}</elements></DOMFrame>'
+                         for i, shape in enumerate(drawings))
+        (folder / 'DOMDocument.xml').write_text(f"""<DOMDocument xmlns="http://ns.adobe.com/xfl/2008/"
+width="600" height="360" frameRate="24" backgroundColor="#FFFFFF"><timelines>
+<DOMTimeline name="Scene 1"><layers><DOMLayer name="Test"><frames>{frames}</frames>
+</DOMLayer></layers></DOMTimeline></timelines></DOMDocument>""", encoding='utf-8')
+
+    def capture(steps='', renderer='cpu'):
+        (folder / 'draw.steps').write_text(steps, encoding='utf-8')
+        run('capture-window', 'DOMDocument.xml', '--size', '1600x1000', '--steps', 'draw.steps',
+            '--out', 'window.png', renderer=renderer)
+        return rgb('window.png')
+
+    def rgb(name):
+        with Image.open(folder / name) as image:
+            return image.convert('RGB')
+
+    def matching_pixels(name, color):
+        image = rgb(name)
+        diff = ImageChops.difference(image, Image.new('RGB', image.size, color))
+        red, green, blue = diff.split()
+        return ImageChops.lighter(ImageChops.lighter(red, green), blue).point(lambda v: 255 if v == 0 else 0)
+
+    def exported(frame):
+        run('--export-image', 'paint.fla', 'frame.png', '--frame', str(frame))
+        return rgb('frame.png')
+
+    (folder / 'save.jsfl').write_text(
+        f'fl.saveDocument(fl.getDocumentDOM(), "{(folder / "paint.fla").as_uri()}");', encoding='utf-8')
+    (folder / 'key.jsfl').write_text('fl.getDocumentDOM().getTimeline().insertKeyframe(5);', encoding='utf-8')
+    document('')
+    capture("""tool Brush
+check "Bitmap brush" on
+drag 100,80 500,80
+drag 110,94 480,94
+script key.jsfl
+goto 6
+drag 100,180 500,180
+expect Bitmap Brush
+menu Edit>Undo Bitmap Brush
+capture undo.png
+menu Edit>Redo Bitmap Brush
+capture redo.png
+drag 100,145 500,145
+drag 10,15 200,15
+tool Selection
+tool Brush
+check "Erase pixels" on
+drag 300,125 300,160
+check "Erase pixels" off
+dialog press=OK
+drag -4010,110 -4000,110
+tool Selection
+tool Brush
+check "Bitmap brush" off
+script save.jsfl""")
+    first, second = exported(1), exported(6)
+    white = (255, 255, 255)
+    ink = first.getpixel((240, 80))
+    assert ink != white and first.getpixel((240, 94)) == ink
+    assert all(first.getpixel((240, y)) == white for y in (145, 180))
+    assert all(second.getpixel((240, y)) == ink for y in (80, 94, 145, 180))
+    assert first.getpixel((80, 15)) == white and second.getpixel((80, 15)) == ink
+    assert second.getpixel((300, 145)) == white
+    with ZipFile(folder / 'paint.fla') as archive:
+        root = ElementTree.fromstring(archive.read('DOMDocument.xml'))
+        items = root.findall('.//{*}DOMBitmapItem')
+        assert len(items) == 2 and items[0].get('name') != items[1].get('name')
+        assert int(items[0].get('frameRight')) < 600 * 2 * 20
+    assert matching_pixels('redo.png', ink).histogram()[255] > matching_pixels('undo.png', ink).histogram()[255]
+    print('Bitmap stroke, keyframe isolation, undo, redo, overflow and FLA reload passed')
+
+    document(RECTANGLE, RECTANGLE)
+    capture("""tool Eraser
+combo Properties "Erase Inside"
+capture before.png
+stroke 380,160 420,160 hold
+key Escape
+release
+tool Selection
+capture canceled.png
+tool Eraser
+drag 380,160 420,160
+expect Eraser
+script save.jsfl""")
+    before = matching_pixels('before.png', (187, 34, 153)).getbbox()
+    assert before and before == matching_pixels('canceled.png', (187, 34, 153)).getbbox()
+    cut = exported(1)
+    assert cut.getpixel((400, 160)) == white and cut.getpixel((340, 160)) == (187, 34, 153)
+    print('Cancel and commit on a translated drawing object passed')
+
+    for mode in ('Scribble', 'Lasso'):
+        capture(f"""tool "Paint Bucket"
+combo Properties "From here to the end"
+combo Properties {mode}
+click 390,155
+expect Fill Across Frames
+script save.jsfl""")
+        assert exported(1).getpixel((390, 155)) == exported(6).getpixel((390, 155)) == ink
+        print(f'{mode} click across keyframes passed')
+
+    if gpu:
+        document(GRADIENT)
+        result = run('benchmark-stage', folder / 'DOMDocument.xml', '--frames', '2', renderer='gpu')
+        if 'GPU on' not in result:
+            raise RuntimeError('GPU stage unavailable')
+        # Exclude docks and timeline. Both renderers use the same window geometry.
+        region = (350, 180, 890, 380)
+        cpu = capture().crop(region)
+        accelerated = capture(renderer='gpu').crop(region)
+        assert max(ImageStat.Stat(cpu).stddev) > 30
+        delta = ImageStat.Stat(ImageChops.difference(cpu, accelerated)).mean
+        assert max(delta) < 3, delta
+        print('Reflected focal gradient passed, mean channel differences', delta)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exe', default='build/Release/Phoenix.exe', type=Path)
+    parser.add_argument('--gpu', action='store_true')
+    options = parser.parse_args()
+    with tempfile.TemporaryDirectory() as scratch:
+        check(Path(options.exe).resolve(), Path(scratch), options.gpu)

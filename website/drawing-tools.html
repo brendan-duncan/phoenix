@@ -298,7 +298,11 @@
 
 <h3>Bitmap brush</h3>
 
-<p>Turn on <strong>Bitmap brush</strong> on the Tool tab to paint pixels into the frame's paint canvas, a bitmap in the library, rather than vector shapes. Any of the three brushes can paint this way, with its own tip and dynamics. The Tool tab also has <strong>Softness</strong>, <strong>Opacity</strong> and <strong>Erase pixels</strong>; every setting is on the <strong>Bitmap</strong> page of Brush Properties:</p>
+<p>Turn on <strong>Bitmap brush</strong> on the Tool tab to paint pixels into the frame's paint canvas, a bitmap in the library. When you copy a keyframe, painting or erasing on the copy leaves the original drawing alone.</p>
+
+<p>The canvas grows with your strokes, up to 8,192 bitmap pixels on each side (4,096 stage pixels at the original scale). If a stroke would exceed the limit, Phoenix cancels that stroke and keeps the existing paint. Continue on a new layer.</p>
+
+<p>Any of the three brushes can paint this way, with its own tip and dynamics. The Tool tab also has <strong>Softness</strong>, <strong>Opacity</strong> and <strong>Erase pixels</strong>; every setting is on the <strong>Bitmap</strong> page of Brush Properties:</p>
 
 <dl class="defs">
   <dt>Flow</dt><dd>How much paint each dab lays down. At 100% the paint does not build up where a stroke overlaps itself; below that it does, as an airbrush's.</dd>

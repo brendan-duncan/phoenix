@@ -215,13 +215,26 @@ namespace BrushStroke {
 /// the pen lifted. The tools without a brush's settings use it as it is.
 std::vector<BrushSample> stabilized(const std::vector<BrushSample>& samples, double length, bool finished);
 
+/// Per-gesture cache for the smoothing filters. Input can be replaced
+/// (snapping, zoom, or a changed tablet reading) as well as appended.
+struct FilterCache
+{
+    std::vector<BrushSample> samples;
+    std::vector<BrushSample> filtered;
+    std::vector<double> speeds;
+    double stepPixels = 0.0;
+    int smoothing = 0;
+    BrushSettings::Velocity velocity = BrushSettings::Velocity::None;
+    double sensitivity = 0.0;
+};
+
 /// The dabs a stroke leaves: the samples stabilized and smoothed, their
 /// pressure and tilt filtered, spaced out evenly along the line, each with
 /// the tip's size and turn there. \a zoom is the view's, so the settings
 /// that work in screen pixels do; \a finished says the pen has lifted,
 /// which lets the stabilizer catch up to it.
 std::vector<BrushDab> dabs(const std::vector<BrushSample>& samples, const BrushSettings& settings,
-    double zoom, bool finished);
+    double zoom, bool finished, FilterCache* cache = nullptr);
 
 /// The outline of one dab, a convex polygon, with enough points to look
 /// smooth at \a zoom.

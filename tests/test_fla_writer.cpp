@@ -284,3 +284,25 @@ TEST(bitmap_pixels_are_repainted_and_undone)
     CHECK(bitmap->frameRight == 40 && bitmap->frameBottom == 20);
     delete bitmap;
 }
+
+TEST(bitmap_history_shares_deferred_encoding_with_saves)
+{
+    int encodes = 0;
+    fla::Document document(nullptr);
+    fla::Bitmap* bitmap = fla::media::newBitmap(document, "Paint.png", "", 2, 1, {1, 2, 3}, false);
+    auto snapshot = fla::LazyBytes::generated([&encodes]() {
+        ++encodes;
+        return std::vector<uint8_t>{9, 8, 7};
+    });
+    fla::SetBitmapPixelsCommand paint(bitmap, snapshot, 4, 2, "Bitmap Brush");
+    paint.redo();
+    const auto saving = bitmap->datData;
+    paint.undo();
+    CHECK(encodes == 0 && !saving.loaded());
+    CHECK(saving.get() == std::vector<uint8_t>({9, 8, 7}));
+    CHECK(bitmap->datData.get() == std::vector<uint8_t>({1, 2, 3}));
+    paint.redo();
+    CHECK(bitmap->datData.get() == saving.get());
+    CHECK(encodes == 1 && snapshot.loaded());
+    delete bitmap;
+}

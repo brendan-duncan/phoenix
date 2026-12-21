@@ -605,8 +605,85 @@ std::vector<BrushSample> stabilized(const std::vector<BrushSample>& samples, dou
     return stabilize(samples, length, finished);
 }
 
+static std::vector<double> filterSamples(std::vector<BrushSample>& line, const BrushSettings& settings,
+    double step, double zoom, FilterCache* cache)
+{
+    const double stepPixels = step * zoom;
+    size_t common = 0;
+    if (cache && cache->stepPixels == stepPixels && cache->smoothing == settings.smoothing &&
+        cache->velocity == settings.velocity && cache->sensitivity == settings.velocitySensitivity)
+    {
+        const size_t count = std::min(line.size(), cache->samples.size());
+        while (common < count)
+        {
+            const auto& a = line[common];
+            const auto& b = cache->samples[common];
+            if (a.x != b.x || a.y != b.y || a.pressure != b.pressure || a.time != b.time ||
+                a.tiltX != b.tiltX || a.tiltY != b.tiltY || a.rotation != b.rotation)
+                break;
+            ++common;
+        }
+    }
+    // The widest Gaussian reaches 3 * 8 screen pixels. Speed additionally
+    // reads timestamps up to 10 pixels away. Keep one window before the
+    // changed output for its left-hand input, and refilter through the end.
+    const size_t reach = clampedCount(std::ceil(24.0 / stepPixels), 1, countLimit(line.size())) +
+        clampedCount(10.0 / stepPixels, 1, countLimit(line.size()));
+    const size_t keep = common > 2 * reach ? common - reach : 0;
+    const size_t start = keep ? keep - reach : 0;
+    if (cache)
+    {
+        cache->samples = line;
+        cache->stepPixels = stepPixels;
+        cache->smoothing = settings.smoothing;
+        cache->velocity = settings.velocity;
+        cache->sensitivity = settings.velocitySensitivity;
+        if (start)
+            line.erase(line.begin(), line.begin() + start);
+    }
+    // Smoothing takes the wobble out of the line, up to about eight screen
+    // pixels' worth at 100. Pressure and tilt are always eased a little:
+    // a pen's readings flicker from one to the next.
+    const double smoothing = std::max(0, std::min(100, settings.smoothing)) / 100.0;
+    const double sigma = std::pow(smoothing, 1.5) * 8.0 / stepPixels;
+    smoothAlong(line, sigma, [](const BrushSample& s) { return s.x; }, [](BrushSample& s, double v) { s.x = v; });
+    smoothAlong(line, sigma, [](const BrushSample& s) { return s.y; }, [](BrushSample& s, double v) { s.y = v; });
+    const double readingSigma = (2.0 + 4.0 * smoothing) / stepPixels;
+    smoothAlong(line, readingSigma, [](const BrushSample& s) { return s.pressure; },
+        [](BrushSample& s, double v) { s.pressure = v; });
+    smoothAlong(line, readingSigma, [](const BrushSample& s) { return s.tiltX; },
+        [](BrushSample& s, double v) { s.tiltX = v; });
+    smoothAlong(line, readingSigma, [](const BrushSample& s) { return s.tiltY; },
+        [](BrushSample& s, double v) { s.tiltY = v; });
+
+    std::vector<double> speedFactors =
+        velocityFactors(line, step, zoom, settings.velocity, settings.velocitySensitivity);
+    if (settings.velocity != BrushSettings::Velocity::None)
+    {
+        // Speed is eased too, so a hitch in the hand is not a lump.
+        std::vector<BrushSample> carrier(line.size());
+        for (size_t i = 0; i < line.size(); ++i)
+            carrier[i].pressure = speedFactors[i];
+        smoothAlong(carrier, 8.0 / stepPixels, [](const BrushSample& s) { return s.pressure; },
+            [](BrushSample& s, double v) { s.pressure = v; });
+        for (size_t i = 0; i < line.size(); ++i)
+            speedFactors[i] = carrier[i].pressure;
+    }
+
+    if (cache)
+    {
+        cache->filtered.resize(keep);
+        cache->speeds.resize(keep);
+        cache->filtered.insert(cache->filtered.end(), line.begin() + (keep - start), line.end());
+        cache->speeds.insert(cache->speeds.end(), speedFactors.begin() + (keep - start), speedFactors.end());
+        line = cache->filtered;
+        return cache->speeds;
+    }
+    return speedFactors;
+}
+
 std::vector<BrushDab> dabs(const std::vector<BrushSample>& input, const BrushSettings& settings,
-    double zoom, bool finished)
+    double zoom, bool finished, FilterCache* cache)
 {
     std::vector<BrushDab> result;
     if (input.empty())
@@ -669,40 +746,11 @@ std::vector<BrushDab> dabs(const std::vector<BrushSample>& input, const BrushSet
         step = length / kMostSamples;
     std::vector<BrushSample> line = resample(raw, step);
 
-    // Smoothing takes the wobble out of the line, up to about eight screen
-    // pixels' worth at 100. Pressure and tilt are always eased a little:
-    // a pen's readings flicker from one to the next.
-    const double smoothing = std::max(0, std::min(100, settings.smoothing)) / 100.0;
-    const double stepPixels = step * zoom;
-    const double sigma = std::pow(smoothing, 1.5) * 8.0 / stepPixels;
-    smoothAlong(line, sigma, [](const BrushSample& s) { return s.x; }, [](BrushSample& s, double v) { s.x = v; });
-    smoothAlong(line, sigma, [](const BrushSample& s) { return s.y; }, [](BrushSample& s, double v) { s.y = v; });
-    const double readingSigma = (2.0 + 4.0 * smoothing) / stepPixels;
-    smoothAlong(line, readingSigma, [](const BrushSample& s) { return s.pressure; },
-        [](BrushSample& s, double v) { s.pressure = v; });
-    smoothAlong(line, readingSigma, [](const BrushSample& s) { return s.tiltX; },
-        [](BrushSample& s, double v) { s.tiltX = v; });
-    smoothAlong(line, readingSigma, [](const BrushSample& s) { return s.tiltY; },
-        [](BrushSample& s, double v) { s.tiltY = v; });
-
+    std::vector<double> speedFactors = filterSamples(line, settings, step, zoom, cache);
     std::vector<double> along(line.size(), 0.0);
     for (size_t i = 1; i < line.size(); ++i)
         along[i] = along[i - 1] + distance(line[i - 1], line[i]);
     const double total = along.back();
-
-    std::vector<double> speedFactors =
-        velocityFactors(line, step, zoom, settings.velocity, settings.velocitySensitivity);
-    if (settings.velocity != BrushSettings::Velocity::None)
-    {
-        // Speed is eased too, so a hitch in the hand is not a lump.
-        std::vector<BrushSample> carrier(line.size());
-        for (size_t i = 0; i < line.size(); ++i)
-            carrier[i].pressure = speedFactors[i];
-        smoothAlong(carrier, 8.0 / stepPixels, [](const BrushSample& s) { return s.pressure; },
-            [](BrushSample& s, double v) { s.pressure = v; });
-        for (size_t i = 0; i < line.size(); ++i)
-            speedFactors[i] = carrier[i].pressure;
-    }
 
     const bool pixels = settings.taperUnits == BrushSettings::TaperUnits::Pixels;
     const double startTaper = pixels ? std::min(total * 0.5, std::max(0.0, settings.taperStart))
@@ -720,7 +768,7 @@ std::vector<BrushDab> dabs(const std::vector<BrushSample>& input, const BrushSet
             shape = std::make_shared<const std::vector<Point>>(std::move(polygon));
     }
     // The direction of travel, over about two screen pixels either side.
-    const int headingReach = clampedCount(std::round(2.0 / std::max(stepPixels, 1.0e-9)), 1, countLimit(line.size()));
+    const int headingReach = clampedCount(std::round(2.0 / std::max(step * zoom, 1.0e-9)), 1, countLimit(line.size()));
     const double minimum = clamp01(settings.minSize / 100.0);
     const double curve = std::max(0.1, settings.pressureCurve);
     const double roundness = std::max(1.0, std::min(100.0, settings.roundness)) / 100.0;

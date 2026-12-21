@@ -30,9 +30,9 @@ public:
         double paintMs = 0.0;
         /// Rive preparing the frame for the GPU.
         double flushMs = 0.0;
-        /// From submitting until the GPU is done.
+        /// CPU time submitting commands to the GPU.
         double gpuMs = 0.0;
-        /// Reading the pixels back.
+        /// Waiting for rendering and reading the pixels back.
         double readMs = 0.0;
         int paths = 0;
         int pathsMade = 0;

@@ -281,6 +281,11 @@ void AddSoundCommand::undo()
 
 SetBitmapPixelsCommand::SetBitmapPixelsCommand(Bitmap* bitmap, std::vector<uint8_t> data, int width, int height,
     const std::string& name)
+    : SetBitmapPixelsCommand(bitmap, LazyBytes(std::move(data)), width, height, name)
+{}
+
+SetBitmapPixelsCommand::SetBitmapPixelsCommand(Bitmap* bitmap, LazyBytes data, int width, int height,
+    const std::string& name)
     : _bitmap(bitmap)
     , _name(name)
 {
@@ -292,7 +297,7 @@ SetBitmapPixelsCommand::SetBitmapPixelsCommand(Bitmap* bitmap, std::vector<uint8
         _before.frameBottom = _bitmap->frameBottom;
         _before.jpeg = _bitmap->isJPEG;
     }
-    _after.data = LazyBytes(std::move(data));
+    _after.data = std::move(data);
     _after.frameRight = width * 20;
     _after.frameBottom = height * 20;
 }

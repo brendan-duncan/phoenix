@@ -1,12 +1,15 @@
 #include "brush_tools.h"
 
-#include <QRadialGradient>
 #include "../edit/library_media.h"
+#include "../edit/library_commands.h"
+#include "../edit/property_command.h"
+#include "modal.h"
 #include "../data/document.h"
 #include "../data/fla_document.h"
 #include "../data/bitmap_instance.h"
 #include "../data/bitmap.h"
-#include "media_import.h"
+#include "../data/bitmap_decoder.h"
+#include "../edit/shape_merge.h"
 #include "../edit/brush_texture.h"
 
 #include "cursors.h"
@@ -26,6 +29,8 @@
 #include "../edit/shape_transform.h"
 #include "../geom/shape_geometry.h"
 
+#include <QHash>
+#include <QRadialGradient>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPaintEngine>
@@ -166,15 +171,28 @@ struct Arranged
 {
     fla::Shape* shape = nullptr;
     std::unique_ptr<fla::RegionSplitter> regions;
+
+    QTransform toLocal() const
+    {
+        const auto& t = shape->transform;
+        return QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty).inverted();
+    }
+
+    int faceAt(const fla::Point& p) const
+    {
+        const QPointF local = toLocal().map(QPointF(p.x, p.y));
+        return regions->faceAt(fla::Point(local.x(), local.y()));
+    }
 };
 
 Arranged arrange(fla::Shape* shape)
 {
-    // Arrangements read raw edge coordinates, so a shape carrying its
-    // position in a transform is brought down into its geometry first.
-    fla::bakeTransform(*shape);
+    // Hit testing must leave the live shape and its cached paths untouched.
     Arranged entry;
     entry.shape = shape;
+    const auto& t = shape->transform;
+    if (!QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty).isInvertible())
+        return entry;
     entry.regions.reset(new fla::RegionSplitter(*shape));
     return entry;
 }
@@ -193,7 +211,8 @@ std::vector<Arranged> arrangeShapesIn(PhoenixView& view, const QRectF& area,
         fla::Shape* shape = static_cast<fla::Shape*>(element);
         if (shape->isDrawingObject && !includeObjects)
             continue;
-        arranged.push_back(arrange(shape));
+        if (Arranged entry = arrange(shape); entry.regions)
+            arranged.push_back(std::move(entry));
     }
     return arranged;
 }
@@ -210,7 +229,8 @@ std::vector<Arranged> arrangeSelectedRegions(PhoenixView& view, const fla::Selec
         {
             continue;
         }
-        arranged.push_back(arrange(static_cast<fla::Shape*>(element)));
+        if (Arranged entry = arrange(static_cast<fla::Shape*>(element)); entry.regions)
+            arranged.push_back(std::move(entry));
     }
     return arranged;
 }
@@ -220,7 +240,7 @@ bool paintedAt(const std::vector<Arranged>& arranged, const fla::Point& point)
 {
     for (const Arranged& entry : arranged)
     {
-        const int face = entry.regions->faceAt(point);
+        const int face = entry.faceAt(point);
         if (face >= 0 && entry.regions->faceFill(face) != -1)
             return true;
     }
@@ -237,8 +257,15 @@ fla::Shape* restrictTo(const fla::Shape& brush, const std::vector<Arranged>& arr
     std::vector<fla::Curve> cutters;
     for (const Arranged& entry : arranged)
     {
+        const auto& t = entry.shape->transform;
         for (const fla::ShapeCurve& curve : fla::shapeCurves(*entry.shape))
-            cutters.push_back(curve.curve);
+        {
+            const auto& c = curve.curve;
+            const auto a = c.start().transformed(t);
+            const auto b = c.end().transformed(t);
+            cutters.push_back(c.isLine() ? fla::Curve::line(a, b) :
+                fla::Curve::cubic(a, c.controlPoint(1).transformed(t), c.controlPoint(2).transformed(t), b));
+        }
     }
 
     fla::RegionSplitter regions(brush, cutters);
@@ -266,7 +293,7 @@ bool regionUnder(PhoenixView& view, const QPointF& documentPos, Arranged& found,
     std::vector<Arranged> under = arrangeShapesIn(view, probe, includeObjects);
     for (auto it = under.rbegin(); it != under.rend(); ++it)
     {
-        const int candidate = it->regions->faceAt(fla::Point(documentPos.x(), documentPos.y()));
+        const int candidate = it->faceAt(fla::Point(documentPos.x(), documentPos.y()));
         if (candidate >= 0)
         {
             found = std::move(*it);
@@ -557,6 +584,7 @@ double settleReach(const fla::BrushSettings& settings, double zoom)
 
 void SweepPreview::reset()
 {
+    filters = {};
     _image = QImage();
     _tailSaved = QImage();
     _baked.clear();
@@ -880,10 +908,7 @@ bool BrushTool::keyPress(PhoenixView& view, QKeyEvent* event)
     if (event->key() != Qt::Key_Escape || !_drawing)
         return false;
 
-    _drawing = false;
-    _samples.clear();
-    _preview.reset();
-    view.update();
+    deactivate(view);
     return true;
 }
 
@@ -1014,7 +1039,7 @@ void BrushTool::finish(PhoenixView& view)
             arranged.push_back(std::move(began));
             const int face = _insideFace;
             piece = restrictTo(*whole, arranged, [&](const fla::Point& point) {
-                return arranged.front().regions->faceAt(point) == face;
+                return arranged.front().faceAt(point) == face;
             });
         }
         else
@@ -1056,6 +1081,62 @@ void BrushTool::finish(PhoenixView& view)
         _style.objectDrawing || textured, true);
 }
 
+// The editable pixmap is cached by the view. History and background saves
+// need an immutable version, so share unchanged tiles and encode the FLA
+// payload only when a consumer actually requests it.
+struct BrushTool::PaintTiles
+{
+    static constexpr int edge = 128;
+    QSize size;
+    // Keys stay in the first image's coordinate system even when a new
+    // stroke extends the canvas left or up. Missing tiles are transparent.
+    QPoint origin;
+    QHash<QPoint, QImage> tiles;
+
+    bool update(const QImage& image, QRect dirty, QPoint growth)
+    {
+        if (size.isEmpty())
+            dirty = image.rect();
+        else
+            origin += growth;
+        size = image.size();
+        dirty.translate(origin);
+        const auto aligned = [](int v) { return static_cast<int>(std::floor(double(v) / edge)) * edge; };
+        for (int y = aligned(dirty.top()); y <= dirty.bottom(); y += edge)
+            for (int x = aligned(dirty.left()); x <= dirty.right(); x += edge)
+            {
+                const QPoint at(x, y);
+                // QImage::copy zero-pads partial tiles at the canvas edges.
+                const QImage tile = image.copy(QRect(at - origin, QSize(edge, edge)));
+                if (tile.isNull())
+                    return false;
+                if (const auto previous = tiles.constFind(at); previous != tiles.constEnd() && *previous == tile)
+                    continue;
+                const auto* begin = reinterpret_cast<const QRgb*>(tile.constBits());
+                if (std::all_of(begin, begin + edge * edge, [](QRgb pixel) { return pixel == 0; }))
+                    tiles.remove(at);
+                else
+                    tiles.insert(at, tile);
+            }
+        return true;
+    }
+
+    std::vector<uint8_t> encode() const
+    {
+        std::vector<uint32_t> pixels(static_cast<size_t>(size.width()) * size.height());
+        for (auto it = tiles.constBegin(); it != tiles.constEnd(); ++it)
+        {
+            const QPoint at = it.key() - origin;
+            const QRect visible = it->rect().translated(at).intersected(QRect(QPoint(), size));
+            for (int y = visible.top(); y <= visible.bottom(); ++y)
+                std::memcpy(pixels.data() + y * size.width() + visible.left(),
+                    it->constScanLine(y - at.y()) + (visible.left() - at.x()) * sizeof(uint32_t),
+                    visible.width() * sizeof(uint32_t));
+        }
+        return fla::encodeLosslessBitmap(size.width(), size.height(), pixels);
+    }
+};
+
 void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vector<fla::BrushDab>& dabs)
 {
     const fla::FLADocument* fla = view.flaDocument();
@@ -1067,12 +1148,13 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
     }
     // Canvas pixels to a stage pixel, so paint stays crisp zoomed in a little.
     constexpr double kDensity = 2.0;
-    constexpr double kMaxPixels = 8192.0;
+    constexpr int kMaxPixels = 8192;
 
     QRectF stroke;
     for (const fla::BrushDab& dab : dabs)
     {
-        const double reach = std::max(dab.width, dab.height) * 0.5 + 2.0;
+        // A rotated rectangular tip can extend past either half-axis.
+        const double reach = std::hypot(dab.width, dab.height) * 0.5 + 1.0;
         stroke = stroke.united(QRectF(dab.x - reach, dab.y - reach, reach * 2.0, reach * 2.0));
     }
 
@@ -1089,7 +1171,11 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
     }
     fla::Bitmap* bitmap = nullptr;
     QImage old;
-    QRectF was;
+    fla::Transform placed(1.0 / kDensity, 0.0, 0.0, 1.0 / kDensity, 0.0, 0.0);
+    const auto reject = [&view](const QString& message) {
+        view.update();
+        modal::warning(&view, "Bitmap Brush", message);
+    };
     if (canvas)
     {
         for (fla::Resource* resource : document->resources)
@@ -1100,48 +1186,58 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
         }
         old = view.libraryBitmap(QString::fromStdString(canvas->libraryItemName)).toImage();
         if (!bitmap || old.isNull())
-            canvas = nullptr;
-        else
-            was = QRectF(canvas->transform.tx, canvas->transform.ty, old.width() / kDensity, old.height() / kDensity);
+            return reject("The paint canvas could not be loaded. The stroke was canceled.");
+        placed = canvas->transform;
     }
-    if (!canvas && _style.bitmapErase)
+    bool invertible = false;
+    const QTransform toStage(placed.m11, placed.m12, placed.m21, placed.m22, placed.tx, placed.ty);
+    const QTransform toPixels = toStage.inverted(&invertible);
+    if (!invertible)
+        return reject("The paint canvas has zero scale. Restore its scale before painting.");
+
+    // Work in the existing canvas's pixel grid, including after a transform.
+    // Erasing can only shrink coverage. Check the union before allocating or
+    // moving the origin, so neither edge of the old image can be cropped.
+    QRectF bounds = toPixels.mapRect(stroke);
+    if (_style.bitmapErase)
+        bounds = bounds.intersected(QRectF(old.rect()));
+    if (bounds.isEmpty() || _style.bitmapOpacity <= 0)
     {
         view.update();
         return;
     }
+    const QRectF extent = QRectF(old.rect()).united(bounds);
+    if (std::ceil(extent.right()) - std::floor(extent.left()) > kMaxPixels ||
+        std::ceil(extent.bottom()) - std::floor(extent.top()) > kMaxPixels ||
+        std::abs(extent.x()) > 1.0e9 || std::abs(extent.y()) > 1.0e9)
+        return reject("This stroke would exceed the 8192 pixel canvas limit. Paint on a new layer instead.");
 
-    // Big enough for what is there and the stroke; a new canvas at the scene
-    // starts as the stage.
-    QRectF area = was.united(stroke.adjusted(-32.0, -32.0, 32.0, 32.0));
-    if (!canvas && !view.inSymbol())
-        area = area.united(QRectF(0.0, 0.0, document->width, document->height));
-    area = QRectF(std::floor(area.left()), std::floor(area.top()),
-        std::min(kMaxPixels / kDensity, std::ceil(area.width()) + 1.0),
-        std::min(kMaxPixels / kDensity, std::ceil(area.height()) + 1.0));
-    const int width = static_cast<int>(area.width() * kDensity);
-    const int height = static_cast<int>(area.height() * kDensity);
-
-    QImage image(width, height, QImage::Format_ARGB32_Premultiplied);
-    image.fill(Qt::transparent);
-    if (!old.isNull())
-    {
-        QPainter copy(&image);
-        copy.drawImage(QPointF((was.left() - area.left()) * kDensity, (was.top() - area.top()) * kDensity),
-            old.convertToFormat(QImage::Format_ARGB32_Premultiplied));
-    }
+    const QRect dirty = bounds.toAlignedRect();
+    QRect area = old.rect().united(dirty);
+    // Reserve a little room only where a stroke actually crosses an edge.
+    const int padX = std::min(64, (kMaxPixels - area.width()) / 2);
+    const int padY = std::min(64, (kMaxPixels - area.height()) / 2);
+    area.adjust(!canvas || area.left() < 0 ? -padX : 0, !canvas || area.top() < 0 ? -padY : 0,
+        !canvas || area.right() >= old.width() ? padX : 0, !canvas || area.bottom() >= old.height() ? padY : 0);
+    const int width = area.width();
+    const int height = area.height();
+    const QPointF origin = toStage.map(QPointF(area.topLeft()));
+    placed.tx = origin.x();
+    placed.ty = origin.y();
 
     // The stroke on its own first, so its opacity, blend and the paper's
     // grain apply to it as a whole. At full flow the dabs do not build up
     // where they overlap (each pixel keeps the strongest), so a stroke is
     // even; below it they do, as an airbrush's.
-    QImage layer(width, height, QImage::Format_ARGB32_Premultiplied);
+    QImage layer(dirty.size(), QImage::Format_ARGB32_Premultiplied);
+    if (layer.isNull())
+        return reject("There is not enough memory to paint this stroke.");
     layer.fill(Qt::transparent);
     {
         QPainter paint(&layer);
         paint.setRenderHint(QPainter::Antialiasing);
         paint.setRenderHint(QPainter::SmoothPixmapTransform);
-        paint.scale(kDensity, kDensity);
-        paint.translate(-area.topLeft());
+        paint.setWorldTransform(toPixels * QTransform::fromTranslate(-dirty.x(), -dirty.y()));
         paint.setPen(Qt::NoPen);
         const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
         const double flow = std::clamp(_style.bitmapFlow / 100.0, 0.01, 1.0);
@@ -1192,9 +1288,34 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
         {
             paint.setOpacity(1.0);
             paint.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-            paint.fillRect(area, view.texturedBrush(Qt::black, textureSpec()));
+            paint.fillRect(stroke, view.texturedBrush(Qt::black, textureSpec()));
         }
     }
+    const bool shared = canvas && fla::library::useCounts(*document)[bitmap->name] > 1;
+    const QPoint offset = dirty.topLeft() - area.topLeft();
+    QImage image;
+    if (canvas && area == old.rect())
+    {
+        // Let Qt reuse the cached backing store when it has no other owners.
+        if (!shared)
+            view.forgetBitmap(QString::fromStdString(bitmap->name));
+        image = std::move(old).convertToFormat(QImage::Format_ARGB32_Premultiplied);
+    }
+    else
+    {
+        image = QImage(area.size(), QImage::Format_ARGB32_Premultiplied);
+        if (!image.isNull())
+        {
+            image.fill(Qt::transparent);
+            if (!old.isNull())
+            {
+                QPainter copy(&image);
+                copy.drawImage(-area.topLeft(), old);
+            }
+        }
+    }
+    if (image.isNull())
+        return reject("There is not enough memory to paint this stroke.");
     {
         QPainter merge(&image);
         merge.setOpacity(std::clamp(_style.bitmapOpacity / 100.0, 0.0, 1.0));
@@ -1213,34 +1334,49 @@ void BrushTool::paintBitmap(PhoenixView& view, fla::Frame* frame, const std::vec
         if (_style.bitmapErase)
             mode = QPainter::CompositionMode_DestinationOut;
         merge.setCompositionMode(mode);
-        merge.drawImage(0, 0, layer);
+        merge.drawImage(offset, layer);
     }
 
-    const char* name = _style.bitmapErase ? "Bitmap Erase" : "Bitmap Brush";
-    const fla::Transform placed(1.0 / kDensity, 0.0, 0.0, 1.0 / kDensity, area.left(), area.top());
-    _commandStack.beginMacro(name);
-    if (canvas)
+    auto snapshot = std::make_shared<PaintTiles>();
+    if (bitmap && _lastPixels.lock() == bitmap->datData.token().lock())
     {
-        _commandStack.push(fla::CommandPtr(
-            new fla::SetBitmapPixelsCommand(bitmap, MediaImport::losslessData(image), width, height, name)));
-        if (placed.tx != canvas->transform.tx || placed.ty != canvas->transform.ty)
-            _commandStack.push(fla::CommandPtr(
-                new fla::SetElementTransformCommand(canvas, canvas->transform, placed, name)));
-        view.forgetBitmap(QString::fromStdString(bitmap->name));
+        if (auto previous = _lastTiles.lock())
+            *snapshot = *previous;
     }
-    else
+    if (!snapshot->update(image, QRect(offset, dirty.size()), area.topLeft()))
+        return reject("There is not enough memory to keep this stroke.");
+    auto data = fla::LazyBytes::generated([snapshot]() { return snapshot->encode(); });
+
+    const char* name = _style.bitmapErase ? "Bitmap Erase" : "Bitmap Brush";
+    _commandStack.beginMacro(name);
+    if (!canvas || shared)
     {
-        fla::Bitmap* made = MediaImport::bitmapFromImage(*document, image, "Paint.png");
-        if (made)
+        // Keyframe duplication copies the instance, including its library
+        // reference. Detach on the first edit, in the same undo step.
+        bitmap = fla::media::newBitmap(*document, "Paint.png", "", width, height, {}, false);
+        bitmap->datData = std::move(data);
+        _commandStack.push(fla::CommandPtr(new fla::AddBitmapCommand(document, bitmap, name)));
+        if (canvas)
+            _commandStack.push(fla::CommandPtr(new fla::SetPropertyCommand<std::string>(
+                canvas->libraryItemName, canvas->libraryItemName, bitmap->name, name)));
+        else
         {
-            auto* instance = new fla::BitmapInstance(frame);
-            instance->libraryItemName = made->name;
-            instance->transform = placed;
-            instance->extraAttributes.emplace_back("phoenixPaint", "1");
-            _commandStack.push(fla::CommandPtr(new fla::AddBitmapCommand(document, made, name)));
-            _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(frame, instance, name, &_selection)));
+            canvas = new fla::BitmapInstance(frame);
+            canvas->libraryItemName = bitmap->name;
+            canvas->transform = placed;
+            canvas->extraAttributes.emplace_back("phoenixPaint", "1");
+            _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(frame, canvas, name, &_selection)));
         }
     }
+    else
+        _commandStack.push(fla::CommandPtr(
+            new fla::SetBitmapPixelsCommand(bitmap, std::move(data), width, height, name)));
+    if (placed.tx != canvas->transform.tx || placed.ty != canvas->transform.ty)
+        _commandStack.push(fla::CommandPtr(
+            new fla::SetElementTransformCommand(canvas, canvas->transform, placed, name)));
+    _lastPixels = bitmap->datData.token();
+    _lastTiles = snapshot;
+    view.cachePaintedBitmap(*bitmap, std::move(image));
     _commandStack.endMacro();
     _commandStack.breakMergeChain();
     view.clearCaches();
@@ -1382,7 +1518,7 @@ void BrushTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
         painter.setBrush(QColor(_style.fillColor[0], _style.fillColor[1],
             _style.fillColor[2], _style.fillColor[3]));
         const std::vector<fla::BrushSample> samples = drawaids::snapped(view, _samples);
-        _preview.paint(painter, fla::BrushStroke::dabs(samples, brush, zoom, false), zoom,
+        _preview.paint(painter, fla::BrushStroke::dabs(samples, brush, zoom, false, &_preview.filters), zoom,
             drawaids::copiesInScope(view), settleReach(brush, zoom));
         paintTrail(view, painter, samples, brush.stabilizer, scale);
     }
@@ -1530,10 +1666,7 @@ bool EraserTool::keyPress(PhoenixView& view, QKeyEvent* event)
     if (event->key() != Qt::Key_Escape || !_erasing)
         return false;
 
-    _erasing = false;
-    _points.clear();
-    _preview.reset();
-    view.update();
+    deactivate(view);
     return true;
 }
 
@@ -1601,7 +1734,7 @@ void EraserTool::finish(PhoenixView& view)
             targets.push_back(std::move(began));
             const int face = _insideFace;
             restricted.reset(restrictTo(*cutter, targets, [&](const fla::Point& point) {
-                return targets.front().regions->faceAt(point) == face;
+                return targets.front().faceAt(point) == face;
             }));
             applied = restricted.get();
         }
@@ -1625,15 +1758,26 @@ void EraserTool::finish(PhoenixView& view)
     _commandStack.beginMacro("Eraser");
     for (const Arranged& target : targets)
     {
+        // The command edits local geometry. Transform only a private copy of
+        // the cutter, preserving the object's placement, fills and stroke scale.
+        std::unique_ptr<fla::Shape> local;
+        const QTransform m = target.toLocal();
+        if (!m.isIdentity())
+        {
+            local.reset(fla::cloneShape(*applied, nullptr));
+            local->transform = fla::Transform(m.m11(), m.m12(), m.m21(), m.m22(), m.dx(), m.dy());
+            fla::bakeTransform(*local);
+        }
+        const fla::Shape& cut = local ? *local : *applied;
         if (mode == EraserMode::Lines)
         {
             _commandStack.push(fla::CommandPtr(
-                new fla::EraseStrokesCommand(target.shape, *applied, "Eraser")));
+                new fla::EraseStrokesCommand(target.shape, cut, "Eraser")));
         }
         else
         {
             _commandStack.push(fla::CommandPtr(
-                new fla::SubtractShapeCommand(target.shape, *applied, "Eraser", options)));
+                new fla::SubtractShapeCommand(target.shape, cut, "Eraser", options)));
         }
     }
     _commandStack.endMacro();
@@ -1653,8 +1797,10 @@ void EraserTool::faucet(PhoenixView& view, const QPointF& documentPos)
     std::vector<Arranged> under = arrangeShapesIn(view, probe, true);
     for (auto it = under.rbegin(); it != under.rend(); ++it)
     {
+        const QTransform m = it->toLocal();
+        const QPointF at = m.map(documentPos);
         const fla::RegionPick pick = it->regions->pickAt(
-            fla::Point(documentPos.x(), documentPos.y()), tolerance, false);
+            fla::Point(at.x(), at.y()), tolerance * std::sqrt(std::abs(m.determinant())), false);
         if (pick.isEmpty())
             continue;
 
@@ -1675,8 +1821,6 @@ void EraserTool::faucet(PhoenixView& view, const QPointF& documentPos)
 
 void EraserTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
 {
-    (void)view;
-
     painter.setPen(Qt::NoPen);
 
     const fla::BrushSettings eraser = nib();
@@ -1687,7 +1831,7 @@ void EraserTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale
         painter.setBrush(QColor(255, 255, 255, 200));
         const double zoom = std::max(view.zoom(), 1.0e-6);
         const std::vector<fla::BrushSample> samples = drawaids::snapped(view, _samples);
-        _preview.paint(painter, fla::BrushStroke::dabs(samples, eraser, zoom, false), zoom,
+        _preview.paint(painter, fla::BrushStroke::dabs(samples, eraser, zoom, false, &_preview.filters), zoom,
             drawaids::copiesInScope(view), settleReach(eraser, zoom));
         paintTrail(view, painter, samples, eraser.stabilizer, scale);
     }
@@ -1700,10 +1844,13 @@ void EraserTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale
         tip.y = _hover.y();
         tip.width = eraser.size;
         tip.height = eraser.size * std::max(1.0, eraser.roundness) / 100.0;
-        tip.angle = eraser.angle;
+        tip.angle = eraser.angle * 3.14159265358979323846 / 180.0;
         tip.rectangular = eraser.tip == fla::BrushSettings::Tip::Rectangle;
+        const auto shape = fla::tipPolygon(eraser);
+        if (shape.size() >= 3)
+            tip.shape = std::make_shared<const std::vector<fla::Point>>(shape);
         QPolygonF outline;
-        for (const fla::Point& point : fla::BrushStroke::dabOutline(tip, 1.0))
+        for (const fla::Point& point : fla::BrushStroke::dabOutline(tip, view.zoom()))
             outline << QPointF(point.x, point.y);
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(QColor(0, 0, 0), 1.0 * scale));
@@ -1714,6 +1861,7 @@ void EraserTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale
 void EraserTool::deactivate(PhoenixView& view)
 {
     _erasing = false;
+    _samples.clear();
     _points.clear();
     _preview.reset();
     _hoverValid = false;

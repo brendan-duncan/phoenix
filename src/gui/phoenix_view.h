@@ -1716,6 +1716,9 @@ public:
     /// The library bitmap of that name, decoded once and kept.
     QPixmap libraryBitmap(const QString& name);
 
+    /// Reuse freshly painted pixels without encoding and decoding them first.
+    void cachePaintedBitmap(const fla::Bitmap& bitmap, QImage image);
+
     /// Drops a library bitmap from the view's cache, after its pixels change.
     void forgetBitmap(const QString& name) { _bitmapCache.remove(name); }
 

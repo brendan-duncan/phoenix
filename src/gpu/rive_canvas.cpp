@@ -9,9 +9,11 @@
 #include <rive/renderer/rive_renderer.hpp>
 #include <rive/renderer/webgpu/render_context_webgpu_impl.hpp>
 
+#include <QDataStream>
 #include <QElapsedTimer>
 #include <QGradient>
 #include <QHash>
+#include <QIODevice>
 #include <QPaintDevice>
 #include <QPaintEngine>
 #include <QPainter>
@@ -476,7 +478,7 @@ private:
             renderer.modulateOpacity(static_cast<float>(_opacity));
     }
 
-    rive::RenderPaint* paintFor(const QBrush& brush, rive::BlendMode blend, float additive)
+    rive::RenderPaint* paintFor(const QBrush& brush, rive::BlendMode blend, float additive, const QPainterPath& path)
     {
         if (brush.style() == Qt::SolidPattern)
         {
@@ -500,16 +502,62 @@ private:
         _scratch->style(rive::RenderPaintStyle::fill);
         _scratch->blendMode(blend);
         _scratch->additiveness(additive);
-        shade(*_scratch, brush);
+        shade(*_scratch, brush, path, 0.0);
         return _scratch.get();
+    }
+
+    // Rive's gradient API cannot express a shifted focus or a
+    // repeating spread. Sample just the visible gradient in device space.
+    // Rive still handles the path, antialiasing, blending, clips and feather.
+    bool gradientTexture(rive::RenderPaint& paint, const QBrush& brush, const QPainterPath& path, double margin)
+    {
+        bool invertible = false;
+        const QTransform back = _transform.inverted(&invertible);
+        if (!invertible)
+            return false;
+        margin += 3.0 * _feather;
+        const QRectF bounds = path.controlPointRect().adjusted(-margin, -margin, margin, margin);
+        const QRectF viewport(QPointF(), _impl.targetSize);
+        const QRect tile = _transform.mapRect(bounds).adjusted(-1, -1, 1, 1).intersected(viewport).toAlignedRect();
+        if (tile.isEmpty())
+            return false;
+        const QTransform toTile = _transform * QTransform::fromTranslate(-tile.x(), -tile.y());
+        QBrush sampled(brush);
+        sampled.setTransform(brush.transform() * toTile);
+        QByteArray key;
+        QDataStream stream(&key, QIODevice::WriteOnly);
+        stream << sampled << tile.size();
+        auto* image = _impl.imageOf(imageKey(static_cast<qint64>(qHash(key, 0x47524144u))), [&]() {
+            QImage pixels(tile.size(), QImage::Format_ARGB32_Premultiplied);
+            if (pixels.isNull())
+                return pixels;
+            QPainter p(&pixels);
+            p.setCompositionMode(QPainter::CompositionMode_Source);
+            p.fillRect(pixels.rect(), sampled);
+            p.end();
+            return tinted(pixels);
+        });
+        if (!image)
+            return false;
+        const QTransform unit = QTransform::fromScale(tile.width(), tile.height()) *
+            QTransform::fromTranslate(tile.x(), tile.y()) * back;
+        paint.color(0xffffffff);
+        paint.modulatedImage(image, rive::ImageSampler::LinearClamp(), matrixOf(unit));
+        return true;
     }
 
     /// \a paint colored by \a brush: a gradient in the brush's space, an
     /// image tiled from where the brush puts it, or the brush's color.
-    void shade(rive::RenderPaint& paint, const QBrush& brush)
+    void shade(rive::RenderPaint& paint, const QBrush& brush, const QPainterPath& path, double margin)
     {
         if (const QGradient* gradient = brush.gradient())
         {
+            const auto* radial = gradient->type() == QGradient::RadialGradient
+                ? static_cast<const QRadialGradient*>(gradient) : nullptr;
+            if ((gradient->spread() != QGradient::PadSpread ||
+                    (radial && (radial->focalPoint() != radial->center() || radial->focalRadius() != 0.0))) &&
+                gradientTexture(paint, brush, path, margin))
+                return;
             std::vector<rive::ColorInt> colors;
             std::vector<float> stops;
             for (const QGradientStop& stop : gradient->stops())
@@ -525,9 +573,8 @@ private:
                     static_cast<float>(linear->start().y()), static_cast<float>(linear->finalStop().x()),
                     static_cast<float>(linear->finalStop().y()), colors.data(), stops.data(), colors.size());
             }
-            else if (gradient->type() == QGradient::RadialGradient)
+            else if (radial)
             {
-                const auto* radial = static_cast<const QRadialGradient*>(gradient);
                 shader = _impl.context->makeRadialGradient(static_cast<float>(radial->center().x()),
                     static_cast<float>(radial->center().y()), static_cast<float>(radial->radius()), colors.data(),
                     stops.data(), colors.size());
@@ -582,14 +629,14 @@ private:
             _scratch->style(rive::RenderPaintStyle::fill);
             _scratch->blendMode(blend);
             _scratch->additiveness(additive);
-            shade(*_scratch, brush);
+            shade(*_scratch, brush, path, 0.0);
             _scratch->feather(_feather);
             paint = _scratch.get();
         }
         else
         {
             made = _impl.pathOf(path);
-            paint = paintFor(brush, blend, additive);
+            paint = paintFor(brush, blend, additive, path);
         }
         start(*renderer, matrixOf(_transform));
         renderer->drawPath(made, paint);
@@ -656,7 +703,7 @@ private:
             _scratch->join(join);
             _scratch->blendMode(blend);
             _scratch->additiveness(additive);
-            shade(*_scratch, brush);
+            shade(*_scratch, brush, path, width * std::max(1.0, _pen.miterLimit()));
             if (_feather > 0.0f)
                 _scratch->feather(_feather);
             paint = _scratch.get();
@@ -989,7 +1036,8 @@ QImage RiveCanvas::draw(const QSize& pixels, qreal ratio, const QColor& clear, c
     QElapsedTimer clock;
     clock.start();
     wgpu::Queue(d.gpu.queue()).Submit(1, &commands);
-    d.gpu.finish();
+    // The copy uses the same queue. Mapping its destination waits for both
+    // commands, so a separate queue completion fence would stall submission.
     _timing.gpuMs = clock.nsecsElapsed() / 1.0e6;
     clock.restart();
     QImage image = d.gpu.read(d.texture, pixels);

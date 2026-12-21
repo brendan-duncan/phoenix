@@ -1640,7 +1640,7 @@ bool PhoenixView::drawStageOnGpu(QPainter& painter, const fla::Document* documen
     _stageTimes.gpu = true;
     if (_showStageTiming)
     {
-        _stageTiming = QString("GPU  %1 ms\npaint %2  flush %3  gpu %4  read %5\n%6 paths, %7 new")
+        _stageTiming = QString("GPU  %1 ms\npaint %2  flush %3  submit %4  wait+read %5\n%6 paths, %7 new")
                            .arg(_stageTimes.totalMs, 0, 'f', 1)
                            .arg(t.paintMs, 0, 'f', 1)
                            .arg(t.flushMs, 0, 'f', 1)
@@ -7336,12 +7336,12 @@ const fla::Bitmap* PhoenixView::findBitmap(const QString& name)
         return nullptr;
     const std::string wanted = name.toStdString();
     const auto known = _bitmapsByName.constFind(name);
-    if (known != _bitmapsByName.constEnd() && known.value() && known.value()->name == wanted)
+    if (known != _bitmapsByName.constEnd() && known.value())
     {
         // Still the library's? A bitmap deleted from the library is gone
         // from resources (and may be freed).
         const std::vector<fla::Resource*>& resources = _flaDocument->document->resources;
-        if (std::find(resources.begin(), resources.end(), known.value()) != resources.end())
+        if (std::find(resources.begin(), resources.end(), known.value()) != resources.end() && known.value()->name == wanted)
             return known.value();
     }
     // Added, removed or renamed since the map was made: made again.
@@ -7353,6 +7353,13 @@ const fla::Bitmap* PhoenixView::findBitmap(const QString& name)
             _bitmapsByName.insert(QString::fromStdString(bitmap->name), bitmap);
         }
     return _bitmapsByName.value(name, nullptr);
+}
+
+void PhoenixView::cachePaintedBitmap(const fla::Bitmap& bitmap, QImage image)
+{
+    const auto cost = std::max<qsizetype>(1, image.sizeInBytes() / 1024);
+    _bitmapCache.insert(QString::fromStdString(bitmap.name),
+        new CachedBitmap{QPixmap::fromImage(std::move(image)), bitmap.datData.token()}, cost);
 }
 
 QPixmap PhoenixView::libraryBitmap(const QString& name)

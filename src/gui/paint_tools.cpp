@@ -424,6 +424,8 @@ bool PaintBucketTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const 
         }
         // Barely a drag: a click, which paints the region as ever.
         clearScribble();
+        if (_style.fillAcross != fla::DrawingStyle::FillAcross::ThisDrawing && fillAcrossFrames(view, _pressAt))
+            return true;
         if (!paintUnderLines(view, _commandStack, _style, _pressAt))
         {
             pressRegion(view, _pressAt);

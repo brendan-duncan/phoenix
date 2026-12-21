@@ -92,6 +92,14 @@ The round-trip tests write to the system's temporary folder. When running severa
 
 ## Checking your work without a window
 
+Run the drawing checks with Python and Pillow. They drive the desktop tools offscreen on temporary documents, then save and reopen the artwork. Add `--gpu` to require a working GPU and compare the stage with the CPU renderer.
+
+```sh
+python tools/drawing_check.py --exe build/Release/Phoenix.exe --gpu
+```
+
+To time the stage, run `benchmark-stage` with `PHOENIX_STAGE_RENDERER` set to `cpu` or `gpu`. The second pass measures warmed frames. Desktop GPU timings separate command submission from the wait for rendering and pixel readback. Compare total stage times across builds.
+
 The Phoenix program has a command line for checking changes headlessly. Set `QT_QPA_PLATFORM=offscreen` so no window opens:
 
 ```sh
