@@ -159,7 +159,8 @@ const std::vector<Binding>& animateStandard()
         // Tools.
         {"Tools > Selection", "V"}, {"Tools > Subselection", "A"}, {"Tools > Free Transform", "Q"},
         {"Tools > Gradient Transform", "F"}, {"Tools > 3D Rotation", "W"}, {"Tools > 3D Translation", "G"},
-        {"Tools > Lasso", "L"}, {"Tools > Pen", "P"}, {"Tools > Add Anchor Point", "="},
+        {"Tools > Lasso", "L"}, {"Tools > Pen", "P"}, {"Tools > Insert Point", "Shift+P"},
+        {"Tools > Add Anchor Point", "="},
         {"Tools > Delete Anchor Point", "-"}, {"Tools > Convert Anchor Point", "Shift+C"}, {"Tools > Text", "T"},
         {"Tools > Line", "N"}, {"Tools > Rectangle", "R"}, {"Tools > Rectangle Primitive", "Shift+R"},
         {"Tools > Oval", "O"}, {"Tools > Oval Primitive", "Shift+O"}, {"Tools > Pencil", "Shift+Y"},

@@ -619,6 +619,7 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
     _lassoTool = std::make_unique<LassoTool>(_selection);
     _polygonTool = std::make_unique<LassoTool>(_selection, true);
     _gradientTransformTool = std::make_unique<GradientTransformTool>(stack);
+    _insertPointTool = std::make_unique<AnchorPointTool>(AnchorPointTool::Mode::Insert, stack);
     _addAnchorTool = std::make_unique<AnchorPointTool>(AnchorPointTool::Mode::Add, stack);
     _deleteAnchorTool = std::make_unique<AnchorPointTool>(AnchorPointTool::Mode::Delete, stack);
     _convertAnchorTool = std::make_unique<AnchorPointTool>(AnchorPointTool::Mode::Convert, stack);
@@ -11992,6 +11993,9 @@ void MainWindow::setupToolBar()
             "Click for a corner point, drag for a smooth one. Alt-drag breaks the tangent, "
             "clicking the first point closes the path, Enter finishes it open.",
             [this]() -> Tool* { return _penTool.get(); }),
+        makeTool(ToolIcons::Tool::InsertPoint, "Insert Point", Qt::SHIFT | Qt::Key_P,
+            "Click a curve to insert a point. Drag a new or existing point to reshape the curve. Escape cancels a drag.",
+            [this]() -> Tool* { return _insertPointTool.get(); }),
         makeTool(ToolIcons::Tool::AddAnchor, "Add Anchor Point", Qt::Key_Equal,
             "Click a path to add an anchor there, leaving the curve as it was.",
             [this]() -> Tool* { return _addAnchorTool.get(); }),
@@ -14420,6 +14424,7 @@ ToolIcons::Tool MainWindow::iconForTool(const Tool* tool) const
     if (tool == _lassoTool.get()) return IconTool::Lasso;
     if (tool == _polygonTool.get()) return IconTool::PolygonLasso;
     if (tool == _gradientTransformTool.get()) return IconTool::GradientTransform;
+    if (tool == _insertPointTool.get()) return IconTool::InsertPoint;
     if (tool == _addAnchorTool.get()) return IconTool::AddAnchor;
     if (tool == _deleteAnchorTool.get()) return IconTool::DeleteAnchor;
     if (tool == _convertAnchorTool.get()) return IconTool::ConvertAnchor;

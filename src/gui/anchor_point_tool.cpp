@@ -8,6 +8,7 @@
 #include "../edit/command_stack.h"
 #include "../edit/element_commands.h"
 
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -30,6 +31,7 @@ QString AnchorPointTool::name() const
 {
     switch (_mode)
     {
+    case Mode::Insert: return "Insert Point";
     case Mode::Add: return "Add Anchor Point";
     case Mode::Delete: return "Delete Anchor Point";
     case Mode::Convert: return "Convert Anchor Point";
@@ -55,6 +57,22 @@ bool AnchorPointTool::pickShape(PhoenixView& view, const QPointF& documentPos)
     }
     // Near the shape already showing its anchors, it stays.
     return shapeStillThere();
+}
+
+EdgeBender::Probe AnchorPointTool::probeInsert(PhoenixView& view, const QPointF& documentPos)
+{
+    const HitResult hit = view.hitTest(documentPos, view.pickTolerance());
+    const EdgeBender::Probe probe = EdgeBender::probe(view, hit, documentPos);
+    const bool onCurve = probe.grab == EdgeBender::Grab::Curve;
+    const QPointF point = toQ(probe.position);
+    if (_shape != probe.shape || _hoverOnPath != onCurve || (onCurve && _hoverPoint != point))
+        view.update();
+    _shape = probe.shape;
+    _frame = hit.frame;
+    _toDocument = probe.shapeToDocument;
+    _hoverOnPath = onCurve;
+    _hoverPoint = point;
+    return probe;
 }
 
 bool AnchorPointTool::anchorNear(const QPointF& local, double tolerance, fla::Edge*& edge, size_t& pathIndex,
@@ -101,6 +119,13 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
 {
     if (event->button() != Qt::LeftButton)
         return false;
+    if (_mode == Mode::Insert)
+    {
+        const auto probe = probeInsert(view, documentPos);
+        _hoverOnPath = false;
+        _bender.begin(view, probe, documentPos, EdgeBender::Mode::InsertOnPress);
+        return true;
+    }
     if (!pickShape(view, documentPos))
         return true;
     bool invertible = false;
@@ -177,6 +202,16 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
 bool AnchorPointTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
     (void)event;
+    if (_mode == Mode::Insert)
+    {
+        if (_bender.active())
+        {
+            _bender.update(view, documentPos);
+            return true;
+        }
+        probeInsert(view, documentPos);
+        return false;
+    }
     if (_converting && shapeStillThere())
     {
         bool invertible = false;
@@ -227,8 +262,13 @@ bool AnchorPointTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPo
 
 bool AnchorPointTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
-    (void)event;
-    (void)documentPos;
+    if (_mode == Mode::Insert && event->button() == Qt::LeftButton)
+    {
+        _bender.update(view, documentPos);
+        _bender.commit(view, _commandStack);
+        probeInsert(view, documentPos);
+        return true;
+    }
     if (!_converting)
         return false;
     _converting = false;
@@ -251,6 +291,14 @@ bool AnchorPointTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const 
     anchor.inHandle = anchor.position;
     anchor.outHandle = anchor.position;
     commit(view, _edge, _pathIndex, _before, after, "Convert Anchor Point");
+    return true;
+}
+
+bool AnchorPointTool::keyPress(PhoenixView& view, QKeyEvent* event)
+{
+    if (event->key() != Qt::Key_Escape || !_bender.active())
+        return false;
+    _bender.cancel(view);
     return true;
 }
 
@@ -283,7 +331,7 @@ void AnchorPointTool::paintOverlay(PhoenixView& view, QPainter& painter, double 
             }
         }
     }
-    if (_mode == Mode::Add && _hoverOnPath)
+    if (_hoverOnPath)
     {
         // Where the new anchor would go.
         painter.setPen(QPen(QColor(41, 128, 238), 1.5 * scale));
@@ -297,6 +345,7 @@ void AnchorPointTool::paintOverlay(PhoenixView& view, QPainter& painter, double 
 
 void AnchorPointTool::deactivate(PhoenixView& view)
 {
+    _bender.cancel(view);
     if (_converting && shapeStillThere())
     {
         _before.applyTo(*_edge, _pathIndex);

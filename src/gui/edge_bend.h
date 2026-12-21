@@ -32,6 +32,8 @@ class Shape;
 class EdgeBender
 {
 public:
+    enum class Mode { Bend, InsertOnDrag, InsertOnPress };
+
     enum class Grab
     {
         None,
@@ -65,14 +67,13 @@ public:
     /// Whether the gesture has traveled past the click threshold.
     bool moved() const { return _moved; }
 
-    /// Starts the gesture. With \a insertCorner the segment is split at the
-    /// grabbed point and the new corner is what gets dragged.
-    void begin(PhoenixView& view, const Probe& probe, const QPointF& documentPos, bool insertCorner);
+    /// Selection inserts only on Ctrl-drag. Insert Point also keeps a
+    /// split on a stationary click. Both move an existing corner as-is.
+    void begin(PhoenixView& view, const Probe& probe, const QPointF& documentPos, Mode mode);
 
     void update(PhoenixView& view, const QPointF& documentPos);
 
-    /// Writes the gesture to the history as one undo step. Does nothing when
-    /// the cursor never moved.
+    /// Writes the gesture to the history as one undo step.
     void commit(PhoenixView& view, fla::CommandStack& commandStack);
 
     /// Puts the geometry back and forgets the gesture.
@@ -105,5 +106,6 @@ private:
     std::optional<fla::PathBend> _bend;
     QPointF _startLocal;
     bool _moved = false;
+    bool _insertedOnPress = false;
     std::vector<Edited> _edited;
 };

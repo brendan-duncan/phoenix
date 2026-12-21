@@ -798,6 +798,7 @@ private:
     std::unique_ptr<LassoTool> _lassoTool;
     std::unique_ptr<LassoTool> _polygonTool;
     std::unique_ptr<GradientTransformTool> _gradientTransformTool;
+    std::unique_ptr<AnchorPointTool> _insertPointTool;
     std::unique_ptr<AnchorPointTool> _addAnchorTool;
     std::unique_ptr<AnchorPointTool> _deleteAnchorTool;
     std::unique_ptr<AnchorPointTool> _convertAnchorTool;

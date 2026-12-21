@@ -21,6 +21,7 @@ public:
         Line,
         PolyStar,
         Pen,
+        InsertPoint,
         AddAnchor,
         DeleteAnchor,
         ConvertAnchor,

@@ -121,7 +121,8 @@ bool SelectionTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPoi
             {
                 const bool insertCorner = (event->modifiers() & Qt::ControlModifier) != 0 &&
                     view.activeTool() == this;
-                _bender.begin(view, probe, documentPos, insertCorner);
+                _bender.begin(view, probe, documentPos,
+                    insertCorner ? EdgeBender::Mode::InsertOnDrag : EdgeBender::Mode::Bend);
                 if (_bender.active())
                 {
                     _bendHit = hit;

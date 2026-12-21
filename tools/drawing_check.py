@@ -140,6 +140,44 @@ script save.jsfl""")
         assert exported(1).getpixel((390, 155)) == exported(6).getpixel((390, 155)) == ink
         print(f'{mode} click across keyframes passed')
 
+    # The top of this translated shape is a quadratic with its apex at (400, 50).
+    document(RECTANGLE.replace('|4000 0', '[2000 -2000 4000 0'))
+    capture("""tool "Insert Point"
+click 400,50
+expect Insert Point
+click 400,50
+menu Edit>Undo Insert Point
+menu Edit>Redo Insert Point
+script save.jsfl""")
+
+    def saved_edges():
+        with ZipFile(folder / 'paint.fla') as archive:
+            root = ElementTree.fromstring(archive.read('DOMDocument.xml'))
+            return root.find('.//{*}Edge').get('edges')
+
+    # The two halves describe the exact same curve, with one new anchor.
+    assert saved_edges() == '!0 0[1000 -1000 2000 -1000[3000 -1000 4000 0|4000 2400|0 2400|0 0'
+    capture("""tool "Insert Point"
+click 400,50
+drag 400,50 400,20
+expect Move Corner
+drag 400,220 400,280
+expect Insert Point
+menu Edit>Undo Insert Point
+expect Move Corner
+menu Edit>Redo Insert Point
+stroke 300,160 250,160 hold
+key Escape
+release
+expect Insert Point
+script save.jsfl""")
+    edges = saved_edges()
+    assert ' 2000 -1600[' in edges and edges.endswith('|4000 2400|2000 3600|0 2400|0 0')
+    reshaped = exported(1)
+    assert all(reshaped.getpixel(pt) == (187, 34, 153) for pt in ((400, 30), (400, 260)))
+    assert reshaped.getpixel((280, 160)) == white
+    print('Insert Point on a curve, moving points, cancel, undo, redo and FLA reload passed')
+
     if gpu:
         document(GRADIENT)
         result = run('benchmark-stage', folder / 'DOMDocument.xml', '--frames', '2', renderer='gpu')

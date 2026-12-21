@@ -186,22 +186,35 @@ EditablePath EditablePath::fromPath(const Path& path)
 
 void EditablePath::applyTo(Edge& edge, size_t pathIndex) const
 {
-    // Only the path being edited is replaced. An edge can carry several, and
-    // rewriting one must not throw the others away.
-    if (pathIndex < edge.paths.size())
+    // The writer reuses the imported edge text until its geometry changes.
+    edge.data.clear();
+
+    // Reuse the path so its style selections and visibility survive the edit.
+    Path* path = pathIndex < edge.paths.size() ? edge.paths[pathIndex] : nullptr;
+    if (anchors.empty())
     {
-        delete edge.paths[pathIndex];
-        edge.paths.erase(edge.paths.begin() + static_cast<std::ptrdiff_t>(pathIndex));
+        if (pathIndex < edge.paths.size())
+        {
+            delete path;
+            edge.paths.erase(edge.paths.begin() + static_cast<std::ptrdiff_t>(pathIndex));
+        }
+        return;
+    }
+
+    if (!path)
+    {
+        path = new Path(&edge);
+        if (pathIndex < edge.paths.size())
+            edge.paths[pathIndex] = path;
+        else
+            edge.paths.push_back(path);
     }
     else
     {
-        pathIndex = edge.paths.size();
+        for (PathSegment* segment : path->segments)
+            delete segment;
+        path->segments.clear();
     }
-
-    if (anchors.empty())
-        return;
-
-    Path* path = new Path(&edge);
 
     path->segments.push_back(new PathSegment(
         PathSegment::Command::Move, {anchors[0].position}, path));
@@ -215,8 +228,6 @@ void EditablePath::applyTo(Edge& edge, size_t pathIndex) const
         // what tells the fill reconstruction the outline encloses an area.
         appendSegment(path, anchors.back(), anchors.front());
     }
-
-    edge.paths.insert(edge.paths.begin() + static_cast<std::ptrdiff_t>(pathIndex), path);
 }
 
 namespace {

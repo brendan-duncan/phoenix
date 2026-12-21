@@ -357,6 +357,19 @@ void drawAnchorPen(QPainter& painter, int sign)
         painter.drawLine(QPointF(18.5, 15.5), QPointF(18.5, 21.5));
 }
 
+void drawInsertPoint(QPainter& painter)
+{
+    painter.setPen(QPen(strokeColor(), 1.5, Qt::SolidLine, Qt::RoundCap));
+    painter.setBrush(Qt::NoBrush);
+    QPainterPath arc(QPointF(3.0, 18.0));
+    arc.cubicTo(3.0, 2.0, 21.0, 2.0, 21.0, 18.0);
+    painter.drawPath(arc);
+    painter.setBrush(strokeColor());
+    painter.drawRect(QRectF(10.5, 4.5, 3.0, 3.0));
+    painter.drawLine(QPointF(9.0, 16.0), QPointF(15.0, 16.0));
+    painter.drawLine(QPointF(12.0, 13.0), QPointF(12.0, 19.0));
+}
+
 void drawConvertAnchor(QPainter& painter)
 {
     // A caret: two lines meeting at a corner point, as the tool turns a
@@ -677,6 +690,7 @@ QPixmap render(ToolIcons::Tool tool, int size)
     case ToolIcons::Tool::Eraser:        drawEraser(painter); break;
     case ToolIcons::Tool::Lasso:         drawLasso(painter); break;
     case ToolIcons::Tool::GradientTransform: drawGradientTransform(painter); break;
+    case ToolIcons::Tool::InsertPoint:   drawInsertPoint(painter); break;
     case ToolIcons::Tool::AddAnchor:     drawAnchorPen(painter, 1); break;
     case ToolIcons::Tool::DeleteAnchor:  drawAnchorPen(painter, -1); break;
     case ToolIcons::Tool::ConvertAnchor: drawConvertAnchor(painter); break;

@@ -126,7 +126,7 @@ void EdgeBender::grabCorner(fla::Shape& shape, const fla::Point& position)
     }
 }
 
-void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& documentPos, bool insertCorner)
+void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& documentPos, Mode mode)
 {
     cancel(view);
 
@@ -149,10 +149,9 @@ void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& doc
         _grab = Grab::Corner;
         grabCorner(*probe.shape, probe.position);
     }
-    else if (insertCorner)
+    else if (mode != Mode::Bend)
     {
-        // Ctrl-drag: a new corner where the segment was grabbed, which then
-        // moves like any other corner.
+        // Split the segment and drag the new point like any other corner.
         if (probe.pathIndex >= probe.edge->paths.size() || !probe.edge->paths[probe.pathIndex])
             return;
 
@@ -166,9 +165,15 @@ void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& doc
         _edited.push_back({probe.edge, probe.pathIndex, before, current, static_cast<size_t>(inserted)});
         _edited.back().start = current;
         _edited.back().started = true;
-        // The drag is measured from the new corner, which sits where the
-        // cursor pressed to within the pick tolerance.
-        _startLocal = QPointF(probe.position.x, probe.position.y);
+        if (mode == Mode::InsertOnPress)
+        {
+            // Measure motion from the actual press. A click slightly off
+            // the curve should leave the point exactly on the curve.
+            _insertedOnPress = true;
+            applyCurrent(view);
+        }
+        else
+            _startLocal = QPointF(probe.position.x, probe.position.y);
     }
     else
     {
@@ -235,8 +240,7 @@ void EdgeBender::applyCurrent(PhoenixView& view)
             edited.current.applyTo(*edited.edge, edited.pathIndex);
     }
 
-    view.clearCaches();
-    view.update();
+    view.forgetShape(_shape);
 }
 
 void EdgeBender::commit(PhoenixView& view, fla::CommandStack& commandStack)
@@ -244,13 +248,14 @@ void EdgeBender::commit(PhoenixView& view, fla::CommandStack& commandStack)
     if (_grab == Grab::None)
         return;
 
-    if (!_moved)
+    if (!_moved && !_insertedOnPress)
     {
         cancel(view);
         return;
     }
 
-    const char* gesture = _grab == Grab::Corner ? "Move Corner" : "Bend Edge";
+    const char* gesture = _insertedOnPress ? "Insert Point" :
+        (_grab == Grab::Corner ? "Move Corner" : "Bend Edge");
 
     const bool needsMacro = _edited.size() > 1;
     if (needsMacro)
@@ -271,13 +276,14 @@ void EdgeBender::commit(PhoenixView& view, fla::CommandStack& commandStack)
     commandStack.breakMergeChain();
 
     // A reshaped shape belongs to the artwork it now covers.
-    if (_shape)
+    if (_shape && _moved)
         view.markShapeEdited(_shape);
 
     _grab = Grab::None;
     _shape = nullptr;
     _edited.clear();
     _moved = false;
+    _insertedOnPress = false;
     view.clearCaches();
     view.update();
 }
@@ -287,16 +293,20 @@ void EdgeBender::cancel(PhoenixView& view)
     if (_grab == Grab::None)
         return;
 
-    for (const Edited& edited : _edited)
+    if (_moved || _insertedOnPress)
     {
-        if (edited.edge)
-            edited.before.applyTo(*edited.edge, edited.pathIndex);
+        for (const Edited& edited : _edited)
+        {
+            if (edited.edge)
+                edited.before.applyTo(*edited.edge, edited.pathIndex);
+        }
+        view.clearCaches();
+        view.update();
     }
 
     _grab = Grab::None;
     _shape = nullptr;
     _edited.clear();
     _moved = false;
-    view.clearCaches();
-    view.update();
+    _insertedOnPress = false;
 }

@@ -77,6 +77,7 @@ const std::map<std::string, Hint>& table()
                 {{Shift, "Shift: keep to 45\xC2\xB0 steps"}, {Alt, "Alt: move one handle on its own"},
                     {Ctrl, "Ctrl: click to finish the path open (before one starts: Selection tool)"}},
                 true}},
+        {"Insert Point", {"Click a curve to insert a point, drag a new or existing point to move it", {}}},
         {"Add Anchor Point", {"Click a path to add a point", {}}},
         {"Delete Anchor Point", {"Click a point to remove it", {}}},
         {"Convert Anchor Point", {"Click a smooth point to make it a corner, drag one to pull out handles", {}}},

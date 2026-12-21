@@ -1,5 +1,6 @@
 #pragma once
 
+#include "edge_bend.h"
 #include "tool.h"
 
 #include "../edit/editable_path.h"
@@ -19,6 +20,8 @@ class Shape;
 /// The anchor point tools, in the pen's slot. They work on the shape
 /// under the cursor, whose anchors show as the cursor passes over it.
 ///
+/// - **Insert Point** (Shift+P): click a curve to add a point, or drag
+///   a new or existing point to reshape it.
 /// - **Add Anchor Point** (=): a click on a path puts an anchor there,
 ///   leaving the curve as it was.
 /// - **Delete Anchor Point** (-): a click on an anchor takes it out, the
@@ -32,6 +35,7 @@ class AnchorPointTool : public Tool
 public:
     enum class Mode
     {
+        Insert,
         Add,
         Delete,
         Convert
@@ -52,6 +56,8 @@ public:
 
     bool mouseRelease(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos) override;
 
+    bool keyPress(PhoenixView& view, QKeyEvent* event) override;
+
     void paintOverlay(PhoenixView& view, QPainter& painter, double scale) override;
 
     bool showsSelectionBounds() const override { return false; }
@@ -65,6 +71,7 @@ private:
     /// is none.
     bool pickShape(PhoenixView& view, const QPointF& documentPos);
     bool shapeStillThere() const;
+    EdgeBender::Probe probeInsert(PhoenixView& view, const QPointF& documentPos);
     /// The anchor nearest \a local within \a tolerance, on any path.
     bool anchorNear(const QPointF& local, double tolerance, fla::Edge*& edge, size_t& pathIndex,
         size_t& anchor) const;
@@ -80,7 +87,9 @@ private:
     const fla::Frame* _frame = nullptr;
     QTransform _toDocument;
 
-    /// Where on a path an anchor would go, for the add tool's marker.
+    EdgeBender _bender;
+
+    /// Where on a path an anchor would go.
     bool _hoverOnPath = false;
     QPointF _hoverPoint;
 

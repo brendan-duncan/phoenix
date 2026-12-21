@@ -267,6 +267,21 @@ TEST(applying_anchors_leaves_the_edges_other_paths_alone)
     CHECK(fla::EdgeWriter::writeEdge(*edge) == "!0 0|100 0!20 40|60 80");
 }
 
+TEST(inserting_a_point_invalidates_imported_geometry_and_keeps_path_styles)
+{
+    const std::string original = "!0 0S1FS2LS3|400 0";
+    auto edge = parseEdge(original);
+    CHECK(edge && edge->paths.size() == 1);
+    if (!edge || edge->paths.size() != 1)
+        return;
+    edge->data = original;
+    EditablePath path = EditablePath::fromPath(*edge->paths.front());
+    CHECK(path.splitSegment(0, 0.5) == 1);
+    path.applyTo(*edge);
+    CHECK(edge->data.empty());
+    CHECK(fla::EdgeWriter::writeEdge(*edge) == "!0 0S1FS2LS3|200 0|400 0");
+}
+
 TEST(an_empty_path_clears_the_edge)
 {
     std::unique_ptr<fla::Edge> edge = parseEdge("!0 0|100 0");

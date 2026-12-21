@@ -59,7 +59,8 @@ TEST(tool_hints_follow_the_faucet)
 TEST(every_toolbox_tool_has_a_hint)
 {
     for (const char* tool : {"Selection", "Subselection", "Free Transform", "Gradient Transform", "Lasso", "Polygon",
-             "Magic Wand", "Bone", "Bind", "Asset Warp", "3D Rotation", "3D Translation", "Pen", "Add Anchor Point",
+             "Magic Wand", "Bone", "Bind", "Asset Warp", "3D Rotation", "3D Translation", "Pen", "Insert Point",
+             "Add Anchor Point",
              "Delete Anchor Point", "Convert Anchor Point", "Text", "Line", "Rectangle", "Oval", "Rectangle Primitive",
              "Oval Primitive", "PolyStar", "Width", "Pencil", "Brush", "Nib Brush", "Ink Brush", "Paint Brush",
              "Paint Bucket", "Ink Bottle", "Eyedropper", "Eraser", "Hand", "Rotation", "Time Scrub", "Camera", "Zoom",
