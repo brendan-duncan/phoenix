@@ -40,7 +40,9 @@ public:
         /// A segment, which a drag bends.
         Curve,
         /// An end point, which a drag moves.
-        Corner
+        Corner,
+        InHandle,
+        OutHandle
     };
 
     /// What a press or a hover found under the cursor.
@@ -51,6 +53,7 @@ public:
         QTransform shapeToDocument;
         fla::Edge* edge = nullptr;
         size_t pathIndex = 0;
+        size_t anchorIndex = 0;
         size_t segment = 0;
         double t = 0.0;
         /// The anchor, for a corner, in the shape's own space.
@@ -71,7 +74,7 @@ public:
     /// split on a stationary click. Both move an existing corner as-is.
     void begin(PhoenixView& view, const Probe& probe, const QPointF& documentPos, Mode mode);
 
-    void update(PhoenixView& view, const QPointF& documentPos);
+    void update(PhoenixView& view, const QPointF& documentPos, bool breakTangent = false);
 
     /// Writes the gesture to the history as one undo step.
     void commit(PhoenixView& view, fla::CommandStack& commandStack);

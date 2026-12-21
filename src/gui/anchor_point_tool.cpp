@@ -59,17 +59,85 @@ bool AnchorPointTool::pickShape(PhoenixView& view, const QPointF& documentPos)
     return shapeStillThere();
 }
 
+bool AnchorPointTool::insertShapeValid(const PhoenixView& view) const
+{
+    // Hover can outlive the artwork when the playhead or document changes.
+    return (_bender.active() || (_insertRevision == view.revision() && _insertFrame == view.playheadFrame()))
+        && shapeStillThere();
+}
+
+EdgeBender::Probe AnchorPointTool::handleNear(const QPointF& documentPos, double tolerance) const
+{
+    EdgeBender::Probe best;
+    double nearest = tolerance;
+    double corner = tolerance;
+    const auto distance = [&](const fla::Point& point) {
+        const auto delta = _toDocument.map(toQ(point)) - documentPos;
+        return std::hypot(delta.x(), delta.y());
+    };
+    for (auto* edge : _shape->edges)
+    {
+        if (!edge || !edge->visible)
+            continue;
+        for (size_t p = 0; p < edge->paths.size(); ++p)
+        {
+            if (!edge->paths[p] || !edge->paths[p]->visible)
+                continue;
+            const auto path = fla::EditablePath::fromPath(*edge->paths[p]);
+            for (size_t i = 0; i < path.anchors.size(); ++i)
+            {
+                const auto& anchor = path.anchors[i];
+                corner = std::min(corner, distance(anchor.position));
+                const auto consider = [&](EdgeBender::Grab side, const fla::Point& handle) {
+                    const double d = distance(handle);
+                    if (d >= nearest)
+                        return;
+                    nearest = d;
+                    best.grab = side;
+                    best.shape = _shape;
+                    best.shapeToDocument = _toDocument;
+                    best.edge = edge;
+                    best.pathIndex = p;
+                    best.anchorIndex = i;
+                    best.position = handle;
+                };
+                if (anchor.hasInCurve())
+                    consider(EdgeBender::Grab::InHandle, anchor.inHandle);
+                if (anchor.hasOutCurve())
+                    consider(EdgeBender::Grab::OutHandle, anchor.outHandle);
+            }
+        }
+    }
+    // A short handle and its anchor may share the same pick radius.
+    return nearest < corner ? best : EdgeBender::Probe{};
+}
+
 EdgeBender::Probe AnchorPointTool::probeInsert(PhoenixView& view, const QPointF& documentPos)
 {
-    const HitResult hit = view.hitTest(documentPos, view.pickTolerance());
-    const EdgeBender::Probe probe = EdgeBender::probe(view, hit, documentPos);
+    const bool showing = insertShapeValid(view);
+    EdgeBender::Probe probe;
+    if (showing)
+        probe = handleNear(documentPos, kReach / std::max(view.zoom(), 1.0e-6));
+    if (!probe.shape)
+    {
+        const auto hit = view.hitTest(documentPos, view.pickTolerance());
+        probe = EdgeBender::probe(view, hit, documentPos);
+        // Keep the last outline visible across the gap to its handles.
+        if (probe.shape || !showing)
+        {
+            if (_shape != probe.shape)
+                view.update();
+            _shape = probe.shape;
+            _frame = hit.frame;
+            _toDocument = probe.shapeToDocument;
+            _insertRevision = view.revision();
+            _insertFrame = view.playheadFrame();
+        }
+    }
     const bool onCurve = probe.grab == EdgeBender::Grab::Curve;
     const QPointF point = toQ(probe.position);
-    if (_shape != probe.shape || _hoverOnPath != onCurve || (onCurve && _hoverPoint != point))
+    if (_hoverOnPath != onCurve || (onCurve && _hoverPoint != point))
         view.update();
-    _shape = probe.shape;
-    _frame = hit.frame;
-    _toDocument = probe.shapeToDocument;
     _hoverOnPath = onCurve;
     _hoverPoint = point;
     return probe;
@@ -123,6 +191,12 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
     {
         const auto probe = probeInsert(view, documentPos);
         _hoverOnPath = false;
+        if (!probe.shape)
+        {
+            _shape = nullptr;
+            _frame = nullptr;
+            view.update();
+        }
         _bender.begin(view, probe, documentPos, EdgeBender::Mode::InsertOnPress);
         return true;
     }
@@ -201,12 +275,11 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
 
 bool AnchorPointTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
-    (void)event;
     if (_mode == Mode::Insert)
     {
         if (_bender.active())
         {
-            _bender.update(view, documentPos);
+            _bender.update(view, documentPos, event->modifiers().testFlag(Qt::AltModifier));
             return true;
         }
         probeInsert(view, documentPos);
@@ -264,8 +337,11 @@ bool AnchorPointTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const 
 {
     if (_mode == Mode::Insert && event->button() == Qt::LeftButton)
     {
-        _bender.update(view, documentPos);
+        if (!_bender.active())
+            return true;
+        _bender.update(view, documentPos, event->modifiers().testFlag(Qt::AltModifier));
         _bender.commit(view, _commandStack);
+        _insertRevision = view.revision();
         probeInsert(view, documentPos);
         return true;
     }
@@ -299,32 +375,46 @@ bool AnchorPointTool::keyPress(PhoenixView& view, QKeyEvent* event)
     if (event->key() != Qt::Key_Escape || !_bender.active())
         return false;
     _bender.cancel(view);
+    _insertRevision = view.revision();
     return true;
 }
 
 void AnchorPointTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
 {
-    (void)view;
-    if (!shapeStillThere())
+    const bool insert = _mode == Mode::Insert;
+    if (insert ? !insertShapeValid(view) : !shapeStillThere())
         return;
     painter.save();
-    painter.setTransform(_toDocument, true);
+    // Paint in document space so grips stay the same size on scaled art.
+    const auto mapped = [&](const fla::Point& p) { return _toDocument.map(toQ(p)); };
     const double anchorSize = 3.0 * scale;
     for (const fla::Edge* edge : _shape->edges)
     {
-        for (size_t p = 0; edge && p < edge->paths.size(); ++p)
+        if (!edge || !edge->visible)
+            continue;
+        for (size_t p = 0; p < edge->paths.size(); ++p)
         {
-            if (!edge->paths[p])
+            if (!edge->paths[p] || !edge->paths[p]->visible)
                 continue;
             const fla::EditablePath path = fla::EditablePath::fromPath(*edge->paths[p]);
             for (const fla::Anchor& anchor : path.anchors)
             {
-                const QPointF at = toQ(anchor.position);
-                painter.setPen(QPen(QColor(120, 200, 255), 1.0 * scale));
+                const QPointF at = mapped(anchor.position);
+                const auto tangent = [&](const fla::Point& handle) {
+                    const auto tip = mapped(handle);
+                    painter.setPen(QPen(QColor(120, 200, 255), scale));
+                    painter.drawLine(at, tip);
+                    if (insert)
+                    {
+                        painter.setPen(QPen(QColor(20, 75, 145), scale));
+                        painter.setBrush(QColor(120, 200, 255));
+                        painter.drawEllipse(tip, 3.0 * scale, 3.0 * scale);
+                    }
+                };
                 if (anchor.hasInCurve())
-                    painter.drawLine(at, toQ(anchor.inHandle));
+                    tangent(anchor.inHandle);
                 if (anchor.hasOutCurve())
-                    painter.drawLine(at, toQ(anchor.outHandle));
+                    tangent(anchor.outHandle);
                 painter.setPen(QPen(QColor(0, 0, 0), 1.0 * scale));
                 painter.setBrush(QColor(255, 255, 255));
                 painter.drawRect(QRectF(at.x() - anchorSize, at.y() - anchorSize, anchorSize * 2.0, anchorSize * 2.0));
@@ -336,9 +426,10 @@ void AnchorPointTool::paintOverlay(PhoenixView& view, QPainter& painter, double 
         // Where the new anchor would go.
         painter.setPen(QPen(QColor(41, 128, 238), 1.5 * scale));
         painter.setBrush(Qt::NoBrush);
-        painter.drawEllipse(_hoverPoint, 4.0 * scale, 4.0 * scale);
-        painter.drawLine(_hoverPoint - QPointF(2.5 * scale, 0), _hoverPoint + QPointF(2.5 * scale, 0));
-        painter.drawLine(_hoverPoint - QPointF(0, 2.5 * scale), _hoverPoint + QPointF(0, 2.5 * scale));
+        const auto hover = _toDocument.map(_hoverPoint);
+        painter.drawEllipse(hover, 4.0 * scale, 4.0 * scale);
+        painter.drawLine(hover - QPointF(2.5 * scale, 0), hover + QPointF(2.5 * scale, 0));
+        painter.drawLine(hover - QPointF(0, 2.5 * scale), hover + QPointF(0, 2.5 * scale));
     }
     painter.restore();
 }

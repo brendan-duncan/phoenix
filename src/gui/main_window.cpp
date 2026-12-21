@@ -12166,7 +12166,7 @@ void MainWindow::setupToolBar()
             "clicking the first point closes the path, Enter finishes it open.",
             [this]() -> Tool* { return _penTool.get(); }),
         makeTool(ToolIcons::Tool::InsertPoint, "Insert Point", Qt::SHIFT | Qt::Key_P,
-            "Click a curve to insert a point. Drag a new or existing point to reshape the curve. Escape cancels a drag.",
+            "Click a curve to insert a point. Drag points or tangent handles to reshape it. Alt-drag a handle to adjust one side. Escape cancels a drag.",
             [this]() -> Tool* { return _insertPointTool.get(); }),
         makeTool(ToolIcons::Tool::AddAnchor, "Add Anchor Point", Qt::Key_Equal,
             "Click a path to add an anchor there, leaving the curve as it was.",

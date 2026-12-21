@@ -21,7 +21,7 @@ class Shape;
 /// under the cursor, whose anchors show as the cursor passes over it.
 ///
 /// - **Insert Point** (Shift+P): click a curve to add a point, or drag
-///   a new or existing point to reshape it.
+///   a new or existing point or a tangent handle to reshape it.
 /// - **Add Anchor Point** (=): a click on a path puts an anchor there,
 ///   leaving the curve as it was.
 /// - **Delete Anchor Point** (-): a click on an anchor takes it out, the
@@ -71,6 +71,8 @@ private:
     /// is none.
     bool pickShape(PhoenixView& view, const QPointF& documentPos);
     bool shapeStillThere() const;
+    bool insertShapeValid(const PhoenixView& view) const;
+    EdgeBender::Probe handleNear(const QPointF& documentPos, double tolerance) const;
     EdgeBender::Probe probeInsert(PhoenixView& view, const QPointF& documentPos);
     /// The anchor nearest \a local within \a tolerance, on any path.
     bool anchorNear(const QPointF& local, double tolerance, fla::Edge*& edge, size_t& pathIndex,
@@ -88,6 +90,8 @@ private:
     QTransform _toDocument;
 
     EdgeBender _bender;
+    unsigned _insertRevision = 0;
+    int _insertFrame = -1;
 
     /// Where on a path an anchor would go.
     bool _hoverOnPath = false;

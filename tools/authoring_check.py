@@ -67,6 +67,18 @@ def main():
     def capture(name, source):
         run('capture-window', source, '--out', OUT / f'{name}.png', '--steps', STEPS / f'{name}.steps')
 
+    # A quadratic from (40, 200) to (400, 200) with its control at (220, 20).
+    # Splitting halfway puts the new cubic handles at (160, 110) and (280, 110).
+    folder = OUT / 'tangents'
+    folder.mkdir(exist_ok=True)
+    doc = folder / 'DOMDocument.xml'
+    curve = ('<DOMLayer name="Curve"><frames><DOMFrame index="0"><elements>'
+             '<DOMShape isDrawingObject="true">' + STROKE +
+             '<edges><Edge strokeStyle="1" edges="!800 4000[4400 400 8000 4000"/></edges></DOMShape>'
+             '</elements></DOMFrame></frames></DOMLayer>')
+    doc.write_text(scene(curve).replace('width="112" height="72"', 'width="440" height="260"'), encoding='utf-8')
+    capture('tangents', doc)
+
     for name in ['rig', 'chain']:
         capture(name, LESSONS / '09-layer-parenting/start/DOMDocument.xml')
     for name, offsets in [('track', [0, 3, 6, 9]), ('correct', [0, 3, 32, 35])]:

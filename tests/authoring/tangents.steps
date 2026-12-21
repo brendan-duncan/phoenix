@@ -1,0 +1,22 @@
+tool "Insert Point"
+click 220,110
+expect Insert Point
+# A stationary handle click leaves the path and history alone.
+click 280,110
+expect Insert Point
+stroke 280,110 310,170 hold
+key Escape
+release
+expect Insert Point
+drag 280,110 280,170
+expect Move Handle
+# Rotating the outgoing handle turns the incoming one at its original length.
+drag 177.57,67.57 140,60 alt
+expect Move Handle
+# Alt leaves the opposite handle where it was.
+drag 280,170 300,150
+expect Move Handle
+menu Edit>Undo Move Handle
+menu Edit>Undo Move Handle
+menu Edit>Undo Move Handle
+expect Insert Point

@@ -149,6 +149,17 @@ void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& doc
         _grab = Grab::Corner;
         grabCorner(*probe.shape, probe.position);
     }
+    else if (probe.grab == Grab::InHandle || probe.grab == Grab::OutHandle)
+    {
+        // A handle belongs to one path, even at a shared corner.
+        if (probe.pathIndex >= probe.edge->paths.size() || !probe.edge->paths[probe.pathIndex])
+            return;
+        const auto path = fla::EditablePath::fromPath(*probe.edge->paths[probe.pathIndex]);
+        if (probe.anchorIndex >= path.anchors.size())
+            return;
+        _grab = probe.grab;
+        _edited.push_back({probe.edge, probe.pathIndex, path, path, probe.anchorIndex});
+    }
     else if (mode != Mode::Bend)
     {
         // Split the segment and drag the new point like any other corner.
@@ -190,7 +201,7 @@ void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& doc
         _grab = Grab::None;
 }
 
-void EdgeBender::update(PhoenixView& view, const QPointF& documentPos)
+void EdgeBender::update(PhoenixView& view, const QPointF& documentPos, bool breakTangent)
 {
     if (_grab == Grab::None)
         return;
@@ -225,6 +236,19 @@ void EdgeBender::update(PhoenixView& view, const QPointF& documentPos)
             continue;
         }
 
+        if (_grab == Grab::InHandle || _grab == Grab::OutHandle)
+        {
+            auto& anchor = edited.current.anchors[edited.anchorIndex];
+            if (breakTangent)
+                anchor.smooth = false;
+            // Keep the initial pointer offset when grabbing near a handle.
+            if (_grab == Grab::InHandle)
+                anchor.setInHandle({anchor.inHandle.x + delta.x(), anchor.inHandle.y + delta.y()});
+            else
+                anchor.setOutHandle({anchor.outHandle.x + delta.x(), anchor.outHandle.y + delta.y()});
+            continue;
+        }
+
         if (_bend)
             edited.current = _bend->apply(delta.x(), delta.y());
     }
@@ -255,7 +279,7 @@ void EdgeBender::commit(PhoenixView& view, fla::CommandStack& commandStack)
     }
 
     const char* gesture = _insertedOnPress ? "Insert Point" :
-        (_grab == Grab::Corner ? "Move Corner" : "Bend Edge");
+        _grab == Grab::Corner ? "Move Corner" : _grab == Grab::Curve ? "Bend Edge" : "Move Handle";
 
     const bool needsMacro = _edited.size() > 1;
     if (needsMacro)

@@ -2,6 +2,10 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.27.1
+
+- Drag the round tangent handles with Insert Point (Shift+P) to reshape a curve. Hold Alt to adjust one side independently, or press Escape to cancel the drag
+
 ## 0.27.0
 
 - Smart Rig builds joint sliders or an IK chain from layered symbols. Position controls over the stage and hide overlapping outlines with live joint patches
