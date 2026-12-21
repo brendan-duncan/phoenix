@@ -1,0 +1,3 @@
+dialog "Points in pixels=24,24 68,45" "Stabilize (apply inverse motion)=on" picture=build/track-guide.png press=OK
+menu Modify>Motion Path>Track Reference Video
+expect Track Scene Camera

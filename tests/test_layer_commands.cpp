@@ -495,3 +495,17 @@ TEST(layer_properties_edit_undoes_layer_settings)
     stack.redo();
     CHECK(!fla::layers::propagationOf(*layer).skew);
 }
+
+TEST(camera_matches_tracked_translation_turn_and_zoom)
+{
+    fla::camera::State camera;
+    const fla::Transform match(0, 2, -2, 0, 42, 58);
+    CHECK(fla::camera::matchView(match, 1280, 720, camera));
+    fla::Transform actual;
+    CHECK(fla::camera::view(camera, 0, 1280, 720, actual));
+    CHECK_NEAR(actual.tx, match.tx);
+    CHECK_NEAR(actual.ty, match.ty);
+    CHECK_NEAR(actual.m12, match.m12);
+    CHECK_NEAR(actual.m21, match.m21);
+    CHECK(!fla::camera::matchView(fla::Transform(1, 0, 0, -1, 0, 0), 1280, 720, camera));
+}

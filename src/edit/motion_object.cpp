@@ -1280,6 +1280,7 @@ std::vector<PropertyKey> keysOf(const std::string& xml, const std::string& id)
             PropertyKey key;
             double ignored = 0.0;
             key.time = element->DoubleAttribute("timevalue", 0.0);
+            key.roving = element->BoolAttribute("roving", false);
             if (!pair(element->Attribute("anchor"), ignored, key.value))
                 continue;
             if (!pair(element->Attribute("next"), key.nextTime, key.nextValue))
@@ -1352,11 +1353,50 @@ bool setKeysOf(std::string& xml, const std::string& id, const std::vector<Proper
         element->SetAttribute("anchor", ("0," + number(key.value)).c_str());
         element->SetAttribute("next", (number(key.nextTime) + "," + number(key.nextValue)).c_str());
         element->SetAttribute("previous", (number(key.previousTime) + "," + number(key.previousValue)).c_str());
-        element->SetAttribute("roving", "0");
+        element->SetAttribute("roving", key.roving ? "1" : "0");
         element->SetAttribute("timevalue", number(key.time).c_str());
         property->InsertEndChild(element);
     }
     xml = print(document);
+    return true;
+}
+
+bool roving(const std::string& xml)
+{
+    const auto keys = keysOf(xml, "Motion_X");
+    return keys.size() > 2 && std::all_of(keys.begin()+1, keys.end()-1, [](const auto& k) { return k.roving; });
+}
+
+bool moveSpatial(std::string& xml, size_t index, int side, double dx, double dy)
+{
+    auto x = keysOf(xml, "Motion_X"), y = keysOf(xml, "Motion_Y");
+    if (x.size() != y.size() || index >= x.size() || !std::isfinite(dx) || !std::isfinite(dy) ||
+        (side < 0 && !index) || (side > 0 && index+1 == x.size()))
+        return false;
+    for (size_t i = 0; i < x.size(); ++i)
+        if (x[i].time != y[i].time || (i && x[i].time <= x[i-1].time))
+            return false;
+    auto move = [&](auto& keys, double delta) {
+        auto& k = keys[index];
+        if (side <= 0)
+            k.previousValue += delta;
+        if (side >= 0)
+            k.nextValue += delta;
+        if (!side)
+            k.value += delta;
+        else if (side < 0)
+            k.previousTime = (keys[index-1].time - k.time) / 3;
+        else
+            k.nextTime = (keys[index+1].time - k.time) / 3;
+    };
+    move(x, dx);
+    move(y, dy);
+    auto after = xml;
+    if (!setKeysOf(after, "Motion_X", x) || !setKeysOf(after, "Motion_Y", y))
+        return false;
+    if (roving(after) && !editPath(after, PathEdit::Space))
+        return false;
+    xml.swap(after);
     return true;
 }
 
@@ -1391,7 +1431,12 @@ bool editPath(std::string& xml, PathEdit edit, double tolerance)
             return false;
     }
     const size_t n = x.size();
-    if (edit == PathEdit::Space)
+    const bool toggle = edit == PathEdit::ToggleRoving;
+    const bool enabled = toggle && !roving(xml);
+    if (toggle)
+        for (size_t i = 1; i+1 < n; ++i)
+            x[i].roving = y[i].roving = enabled;
+    if (edit == PathEdit::Space || enabled)
     {
         std::vector<double> length(n);
         for (size_t i = 1; i < n; ++i)
@@ -1441,7 +1486,7 @@ bool editPath(std::string& xml, PathEdit edit, double tolerance)
                 key.nextValue = key.value + slope * key.nextTime;
             }
     }
-    else
+    else if (edit == PathEdit::Reduce)
     {
         // Only linear segments. Comparing all source key times bounds
         // the error everywhere on each of the original straight pieces.
@@ -1492,6 +1537,8 @@ bool editPath(std::string& xml, PathEdit edit, double tolerance)
     }
     std::string copy = xml;
     if (!setKeysOf(copy, "Motion_X", x) || !setKeysOf(copy, "Motion_Y", y))
+        return false;
+    if (edit == PathEdit::Smooth && roving(copy) && !editPath(copy, PathEdit::Space))
         return false;
     xml.swap(copy);
     return true;

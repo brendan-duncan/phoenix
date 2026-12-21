@@ -669,6 +669,11 @@ const std::vector<Type>& types()
 
 const Type* type(const std::string& id)
 {
+    if (id == "compound")
+    {
+        static const Type compound{"compound", "Compound", "Utility", "A group of effects with exposed settings."};
+        return &compound;
+    }
     for (const Type& each : types())
         if (each.id == id)
             return &each;
@@ -701,6 +706,13 @@ Node make(const std::string& id, int nodeId, double x, double y, int seed)
 
 std::vector<std::string> inputNames(const Node& node)
 {
+    if (node.type() == "compound")
+    {
+        std::vector<std::string> names;
+        for (int i = 0; i < std::min(256, node.inputCount); ++i)
+            names.push_back(node.applied.valueAt("port" + std::to_string(i), 0, "Input"));
+        return names;
+    }
     const Type* t = type(node.type());
     if (!t)
         return {};
@@ -791,13 +803,190 @@ void blend(const Image& over, Image& under, const std::string& mode, double opac
 // ---------------------------------------------------------------------------
 // Working it out
 
+namespace {
+
+struct Recipe
+{
+    int exit = 0;
+    std::vector<std::pair<int,int>> inputs;
+
+    bool inspect(const Graph& part)
+    {
+        if (part.nodes.size() < 2 || part.nodes.size() > 128)
+            return false;
+        for (const auto& node : part.nodes)
+        {
+            const auto* kind = type(node.type());
+            if (!kind || kind->category == "Input" || node.type() == "compound" || !kind->hasOutput)
+                return false;
+            if (std::none_of(part.links.begin(), part.links.end(), [&](const auto& link) { return link.from == node.id; }))
+            {
+                if (exit)
+                    return false;
+                exit = node.id;
+            }
+            const auto ports = inputNames(node);
+            for (int i = 0; i < static_cast<int>(ports.size()); ++i)
+                if (!part.linkInto(node.id, i))
+                    inputs.emplace_back(node.id, i);
+        }
+        return exit && inputs.size() <= 256;
+    }
+};
+
+std::string keyOf(const Node& node, const std::string& name)
+{
+    return std::to_string(node.id) + "." + name;
+}
+
+bool readPart(const Node& wrapper, Graph& part, Recipe& recipe)
+{
+    const auto entry = wrapper.applied.params.find("recipe");
+    return wrapper.type() == "compound" && entry != wrapper.applied.params.end() &&
+        decode(entry->second, part) && recipe.inspect(part);
+}
+
+std::unique_ptr<Graph> unpacked(const Graph& graph)
+{
+    std::unique_ptr<Graph> copy;
+    for (const auto& node : graph.nodes)
+        if (node.type() == "compound" && !node.bypassed())
+        {
+            if (!copy)
+                copy = std::make_unique<Graph>(graph);
+            expand(*copy, node.id);
+        }
+    return copy;
+}
+
+} // namespace
+
+std::vector<behaviors::ParamSpec> settings(const Node& node)
+{
+    const auto* kind = type(node.type());
+    if (node.type() != "compound")
+        return kind ? kind->params : std::vector<behaviors::ParamSpec>();
+    std::vector<behaviors::ParamSpec> result;
+    Graph part;
+    Recipe recipe;
+    if (readPart(node, part, recipe))
+        for (const auto& member : part.nodes)
+            for (auto spec : type(member.type())->params)
+            {
+                spec.name = keyOf(member, spec.name);
+                spec.label = title(member) + " / " + spec.label;
+                result.push_back(std::move(spec));
+            }
+    return result;
+}
+
+int collapse(Graph& graph, const std::vector<int>& ids, const std::string& label)
+{
+    Graph part;
+    for (const auto& node : graph.nodes)
+        if (std::find(ids.begin(), ids.end(), node.id) != ids.end())
+            part.nodes.push_back(node);
+    for (const auto& link : graph.links)
+        if (part.node(link.from) && part.node(link.to))
+            part.links.push_back(link);
+    Recipe recipe;
+    if (!recipe.inspect(part))
+        return 0;
+    const auto* out = part.node(recipe.exit);
+    Node wrapper = make("compound", out->id, out->x, out->y);
+    wrapper.label = label;
+    wrapper.applied.params["recipe"] = encode(part);
+    wrapper.inputCount = static_cast<int>(recipe.inputs.size());
+    for (int i = 0; i < wrapper.inputCount; ++i)
+    {
+        const auto [id, port] = recipe.inputs[i];
+        const auto* n = part.node(id);
+        wrapper.applied.params["port" + std::to_string(i)] = title(*n) + " / " + inputNames(*n)[port];
+    }
+    for (const auto& n : part.nodes)
+        for (const auto& [name, value] : n.applied.params)
+            wrapper.applied.params[keyOf(n, name)] = value;
+    std::vector<Link> links;
+    for (auto link : graph.links)
+    {
+        if (part.node(link.from))
+        {
+            if (part.node(link.to))
+                continue;
+            if (link.from != out->id)
+                return 0;
+        }
+        else if (part.node(link.to))
+        {
+            const auto it = std::find(recipe.inputs.begin(), recipe.inputs.end(), std::make_pair(link.to, link.input));
+            if (it == recipe.inputs.end())
+                return 0;
+            link.input = static_cast<int>(it - recipe.inputs.begin());
+            link.to = out->id;
+        }
+        links.push_back(link);
+    }
+    for (const auto& n : part.nodes)
+        graph.remove(n.id);
+    graph.nodes.push_back(std::move(wrapper));
+    graph.links = std::move(links);
+    return out->id;
+}
+
+bool expand(Graph& graph, int id)
+{
+    const Node* wrapper = graph.node(id);
+    Graph part;
+    Recipe recipe;
+    if (!wrapper || !readPart(*wrapper, part, recipe))
+        return false;
+    const auto* out = part.node(recipe.exit);
+    const double dx = wrapper->x - out->x, dy = wrapper->y - out->y;
+    std::map<int,int> ids;
+    int next = graph.newId();
+    for (auto& n : part.nodes)
+    {
+        ids[n.id] = n.id == recipe.exit ? id : next++;
+        n.x += dx;
+        n.y += dy;
+        for (const auto& spec : type(n.type())->params)
+        {
+            auto it = wrapper->applied.params.find(keyOf(n, spec.name));
+            if (it != wrapper->applied.params.end())
+                n.applied.params[spec.name] = it->second;
+        }
+    }
+    for (const auto& link : graph.links)
+        if (link.to == id && static_cast<size_t>(link.input) >= recipe.inputs.size())
+            return false;
+    for (auto& link : graph.links)
+        if (link.to == id)
+        {
+            const auto [member, input] = recipe.inputs[link.input];
+            link.to = ids.at(member);
+            link.input = input;
+        }
+    for (auto& n : part.nodes)
+    {
+        n.id = ids.at(n.id);
+        if (n.id == id)
+            *graph.node(id) = std::move(n);
+        else
+            graph.nodes.push_back(std::move(n));
+    }
+    for (const auto& link : part.links)
+        graph.links.push_back({ids.at(link.from), ids.at(link.to), link.input});
+    return true;
+}
+
 Evaluation::Evaluation(const Graph& graph, const Context& context)
-    : _graph(graph)
+    : _expanded(unpacked(graph))
+    , _graph(_expanded ? *_expanded : graph)
     , _context(context)
 {
-    for (int id : graph.reaching())
+    for (int id : _graph.reaching())
     {
-        const Node* node = graph.node(id);
+        const Node* node = _graph.node(id);
         if (!node || node->type() != "layer")
             continue;
         const std::string name = node->applied.valueAt("layer", context.frame, std::string());

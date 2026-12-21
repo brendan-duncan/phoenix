@@ -2,6 +2,7 @@
 
 #include <QWidget>
 #include <QImage>
+#include <QPointer>
 
 #include <functional>
 
@@ -9,6 +10,7 @@ class QLabel;
 class QSlider;
 class QTreeWidget;
 class JoystickPad;
+class StageControl;
 
 namespace fla {
 class CommandStack;
@@ -43,6 +45,8 @@ public:
 
     void refresh();
     void capturePoses();
+    void showStageControl(QWidget* stage);
+    bool stageControlVisible() const;
 
 private:
     int currentController() const;
@@ -58,6 +62,7 @@ private:
     void startDrag();
     void endDrag(double x, double y);
 
+    QPointer<StageControl> _stageControl;
     ControllersLinks _links;
     QTreeWidget* _list;
     QWidget* _sliderRow;

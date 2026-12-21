@@ -3933,6 +3933,46 @@ void PhoenixView::drawTimeline(QPainter& painter, const fla::Timeline* timeline,
         else if (layer->layerType == fla::Layer::Type::Normal)
         {
             drawLayer(painter, layer, loopType, firstFrame, nullptr);
+            // Cover just the front limb's line where the rear limb has fill.
+            // Draw both passes at the current pose, including nested symbols.
+            if (_renderPass == RenderPass::All && !_effectsOff && !_onlyLayer &&
+                i + 1 < static_cast<int>(timeline->layers.size()) && (!ranged || i + 1 < _rangeTo))
+            {
+                const auto* rear = timeline->layers[i + 1];
+                if (!rear || rear->layerType != fla::Layer::Type::Normal || rear->parentLayer != layer->parentLayer ||
+                    !shown(rear) || (_graphTimeline == timeline && _graphLayers.contains(rear) != _graphKeep) ||
+                    std::none_of(rear->extraAttributes.begin(), rear->extraAttributes.end(), [&](const auto& a) {
+                        return a.first == "phoenixJointPatch" && a.second == layer->name;
+                    }))
+                    continue;
+                auto pass = [&](const fla::Layer* part, RenderPass mode) {
+                    QScopedValueRollback<RenderPass> scoped(_renderPass, mode);
+                    QImage image(devicePixels(painter.device()), QImage::Format_ARGB32_Premultiplied);
+                    if (!image.isNull())
+                    {
+                        image.setDevicePixelRatio(painter.device()->devicePixelRatioF());
+                        image.fill(Qt::transparent);
+                        QPainter into(&image);
+                        into.setRenderHints(painter.renderHints());
+                        into.setTransform(painter.transform());
+                        drawLayer(into, part, loopType, firstFrame, nullptr);
+                    }
+                    return image;
+                };
+                QImage patch = pass(rear, RenderPass::Color);
+                const auto ink = pass(layer, RenderPass::Lines);
+                if (!patch.isNull() && !ink.isNull())
+                {
+                    QPainter clip(&patch);
+                    clip.setCompositionMode(QPainter::CompositionMode_DestinationIn);
+                    clip.drawImage(0, 0, ink);
+                    clip.end();
+                    painter.save();
+                    painter.resetTransform();
+                    painter.drawImage(0, 0, patch);
+                    painter.restore();
+                }
+            }
         }
         else if (layer->layerType == fla::Layer::Type::Folder)
         {
@@ -4845,6 +4885,29 @@ std::vector<PhoenixView::MotionPath> PhoenixView::motionPaths()
             const fla::MotionState state = motion->at(k, rate);
             path.points.push_back(pivot + QPointF(state.x - here.start.x, state.y - here.start.y));
         }
+        if (const auto* xml = fla::timeline::motionOf(*here.frame))
+        {
+            auto x = fla::motion::keysOf(*xml, "Motion_X"), y = fla::motion::keysOf(*xml, "Motion_Y");
+            if (x.size() == y.size() && std::equal(x.begin(), x.end(), y.begin(),
+                    [](const auto& a, const auto& b) { return a.time == b.time; }))
+            {
+                const auto offset = pivot - QPointF(here.start.x, here.start.y);
+                for (size_t i = 0; i < x.size(); ++i)
+                {
+                    const QPointF at = offset + QPointF(x[i].value, y[i].value);
+                    if (i)
+                        path.handles.push_back({at, at, i, 0});
+                    auto handle = [&](QPointF p, int side) {
+                        if (QLineF(at, offset+p).length() * _zoom > 6)
+                            path.handles.push_back({at, offset+p, i, side});
+                    };
+                    if (i)
+                        handle({x[i].previousValue, y[i].previousValue}, -1);
+                    if (i+1 < x.size())
+                        handle({x[i].nextValue, y[i].nextValue}, 1);
+                }
+            }
+        }
         // The frames with keyframes.
         const double frames = motion->frames(rate);
         for (double time : motion->keyTimes())
@@ -4865,6 +4928,20 @@ bool PhoenixView::beginMotionPathDrag(const QPointF& documentPos)
     const double reach = 5.0 / std::max(_zoom, 1.0e-6);
     for (const MotionPath& path : motionPaths())
     {
+        const auto* owner = dynamic_cast<const fla::Layer*>(path.frame->parent);
+        if (!owner || owner->isLocked())
+            continue;
+        const MotionPath::Handle* handle = nullptr;
+        double closest = reach;
+        for (const auto& h : path.handles)
+        {
+            double d = QLineF(h.point, documentPos).length();
+            if (d <= closest)
+            {
+                closest = d;
+                handle = &h;
+            }
+        }
         // The nearest point of the path within reach, keyframes first.
         int hit = -1;
         double best = reach;
@@ -4883,9 +4960,14 @@ bool PhoenixView::beginMotionPathDrag(const QPointF& documentPos)
                 }
             }
         }
-        if (hit < 0)
+        if (hit < 0 && !handle)
             continue;
         _pathDrag = PathDrag();
+        if (handle)
+        {
+            _pathDrag.spatial = static_cast<int>(handle->index);
+            _pathDrag.side = handle->side;
+        }
         _pathDrag.element = path.element;
         _pathDrag.frame = path.frame;
         _pathDrag.index = hit;
@@ -4913,6 +4995,14 @@ void PhoenixView::dragMotionPath(const QPointF& documentPos)
     const double rate = _flaDocument && _flaDocument->document && _flaDocument->document->frameRate > 0.0
         ? _flaDocument->document->frameRate : 24.0;
     const QPointF delta = documentPos - _pathDrag.grab;
+    if (_pathDrag.spatial >= 0)
+    {
+        fla::motion::moveSpatial(*xml, _pathDrag.spatial, _pathDrag.side, delta.x(), delta.y());
+        invalidateBounds();
+        update();
+        return;
+    }
+    const bool roving = fla::motion::roving(*xml);
     const double frames = motion.frames(rate);
     const double time = frames > 0.0 ? motion.duration() * _pathDrag.index / frames : 0.0;
     const fla::MotionState state = motion.at(_pathDrag.index, rate);
@@ -4938,6 +5028,8 @@ void PhoenixView::dragMotionPath(const QPointF& documentPos)
         const double last = frames > 0.0 ? motion.duration() * (frame->duration - 1) / frames : motion.duration();
         fla::motion::bend(*xml, time, last, state.x + delta.x(), state.y + delta.y());
     }
+    if (roving)
+        fla::motion::editPath(*xml, fla::motion::PathEdit::Space);
     invalidateBounds();
     update();
 }
@@ -4956,7 +5048,7 @@ void PhoenixView::endMotionPathDrag(bool commit)
     _pathDrag = PathDrag();
     if (commit && _commandStack && children != drag.children)
     {
-        const char* name = drag.index == 0 || drag.key ? "Move Path Keyframe" : "Bend Motion Path";
+        const char* name = drag.side ? "Move Path Tangent" : drag.spatial >= 0 || drag.index == 0 || drag.key ? "Move Path Keyframe" : "Bend Motion Path";
         auto* command = new fla::CompoundCommand(name);
         command->addCommand(fla::CommandPtr(new fla::SetElementTransformCommand(element, drag.transform, transform, name)));
         command->addCommand(fla::CommandPtr(new fla::SetPropertyCommand<std::vector<std::string>>(
@@ -6445,7 +6537,7 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
                 // neither looked up nor kept.
                 // A behavior's copies look different from one another, so
                 // none is kept for the next paint.
-                const bool cacheable = !_maskPass && _frameOverride < 0 && _sampleFrame < 0 && !_movie &&
+                const bool cacheable = _renderPass == RenderPass::All && !_maskPass && _frameOverride < 0 && _sampleFrame < 0 && !_movie &&
                     _templateStack.empty() && !asCopy && casters.empty();
                 const auto cached = cacheable ? _filterCache.find(instance) : _filterCache.end();
                 const auto sameLinear = [](const QTransform& a, const QTransform& b) {
@@ -8480,7 +8572,7 @@ bool PhoenixView::stampCopies(QPainter& painter, const fla::SymbolInstance& inst
     // its scripts leave it, so its copies are drawn one by one there.
     const bool clip = instance.symbolType == fla::SymbolType::MovieClip;
     if (copies.size() < kFewest || fastCopiesOff() || !symbol || (instance.symbolType != fla::SymbolType::Graphic && !clip) || (clip && _movie) ||
-        _maskPass || _warping || _outlineColor.isValid() || !_templateStack.empty() || symbol->scale9 ||
+        _renderPass != RenderPass::All || _maskPass || _warping || _outlineColor.isValid() || !_templateStack.empty() || symbol->scale9 ||
         !instance.otherSymbolType.empty())
         return false;
     // Only what a picture of it, faded, shows the same; the rest are drawn
@@ -11305,6 +11397,18 @@ void PhoenixView::drawToolOverlay(QPainter& painter)
             painter.setPen(QPen(path.color, 1.0 * scale));
             painter.setBrush(theme::color("stage.handleFill"));
             painter.drawRect(QRectF(path.points[key].x() - r, path.points[key].y() - r, 2.0 * r, 2.0 * r));
+        }
+        painter.setPen(QPen(path.color, scale));
+        painter.setBrush(theme::color("stage.handleFill"));
+        for (const auto& h : path.handles)
+        {
+            if (h.side)
+            {
+                painter.drawLine(h.origin, h.point);
+                painter.drawEllipse(h.point, 3.5 * scale, 3.5 * scale);
+            }
+            else
+                painter.drawRect(QRectF(h.point.x()-3*scale, h.point.y()-3*scale, 6*scale, 6*scale));
         }
         if (path.current >= 0 && path.current < static_cast<int>(path.points.size()))
         {

@@ -9,6 +9,8 @@
 
 #include "../data/timeline.h"
 #include <QCheckBox>
+#include <QFrame>
+#include <QToolButton>
 #include <QListWidget>
 #include <QSettings>
 #include <QBuffer>
@@ -178,6 +180,8 @@ constexpr int BindingRole = Qt::UserRole + 1;
 /// Each property as the panel names it.
 QString propertyLabel(const std::string& property)
 {
+    if (property == "jointTurn")
+        return "Joint rotation";
     if (property == "x") return "X";
     if (property == "y") return "Y";
     if (property == "rotation") return "Rotation";
@@ -213,6 +217,122 @@ QString bindingText(const fla::controllers::Controller& controller, const fla::c
 using Attributes = std::vector<std::pair<std::string, std::string>>;
 
 } // namespace
+
+// A child of the view, never part of a rendered frame. Keep the control
+// within reach after a dock change or a resize.
+class StageControl : public QFrame
+{
+public:
+    explicit StageControl(QWidget* stage) : QFrame(stage)
+    {
+        setObjectName("stageController");
+        setAutoFillBackground(true);
+        setFrameShape(QFrame::StyledPanel);
+        setFixedWidth(192);
+        auto* layout = new QVBoxLayout(this);
+        layout->setContentsMargins(6, 6, 6, 6);
+        auto* header = new QHBoxLayout;
+        auto* grip = new QLabel(":::");
+        grip->setAttribute(Qt::WA_TransparentForMouseEvents);
+        grip->setMinimumWidth(20);
+        header->addWidget(grip);
+        names = new QComboBox;
+        names->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+        header->addWidget(names, 1);
+        auto* close = new QToolButton;
+        close->setText("x");
+        close->setToolTip("Hide stage controller");
+        connect(close, &QToolButton::clicked, this, &QWidget::hide);
+        header->addWidget(close);
+        layout->addLayout(header);
+        pad = new JoystickPad(this);
+        pad->setObjectName("stageJoystick");
+        pad->setFixedHeight(150);
+        slider = new QSlider(Qt::Horizontal);
+        slider->setObjectName("stageJointSlider");
+        slider->setRange(0, 1000);
+        layout->addWidget(pad);
+        layout->addWidget(slider);
+        setToolTip("Drag the left grip to move this controller");
+        stage->installEventFilter(this);
+        move(16, 16);
+    }
+    void place(QPoint p)
+    {
+        move(std::clamp(p.x(), 0, std::max(0, parentWidget()->width() - width())),
+            std::clamp(p.y(), 0, std::max(0, parentWidget()->height() - height())));
+    }
+    bool eventFilter(QObject* object, QEvent* event) override
+    {
+        if (object == parentWidget() && event->type() == QEvent::Resize)
+            place(pos());
+        return QFrame::eventFilter(object, event);
+    }
+    void mousePressEvent(QMouseEvent* e) override { grab = e->pos(); }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (e->buttons() & Qt::LeftButton)
+            place(pos() + e->pos() - grab);
+    }
+    void sync(const std::vector<fla::controllers::Controller>& list, int index)
+    {
+        const QSignalBlocker block(names), quiet(slider);
+        names->clear();
+        for (const auto& c : list)
+            names->addItem(QString::fromStdString(c.name));
+        if (index < 0 || index >= names->count())
+        {
+            hide();
+            return;
+        }
+        names->setCurrentIndex(index);
+        const auto& c = list[index];
+        pad->setVisible(c.joystick);
+        slider->setVisible(!c.joystick);
+        slider->setValue(int(std::clamp(c.value, 0.0, 1.0) * 1000));
+        pad->setPosition(c.value, c.valueY);
+        setFixedHeight(sizeHint().height());
+        place(pos());
+    }
+    QPoint grab;
+    QComboBox* names;
+    JoystickPad* pad;
+    QSlider* slider;
+};
+
+bool ControllersPanel::stageControlVisible() const
+{
+    return _stageControl && !_stageControl->isHidden();
+}
+
+void ControllersPanel::showStageControl(QWidget* stage)
+{
+    if (!stage)
+        return;
+    if (!_stageControl)
+    {
+        _stageControl = new StageControl(stage);
+        auto* control = _stageControl.data();
+        connect(this, &QObject::destroyed, control, &QObject::deleteLater);
+        connect(control->names, &QComboBox::currentIndexChanged, this, [this](int index) {
+            if (index >= 0)
+                _list->setCurrentItem(_list->topLevelItem(index));
+        });
+        connect(control->slider, &QSlider::sliderPressed, this, &ControllersPanel::startDrag);
+        connect(control->slider, &QSlider::valueChanged, this, &ControllersPanel::moved);
+        connect(control->slider, &QSlider::sliderReleased, this, [this, control]() {
+            endDrag(control->slider->value() / 1000.0, 0.5);
+        });
+        control->pad->pressed = _pad->pressed;
+        control->pad->moved = _pad->moved;
+        control->pad->released = _pad->released;
+    }
+    refresh();
+    if (currentController() < 0)
+        return modal::information(this, "Stage Controller", "Capture poses or create a controller first.");
+    _stageControl->show();
+    _stageControl->raise();
+}
 
 ControllersPanel::ControllersPanel(ControllersLinks links, QWidget* parent)
     : QWidget(parent)
@@ -275,6 +395,8 @@ ControllersPanel::ControllersPanel(ControllersLinks links, QWidget* parent)
         const std::vector<fla::controllers::Controller> list = document ? fla::controllers::load(*document)
                                                                          : std::vector<fla::controllers::Controller>();
         const bool valid = index >= 0 && index < static_cast<int>(list.size());
+        if (_stageControl)
+            _stageControl->sync(list, index);
         const bool joystick = valid && list[static_cast<size_t>(index)].joystick;
         _sliderRow->setVisible(!joystick);
         _pad->setVisible(joystick);

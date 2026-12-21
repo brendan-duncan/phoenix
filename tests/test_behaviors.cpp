@@ -1560,6 +1560,16 @@ TEST(animation_layers_and_two_point_constraint_follow_keyed_sources)
     layer.params["offset"] = "2";
     auto mixed = one(engine, {layer, layer}, moment);
     CHECK(near(mixed.y, 80) && near(mixed.rotation, 24));
+    auto timed = layer;
+    timed.params["clipStart"] = "6";
+    timed.params["clipLength"] = "8";
+    CHECK(near(one(engine, {timed}, moment).y, 15));
+    timed.params["fade"] = "4";
+    CHECK(near(one(engine, {timed}, moment).y, 7.5));
+    timed.params["clipLength"] = "5";
+    CHECK(one(engine, {timed}, moment).none());
+    timed.params["clipStart"] = "12";
+    CHECK(one(engine, {timed}, moment).none());
     auto solo = layer;
     solo.params["solo"] = "true";
     CHECK(near(one(engine, {layer, solo}, moment).y, 40));

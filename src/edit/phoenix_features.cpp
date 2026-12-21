@@ -67,6 +67,7 @@ const std::vector<Feature>& all()
             {"phoenixTemplate", "phoenixPin"}},
         {"master-controllers", "Master controllers", "the properties as keyed, without the sliders",
             {"phoenixControllers"}},
+        {"joint-patches", "Live joint patches", "the original outlines at overlapping joints", {"phoenixJointPatch"}},
         {"drawing-marks", "Drawing marks", "the drawings without their marks", {"phoenixDrawingMark"}},
         {"3d-rotation", "3D rotation and depth", "the movie clips flat, without their 3D turn, lighting, shadows or depth",
             {"phoenixRotationX", "phoenixRotationY", "phoenixZ", "phoenixPerspectiveAngle", "phoenixLight", "phoenixDepthOfField",

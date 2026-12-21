@@ -87,6 +87,10 @@ void setDepth(std::vector<std::pair<std::string, std::string>>& attributes, doub
 /// behind the camera and so not seen.
 bool view(const State& state, double depth, double width, double height, Transform& out);
 
+/// Solve a camera whose depth-zero image maps by the given similarity.
+/// Reject perspective, reflections, shear, or a zoom the camera cannot represent.
+bool matchView(const Transform& matrix, double width, double height, State& state);
+
 /// A new camera layer for \a timeline, \a frames long, at rest. The caller
 /// owns it.
 Layer* newCameraLayer(const Timeline& timeline, int frames, double width, double height);

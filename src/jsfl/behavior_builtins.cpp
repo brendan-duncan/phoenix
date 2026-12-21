@@ -342,6 +342,9 @@ behavior({
     params: {
         solo: { label: "Solo", type: "checkbox", value: false },
         target: { label: "Motion source", type: "object", value: "" },
+        clipStart: { label: "First frame (0 follows span)", value: 0, min: 0, max: 1000000 },
+        clipLength: { label: "Duration (0 to end)", value: 0, min: 0, max: 1000000 },
+        fade: { label: "Fade at ends (frames)", value: 0, min: 0, max: 10000 },
         mix: { label: "Blend", choices: ["Add", "Replace"] },
         channels: { label: "Channels", choices: ["All", "Position", "Rotation", "Scale", "Alpha"] },
         weight: { label: "Weight (%)", value: 100, min: 0, max: 100 },
@@ -350,7 +353,10 @@ behavior({
         mirror: { label: "Mirror movement", type: "checkbox", value: false }
     },
     evaluate: function(ctx, p) {
-        var frame = ctx.start + Math.round((ctx.frame - ctx.start) * p.rate / 100) - p.offset;
+        var first = p.clipStart > 0 ? Math.round(p.clipStart) - 1 : ctx.start;
+        var elapsed = ctx.frame - first;
+        if (elapsed < 0 || (p.clipLength > 0 && elapsed >= p.clipLength)) return {};
+        var frame = ctx.start + Math.round(elapsed * p.rate / 100) - p.offset;
         var source = ctx.other(p.target, frame);
         var start = ctx.other(p.target, ctx.start);
         if (!source || !start || !p.weight) return {};
@@ -361,6 +367,10 @@ behavior({
             alpha: ctx.keyed.alpha * ctx.current.alpha
         } : start;
         var d = {}, w = p.weight / 100, sign = p.mirror ? -1 : 1;
+        if (p.fade > 0) {
+            var remaining = p.clipLength > 0 ? p.clipLength - 1 - elapsed : ctx.end - ctx.frame;
+            w *= Math.max(0, Math.min(1, elapsed / p.fade, remaining / p.fade));
+        }
         function factor(v, b) { return Math.abs(b) < 0.00001 ? 1 : 1 + w * (v / b - 1); }
         if (p.channels === "All" || p.channels === "Position") {
             d.x = sign * w * (source.x - base.x);

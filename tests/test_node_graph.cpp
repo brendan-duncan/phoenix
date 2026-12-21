@@ -313,3 +313,30 @@ TEST(time_nodes_show_another_frame)
     Evaluation evaluation(graph, f.context);
     CHECK(pixel(evaluation.output(), 1, 1) == kRed && f.framesDrawn[0] == 0);
 }
+
+TEST(compound_nodes_preserve_ports_parameters_and_pixels)
+{
+    Fixture f;
+    Graph graph = starter();
+    const int source = graph.nodes.front().id;
+    const int output = graph.output();
+    graph.nodes.push_back(make("blur", 3, 0, 0));
+    graph.nodes.push_back(make("glow", 4, 200, 0));
+    CHECK(graph.connect(source, 3, 0));
+    CHECK(graph.connect(3, 4, 0));
+    CHECK(graph.connect(4, output, 0));
+    graph.node(3)->applied.setKey("radius", 0, "2");
+    const auto expected = Evaluation(graph, f.context).output();
+    CHECK(collapse(graph, {3, 4}, "Soft") == 4);
+    CHECK(graph.nodes.size() == 3 && graph.linkInto(4, 0)->from == source);
+    CHECK(!settings(*graph.node(4)).empty());
+    Graph copy;
+    CHECK(decode(encode(graph), copy));
+    CHECK(Evaluation(copy, f.context).output().pixels == expected.pixels);
+    copy.node(4)->applied.params["3.radius"] = "7";
+    CHECK(expand(copy, 4));
+    CHECK(copy.nodes.size() == 4 && copy.linkInto(output, 0)->from == 4);
+    const auto* inner = copy.node(copy.linkInto(4, 0)->from);
+    CHECK(inner && inner->applied.number("radius", 0) == 7);
+    CHECK(!collapse(copy, {4, output}, "Bad"));
+}

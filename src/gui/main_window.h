@@ -650,6 +650,10 @@ private slots:
     void rigSetup(bool switchParent);
     void editMotionPath(int command);
     void trackReference();
+    void smartRig();
+    void animationLayers();
+    void toggleJointPatch();
+    void capturePath(bool paste);
     void jointPatch();
     void stackPreset(bool save, bool graph);
     void showFramesMenu(const QPoint& globalPos);

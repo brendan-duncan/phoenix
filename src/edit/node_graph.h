@@ -160,6 +160,12 @@ std::vector<std::string> inputNames(const Node& node);
 /// layer, or its type's name.
 std::string title(const Node& node);
 
+/// Group effects with one common exit into a reusable node. Unconnected
+/// sockets become inputs. Keyed parameters stay editable on the wrapper.
+int collapse(Graph& graph, const std::vector<int>& ids, const std::string& label);
+bool expand(Graph& graph, int id);
+std::vector<behaviors::ParamSpec> settings(const Node& node);
+
 /// A picture: premultiplied ARGB, a row after another.
 struct Image
 {
@@ -220,6 +226,7 @@ public:
 private:
     const Image& compute(int id);
 
+    std::unique_ptr<Graph> _expanded;
     const Graph& _graph;
     const Context& _context;
     std::map<int, Image> _done;

@@ -1,0 +1,9 @@
+click 400,200
+selected shape
+menu Modify>Motion Path>Copy Stroke as Path
+click 200,480
+selected instance
+menu Modify>Motion Path>Apply Stroke to Tween
+expect Apply Stroke to Tween
+menu Modify>Motion Path>Toggle Roving Position Keys
+expect Edit Motion Path

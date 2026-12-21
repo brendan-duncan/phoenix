@@ -187,6 +187,33 @@ NodeGraphPanel::NodeGraphPanel(NodeGraphLinks links, QWidget* parent)
     connect(_pictures, &QToolButton::toggled, this, [this](bool on) { _view->setShowPictures(on); });
     connect(_minimap, &QToolButton::toggled, this, [this](bool on) { _view->setShowMinimap(on); });
     moreMenu->addAction("Add Backdrop", this, [this]() { _view->backdropSelection(); });
+    moreMenu->addAction("Collapse to Compound...", this, [this]() {
+        const auto selected = _view->selectedNodes();
+        const auto original = _view->graph();
+        auto* timeline = _links.timeline();
+        modal::getText(this, "Collapse to Compound", "Compound name", "Effects", [=](QString name) {
+            if (_links.timeline() != timeline || !(_view->graph() == original))
+                return;
+            auto graph = original;
+            int id = fla::nodegraph::collapse(graph, std::vector<int>(selected.begin(), selected.end()),
+                name.trimmed().toStdString());
+            if (!id)
+                return modal::information(this, "Compound", "Select connected effects with a single output. "
+                    "Keep sources, the Output node and other compounds outside.");
+            _inspected = -1;
+            apply(&graph, "Collapse to Compound", false);
+            _view->selectNode(id);
+            fillInspector();
+        });
+    });
+    moreMenu->addAction("Expand Compound", this, [this]() {
+        auto graph = _view->graph();
+        if (!fla::nodegraph::expand(graph, _view->currentNode()))
+            return modal::information(this, "Compound", "Select one compound to expand.");
+        _inspected = -1;
+        apply(&graph, "Expand Compound", false);
+        fillInspector();
+    });
     moreMenu->addAction("Save Node Group...", this, [this]() {
         const auto group = _view->selectedGroup();
         if (group.nodes.empty())
@@ -469,7 +496,7 @@ void NodeGraphPanel::fillInspector()
         grid->setVerticalSpacing(3);
         grid->setColumnStretch(0, 1);
         int row = 0;
-        for (const fla::behaviors::ParamSpec& spec : type ? type->params : std::vector<fla::behaviors::ParamSpec>())
+        for (const fla::behaviors::ParamSpec& spec : fla::nodegraph::settings(*node))
         {
             QString label = QString::fromStdString(spec.label);
             const QString suffix = unitOf(label);

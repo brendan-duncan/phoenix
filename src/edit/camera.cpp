@@ -331,6 +331,25 @@ bool view(const State& state, double depth, double width, double height, Transfo
     return true;
 }
 
+bool matchView(const Transform& m, double width, double height, State& state)
+{
+    const double s = std::hypot(m.m11, m.m12);
+    if (!std::isfinite(s) || s < 0.01 || s >= kFocal ||
+        !std::isfinite(m.m22) || !std::isfinite(m.m21) ||
+        std::abs(m.m11-m.m22) > 1e-6 || std::abs(m.m12+m.m21) > 1e-6)
+        return false;
+    const double x = width * 0.5 - m.tx, y = height * 0.5 - m.ty;
+    const double cx = (m.m11*x + m.m12*y) / (s*s);
+    const double cy = (m.m21*x + m.m22*y) / (s*s);
+    if (!std::isfinite(cx) || !std::isfinite(cy))
+        return false;
+    state.x = cx;
+    state.y = cy;
+    state.zoom = 100*s;
+    state.rotation = -std::atan2(m.m12, m.m11) * 180 / kPi;
+    return true;
+}
+
 Layer* newCameraLayer(const Timeline& timeline, int frames, double width, double height)
 {
     Layer* layer = newLayerFor(timeline, false);

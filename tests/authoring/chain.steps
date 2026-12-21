@@ -1,0 +1,4 @@
+dialog "Build=IK armature" "Pin the end joint to its current position=on" press=OK
+menu Modify>Rigging>Smart Rig
+expect Smart Rig
+bones

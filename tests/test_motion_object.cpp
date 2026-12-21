@@ -522,6 +522,16 @@ TEST(path_commands_space_smooth_and_reduce_position_keys)
     CHECK(editPath(xml, PathEdit::Space));
     const auto keys = keysOf(xml, "Motion_X");
     CHECK(keys.size() == 3 && std::abs(keys[1].time - 7500) < 0.01);
+    auto moving = xml;
+    CHECK(editPath(moving, PathEdit::ToggleRoving));
+    CHECK(roving(moving));
+    CHECK(moveSpatial(moving, 1, 0, 25, 0));
+    CHECK(std::abs(keysOf(moving, "Motion_X")[1].time - 15000) < 0.01);
+    CHECK(moveSpatial(moving, 1, 1, 8, -4));
+    CHECK(std::abs(keysOf(moving, "Motion_Y")[1].nextValue + 4) < 0.001);
+    CHECK(!moveSpatial(moving, 0, -1, 1, 0));
+    CHECK(editPath(moving, PathEdit::ToggleRoving));
+    CHECK(!roving(moving));
     auto smooth = xml;
     CHECK(editPath(smooth, PathEdit::Smooth));
     const auto curved = keysOf(smooth, "Motion_X");

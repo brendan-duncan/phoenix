@@ -4,6 +4,11 @@
 #include "../data/symbol.h"
 #include "../data/symbol_instance.h"
 #include "../edit/behaviors.h"
+#include "../edit/controllers.h"
+#include "../edit/ik_pose.h"
+#include "../edit/camera.h"
+#include "controllers_panel.h"
+#include <QListWidget>
 #include "../edit/color_art.h"
 #include "../edit/deformers.h"
 #include "../edit/element_commands.h"
@@ -49,6 +54,7 @@
 #include <QTimer>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <set>
 
@@ -683,6 +689,38 @@ void MainWindow::rigSetup(bool switchParent)
     modal::open(dialog);
 }
 
+void MainWindow::toggleJointPatch()
+{
+    fla::Timeline* timeline = nullptr;
+    int i = 0;
+    if (!_timelineView || !_timelineView->currentLayer(timeline, i) || !timeline ||
+        i < 0 || i >= static_cast<int>(timeline->layers.size()))
+        return;
+    auto* rear = timeline->layers[i];
+    if (!rear || rear->isLocked())
+        return;
+    auto after = rear->extraAttributes;
+    after.erase(std::remove_if(after.begin(), after.end(), [](const auto& entry) {
+        return entry.first == "phoenixJointPatch";
+    }), after.end());
+    const bool adding = after == rear->extraAttributes;
+    if (adding)
+    {
+        const auto* front = i > 0 ? timeline->layers[i-1] : nullptr;
+        if (!front || front->name.empty() || front->layerType != fla::Layer::Type::Normal ||
+            rear->layerType != fla::Layer::Type::Normal || rear->parentLayer != front->parentLayer)
+            return modal::information(this, "Live Joint Patch",
+                "Select the rear limb directly below the named front limb. Use two normal layers in the same folder.");
+        after.emplace_back("phoenixJointPatch", front->name);
+    }
+    _editContext.commandStack().push(std::make_unique<fla::SetPropertyCommand<decltype(after)>>(
+        rear->extraAttributes, rear->extraAttributes, after, "Live Joint Patch"));
+    _phoenixView->clearCaches();
+    _phoenixView->update();
+    statusBar()->showMessage(adding ? "Live joint patch enabled. Keep the two parts adjacent." :
+        "Live joint patch removed.", 4500);
+}
+
 void MainWindow::jointPatch()
 {
     fla::Timeline* timeline = nullptr;
@@ -736,6 +774,7 @@ class TrackPreview : public QLabel
 public:
     QImage image;
     QPolygon points;
+    std::function<void()> changed;
 
     void paintEvent(QPaintEvent*) override
     {
@@ -763,6 +802,8 @@ public:
         else if (event->button() == Qt::LeftButton && points.size() < 4)
             points << QPoint(int(event->position().x() * image.width() / width()),
                 int(event->position().y() * image.height() / height()));
+        if (changed)
+            changed();
         update();
     }
 };
@@ -781,14 +822,20 @@ void MainWindow::trackReference()
     auto* key = target ? dynamic_cast<fla::Frame*>(target->parent) : nullptr;
     auto* layer = key ? dynamic_cast<fla::Layer*>(key->parent) : nullptr;
     const int start = _player ? _player->currentFrame() : 0;
-    if (!timeline || !layer || layer->parent != timeline || layer->isLocked() || singlePart(key) != target ||
-        !target->symbol || key->tweenType != fla::TweenType::None || !key->otherTweenType.empty() ||
-        key->index != start || key->duration < 2 || fla::deform::of(*target) ||
-        std::any_of(key->extraAttributes.begin(), key->extraAttributes.end(),
-            [](const auto& a) { return a.first == "parentLayerIndex"; }))
+    auto* document = _flaDocument ? _flaDocument->document : nullptr;
+    if (!timeline || !document)
+        return;
+    const bool symbolOK = layer && layer->parent == timeline && !layer->isLocked() && singlePart(key) == target &&
+        target->symbol && key->tweenType == fla::TweenType::None && key->otherTweenType.empty() &&
+        key->index == start && key->duration >= 2 && !fla::deform::of(*target) &&
+        std::none_of(key->extraAttributes.begin(), key->extraAttributes.end(),
+            [](const auto& a) { return a.first == "parentLayerIndex"; });
+    const bool cameraOK = document->currentScene() == timeline && !fla::camera::filmingOf(*timeline);
+    if (!symbolOK && !cameraOK)
         return modal::information(this, "Track Reference Video",
-            "Select one unparented symbol on its own layer, at the start of a hold of at least two frames. "
-            "Use a plain symbol without a deformer.");
+            "Select an unparented symbol at the beginning of a plain hold of two frames or more, "
+            "or open a scene without a camera to create a camera track.");
+    auto* selection = _selection.single();
     auto imageAt = [this](fla::Layer* guide, int at) -> QImage {
         auto* frame = fla::timeline::spanAt(*guide, at);
         auto* bitmap = frame && frame->elements.size() == 1 ?
@@ -816,17 +863,74 @@ void MainWindow::trackReference()
     auto* preview = new TrackPreview;
     preview->setCursor(Qt::CrossCursor);
     auto* length = new QSpinBox;
-    auto* invert = new QCheckBox("Apply inverse motion");
+    auto* destination = new QComboBox;
+    if (symbolOK)
+        destination->addItem("Selected symbol", false);
+    if (cameraOK)
+        destination->addItem("New scene camera", true);
+    form->addRow("Apply to", destination);
+    auto* invert = new QCheckBox("Stabilize (apply inverse motion)");
+    auto* correction = new QSpinBox;
+    auto* coords = new QLineEdit;
+    coords->setPlaceholderText("x,y x,y");
+    auto points = std::make_shared<QMap<int, QPolygon>>();
+    auto show = [=]() {
+        const int step = correction->value()-start-1;
+        preview->image = imageAt(timeline->layers[guide->currentData().toInt()], start+step);
+        preview->points = points->value(step);
+        QStringList pairs;
+        for (const auto& pt : preview->points)
+            pairs << QString("%1,%2").arg(pt.x()).arg(pt.y());
+        coords->setText(pairs.join(' '));
+        preview->update();
+    };
+    preview->changed = [=]() {
+        const int index = correction->value()-start-1;
+        if (preview->points.isEmpty())
+            points->remove(index);
+        else
+            points->insert(index, preview->points);
+        show();
+    };
+    connect(coords, &QLineEdit::textChanged, dialog, [=](const QString& value) {
+        QPolygon entered;
+        for (const auto& pair : value.split(' ', Qt::SkipEmptyParts))
+        {
+            const auto fields = pair.split(',');
+            bool okX = false, okY = false;
+            const int x = fields.value(0).toInt(&okX), y = fields.value(1).toInt(&okY);
+            if (fields.size() != 2 || !okX || !okY || !preview->image.rect().contains(x, y) || entered.size() >= 4)
+            {
+                entered.clear();
+                break;
+            }
+            entered << QPoint(x,y);
+        }
+        preview->points = entered;
+        const int index = correction->value()-start-1;
+        if (value.trimmed().isEmpty())
+            points->remove(index);
+        else
+            points->insert(index, entered);
+        preview->update();
+    });
+    connect(correction, &QSpinBox::valueChanged, dialog, show);
+    connect(length, &QSpinBox::valueChanged, dialog, [=](int count) {
+        correction->setRange(start+1, start+count);
+    });
     auto reload = [=]() {
         auto* source = timeline->layers[guide->currentData().toInt()];
-        preview->image = imageAt(source, start);
-        preview->points.clear();
+        points->clear();
+        correction->setRange(start+1, start+1);
+        show();
         preview->setFixedSize(preview->image.size().scaled(620, 370, Qt::KeepAspectRatio));
         preview->update();
-        const int count = std::min({1000, key->duration, fla::timeline::layerEnd(*source)-start});
+        const int count = std::min({1000, destination->currentData().toBool() ? 1000 : key->duration, fla::timeline::layerEnd(*source)-start});
         length->setRange(1, std::max(1, count));
         length->setValue(count);
+        correction->setRange(start+1, start+length->value());
     };
+    connect(destination, &QComboBox::currentIndexChanged, dialog, reload);
     connect(guide, &QComboBox::currentIndexChanged, dialog, reload);
     reload();
     form->addRow(preview);
@@ -835,32 +939,45 @@ void MainWindow::trackReference()
         "Tracks the original imported frames. Keep the guide at its imported position and scale."));
     form->addRow("Frames", length);
     form->addRow(invert);
+    form->addRow("Correct frame", correction);
+    form->addRow("Points in pixels", coords);
+    form->addRow(new QLabel("To correct drift, choose a later frame and mark the same details in order.\n"
+        "Clear its points to remove a correction. Cameras accept one or two points."));
     auto* status = new QLabel;
     form->addRow(status);
     auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     form->addRow(buttons);
     connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
     connect(buttons, &QDialogButtonBox::accepted, dialog, [=]() {
-        if (editedTimeline() != timeline || _selection.single() != target)
+        if (editedTimeline() != timeline || _selection.single() != selection)
             return dialog->reject();
-        const QPolygon origin = preview->points;
+        const bool camera = destination->currentData().toBool();
+        const QPolygon origin = points->value(0);
         QPolygon now = origin;
         const int count = length->value();
         if (count < 2 || (origin.size() != 1 && origin.size() != 2 && origin.size() != 4))
             return status->setText("Choose 1, 2 or 4 points and at least 2 frames.");
-        const auto& base = target->transform;
+        if (camera && origin.size() == 4)
+            return status->setText("A scene camera needs one or two points.");
+        for (auto it = points->cbegin(); it != points->cend(); ++it)
+            if (it.key() < count && it.value().size() != origin.size())
+                return status->setText(QString("Mark %1 points at frame %2 or clear its correction.")
+                    .arg(origin.size()).arg(start+it.key()+1));
+        const auto base = camera ? fla::Transform() : target->transform;
         const QTransform placed(base.m11, base.m12, base.m21, base.m22, base.tx, base.ty);
         if (!placed.isInvertible())
             return status->setText("The symbol must have nonzero scale.");
-        const QRectF bounds = _phoenixView->symbolFramesBounds(target->symbol, 0, 0);
+        const QRectF bounds = camera ? QRectF() : _phoenixView->symbolFramesBounds(target->symbol, 0, 0);
         if (origin.size() == 4 && bounds.isEmpty())
             return status->setText("The symbol needs visible artwork on its first frame.");
         auto* source = timeline->layers[guide->currentData().toInt()];
+        auto reference = imageAt(source, start);
+        QPolygon features = origin;
         // Process one frame per event so Cancel remains available. Leave the
         // document untouched until every requested frame has a valid match.
         auto* timer = new QTimer(dialog);
         auto running = [=](bool active) {
-            for (auto* control : std::initializer_list<QWidget*>{guide, preview, length, invert,
+            for (auto* control : std::initializer_list<QWidget*>{guide, preview, length, invert, destination, correction, coords,
                      buttons->button(QDialogButtonBox::Ok)})
                 control->setEnabled(!active);
         };
@@ -873,16 +990,27 @@ void MainWindow::trackReference()
         };
         connect(dialog, &QDialog::finished, timer, &QTimer::stop);
         connect(timer, &QTimer::timeout, dialog, [=, track = std::vector<QTransform>()]() mutable {
-            if (editedTimeline() != timeline || _selection.single() != target)
+            if (editedTimeline() != timeline || _selection.single() != selection)
                 return dialog->reject();
             const int step = static_cast<int>(track.size()) + 1;
             status->setText(QString("Tracking frame %1 of %2").arg(step+1).arg(count));
             auto image = imageAt(source, start+step);
-            for (int j = 0; j < now.size(); ++j)
-                if (!fla::tracking::trackPoint(gray(preview->image), gray(image), origin[j].x(), origin[j].y(),
-                        now[j].rx(), now[j].ry()))
-                    return fail(QString("Lost point %1 at frame %2. Adjust the point or shorten the range.")
-                        .arg(j+1).arg(start+step+1));
+            if (image.isNull() || image.size() != reference.size())
+                return fail("Missing or differently sized reference frame.");
+            if (points->contains(step))
+            {
+                features = now = points->value(step);
+                reference = image;
+            }
+            else
+                for (int j = 0; j < now.size(); ++j)
+                    if (!fla::tracking::trackPoint(gray(reference), gray(image), features[j].x(), features[j].y(),
+                            now[j].rx(), now[j].ry()))
+                    {
+                        correction->setValue(start+step+1);
+                        return fail(QString("Lost point %1. Mark all %2 details here in order and retry.")
+                            .arg(j+1).arg(now.size()));
+                    }
             QTransform movement;
             if (origin.size() == 4)
             {
@@ -909,6 +1037,34 @@ void MainWindow::trackReference()
                 return;
             timer->stop();
             auto& stack = _editContext.commandStack();
+            if (camera)
+            {
+                if (fla::camera::filmingOf(*timeline))
+                    return fail("This scene already has a camera.");
+                int frames = start+count;
+                for (auto* each : timeline->layers)
+                    if (each)
+                        frames = std::max(frames, fla::timeline::layerEnd(*each));
+                std::unique_ptr<fla::Layer> cameraLayer(fla::camera::newCameraLayer(*timeline, frames,
+                    document->width, document->height));
+                for (int i = 1; i < count; ++i)
+                {
+                    const auto& view = track[i-1];
+                    fla::camera::State state;
+                    if (!fla::camera::matchView(fla::Transform(view.m11(), view.m12(), view.m21(), view.m22(),
+                        view.dx(), view.dy()), document->width, document->height, state))
+                        return fail("The tracked movement is outside the camera zoom range.");
+                    auto* cameraKey = fla::timeline::insertKeyframe(*cameraLayer, start+i, false);
+                    if (!cameraKey)
+                        return fail("Could not create the camera key.");
+                    fla::camera::set(cameraKey->extraAttributes, state);
+                }
+                stack.push(std::make_unique<fla::AddLayerCommand>(timeline, 0, cameraLayer.release(), "Track Scene Camera"));
+                _timelineView->refresh();
+                _phoenixView->clearCaches();
+                _phoenixView->update();
+                return dialog->accept();
+            }
             stack.beginMacro("Track Reference Video");
             // Split back to front so later frames never inherit an earlier correction.
             if (count < key->duration)
@@ -948,4 +1104,483 @@ void MainWindow::trackReference()
         timer->start(0);
     });
     modal::open(dialog);
+}
+
+void MainWindow::smartRig()
+{
+    auto* timeline = editedTimeline();
+    auto* doc = _flaDocument ? _flaDocument->document : nullptr;
+    if (!doc || !timeline || !_player)
+        return;
+    const int start = _player->currentFrame();
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("Smart Rig");
+    auto* form = new QFormLayout(dialog);
+    auto* list = new QListWidget;
+    list->setDragDropMode(QAbstractItemView::InternalMove);
+    for (int i = 0; i < static_cast<int>(timeline->layers.size()); ++i)
+    {
+        auto* layer = timeline->layers[i];
+        if (!layer || layer->layerType != fla::Layer::Type::Normal || layer->isLocked() || layer->name.empty())
+            continue;
+        auto* key = fla::InsertKeyframeCommand::keyframeAt(*layer, start);
+        auto* part = singlePart(key);
+        if (!part || !part->symbol || key->tweenType != fla::TweenType::None || !key->otherTweenType.empty() ||
+            std::any_of(key->extraAttributes.begin(), key->extraAttributes.end(),
+                [](const auto& attr) { return attr.first == "parentLayerIndex"; }) ||
+            std::any_of(key->extraChildren.begin(), key->extraChildren.end(),
+                [](const auto& child) { return child.find("<IKTree") != std::string::npos; }))
+            continue;
+        auto* row = new QListWidgetItem(text(layer->name), list);
+        row->setData(Qt::UserRole, i);
+        row->setCheckState(Qt::Checked);
+    }
+    if (list->count() < 2)
+    {
+        delete dialog;
+        return modal::information(this, "Smart Rig",
+            "Start on a shared keyframe with at least two unparented symbol parts, each on its own unlocked layer.");
+    }
+    auto* mode = new QComboBox;
+    mode->addItems({"Joint sliders and parenting", "IK armature"});
+    auto* pin = new QCheckBox("Pin the end joint to its current position");
+    pin->setEnabled(false);
+    connect(mode, &QComboBox::currentIndexChanged, dialog, [pin](int index) { pin->setEnabled(index == 1); });
+    auto* hint = new QLabel;
+    hint->setWordWrap(true);
+    connect(mode, &QComboBox::currentIndexChanged, dialog, [hint](int index) {
+        hint->setText(index ? "Moves these parts to one pose layer and assigns bone names. Use equal holds. "
+            "Drag the bones to pose them. Right-click the last bone to change its target." :
+            "Adds a rotation control for each joint and parents the chain on this hold.");
+    });
+    hint->setText("Adds a rotation control for each joint and parents the chain on this hold.");
+    form->addRow(new QLabel("Drag to order from root to tip. Uncheck unrelated parts."));
+    form->addRow(list);
+    form->addRow("Build", mode);
+    form->addRow(pin);
+    form->addRow(hint);
+    auto* message = new QLabel;
+    message->setWordWrap(true);
+    form->addRow(message);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, [=]() {
+        if (editedTimeline() != timeline || _player->currentFrame() != start)
+            return dialog->reject();
+        struct Part
+        {
+            fla::Layer* layer;
+            fla::Frame* key;
+            fla::SymbolInstance* item;
+            QRectF bounds;
+            QPointF joint;
+            QPointF pivot;
+        };
+        std::vector<Part> parts;
+        for (int i = 0; i < list->count(); ++i)
+        {
+            auto* row = list->item(i);
+            if (row->checkState() != Qt::Checked)
+                continue;
+            auto* layer = timeline->layers[row->data(Qt::UserRole).toInt()];
+            auto* key = fla::InsertKeyframeCommand::keyframeAt(*layer, start);
+            auto* item = singlePart(key);
+            if (!item || layer->isLocked() || layer->frames.back() != key ||
+                (!parts.empty() && parts.front().key->duration != key->duration))
+                return message->setText("Use final holds of equal length to avoid changing existing animation.");
+            if (std::count_if(timeline->layers.begin(), timeline->layers.end(),
+                [layer](auto* other) { return other && other->name == layer->name; }) != 1)
+                return message->setText("Give each part a unique layer name.");
+            auto box = _phoenixView->elementBounds(item);
+            const auto& t = item->transform;
+            QTransform matrix(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty);
+            if (box.isEmpty() || !matrix.isInvertible())
+                return message->setText("Each part needs visible art and nonzero scale.");
+            QPointF joint = box.center();
+            if (!parts.empty())
+            {
+                const auto& previous = parts.back().bounds;
+                const QRectF overlap = box.intersected(previous);
+                if (!overlap.isEmpty())
+                    joint = overlap.center();
+                else
+                    joint = QPointF(std::clamp(previous.center().x(), box.left(), box.right()),
+                                    std::clamp(previous.center().y(), box.top(), box.bottom()));
+                if (QLineF(joint, parts.back().joint).length() < 0.5)
+                    joint = box.center();
+                if (QLineF(joint, parts.back().joint).length() < 0.5)
+                    return message->setText("Two joints coincide. Reorder the parts or adjust the artwork.");
+            }
+            parts.push_back({layer, key, item, box, joint, matrix.inverted().map(joint)});
+        }
+        if (parts.size() < 2 || parts.size() > 16)
+            return message->setText("Select between 2 and 16 parts.");
+        auto& stack = _editContext.commandStack();
+        _phoenixView->flushPendingMerge();
+        stack.beginMacro("Smart Rig");
+        if (mode->currentIndex() == 1)
+        {
+            for (size_t i = 1; i < parts.size(); ++i)
+            {
+                const auto& a = parts[i-1];
+                const auto& b = parts[i];
+                BoneTool::Link link;
+                link.fromFrame = dynamic_cast<fla::Frame*>(a.item->parent);
+                link.from = a.item;
+                link.head = a.joint;
+                link.toFrame = b.key;
+                link.to = b.item;
+                link.tail = b.joint;
+                addBone(link);
+            }
+            if (pin->isChecked())
+            {
+                auto* pose = dynamic_cast<fla::Frame*>(parts.back().item->parent);
+                if (pose)
+                {
+                    auto children = pose->extraChildren;
+                    for (auto& child : children)
+                    {
+                        fla::IKArmature arm;
+                        if (child.find("<IKTree") == std::string::npos || !arm.parse(child))
+                            continue;
+                        fla::BoneTarget target;
+                        target.point = true;
+                        target.at = fla::Point(parts.back().joint.x(), parts.back().joint.y());
+                        if (arm.setTarget(static_cast<int>(parts.size())-1, 0, target))
+                            child = arm.xml();
+                    }
+                    if (children != pose->extraChildren)
+                        stack.push(std::make_unique<fla::SetPropertyCommand<decltype(children)>>(
+                            pose->extraChildren, pose->extraChildren, children, "Pin End Joint"));
+                }
+            }
+        }
+        else
+        {
+            auto controls = fla::controllers::load(*doc);
+            for (size_t i = 0; i < parts.size(); ++i)
+            {
+                auto& p = parts[i];
+                auto& point = p.item->transformationPoint;
+                stack.push(std::make_unique<fla::SetPropertyCommand<fla::Point>>(point, point,
+                    fla::Point(p.pivot.x(), p.pivot.y()), "Place Joint"));
+                if (i)
+                    parentFrom(timeline, p.layer, parts[i-1].layer, start);
+                fla::controllers::Controller control;
+                const std::string base = p.layer->name + " turn";
+                control.name = base;
+                int suffix = 2;
+                while (std::any_of(controls.begin(), controls.end(), [&](const auto& c) { return c.name == control.name; }))
+                    control.name = base + " " + std::to_string(suffix++);
+                control.value = 0.5;
+                const double angle = fla::TransformParts::of(p.item->transform).skewY;
+                control.bindings.push_back({fla::controllers::nameOf(*doc, timeline),
+                    p.layer->name, "jointTurn", angle-90, angle+90});
+                controls.push_back(control);
+            }
+            auto attrs = fla::controllers::saved(*doc, controls);
+            stack.push(std::make_unique<fla::SetPropertyCommand<decltype(attrs)>>(
+                doc->extraAttributes, doc->extraAttributes, attrs, "Joint Controllers"));
+        }
+        stack.endMacro();
+        _timelineView->refresh();
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+        if (mode->currentIndex() == 0 && _controllers)
+            _controllers->showStageControl(_phoenixView);
+        dialog->accept();
+    });
+    modal::open(dialog);
+}
+
+namespace {
+
+class ClipBar : public QWidget
+{
+public:
+    int begin = 0, length = 1, first = 0, last = 0, playhead = 0;
+    std::function<void(int, int)> changed;
+    explicit ClipBar(QWidget* parent) : QWidget(parent)
+    {
+        setMinimumSize(220, 32);
+        setMouseTracking(true);
+        setToolTip("Drag the bar to move it or its right edge to change duration.");
+    }
+    double scale() const { return double(width()) / (last - first + 1); }
+    QRectF bar() const { return QRectF((begin-first)*scale(), 3, length*scale(), height()-6); }
+    void paintEvent(QPaintEvent*) override
+    {
+        QPainter p(this);
+        p.fillRect(rect(), palette().base());
+        p.fillRect(bar(), palette().highlight());
+        p.setPen(palette().highlightedText().color());
+        p.drawText(bar(), Qt::AlignCenter, QString("%1 - %2").arg(begin+1).arg(begin+length));
+        p.setPen(QPen(QColor(255, 109, 76), 2));
+        const int x = int((playhead-first+0.5)*scale());
+        p.drawLine(x, 0, x, height());
+    }
+    void mousePressEvent(QMouseEvent* e) override
+    {
+        if (e->button() != Qt::LeftButton || !bar().adjusted(-2, 0, 2, 0).contains(e->position()))
+            return;
+        resizeEnd = std::abs(e->position().x() - bar().right()) < 6;
+        origin = e->position().x();
+        original = resizeEnd ? length : begin;
+        dragging = true;
+    }
+    void mouseMoveEvent(QMouseEvent* e) override
+    {
+        if (!dragging)
+        {
+            setCursor(std::abs(e->position().x() - bar().right()) < 6 ? Qt::SizeHorCursor : Qt::OpenHandCursor);
+            return;
+        }
+        int value = original + qRound((e->position().x() - origin) / scale());
+        if (resizeEnd)
+            length = std::clamp(value, 1, last-begin+1);
+        else
+            begin = std::clamp(value, first, last-length+1);
+        changed(begin, length);
+        update();
+    }
+    void mouseReleaseEvent(QMouseEvent*) override { dragging = false; }
+private:
+    double origin = 0;
+    int original = 0;
+    bool dragging = false, resizeEnd = false;
+};
+
+} // namespace
+
+void MainWindow::animationLayers()
+{
+    auto* item = dynamic_cast<fla::SymbolInstance*>(_selection.single());
+    auto* frame = item ? dynamic_cast<fla::Frame*>(item->parent) : nullptr;
+    auto* layer = frame ? dynamic_cast<fla::Layer*>(frame->parent) : nullptr;
+    auto* timeline = editedTimeline();
+    if (!layer || !timeline || layer->parent != timeline || layer->isLocked() || frame->duration < 1)
+        return modal::information(this, "Animation Layers", "Select a symbol on an unlocked layer.");
+    const int first = frame->index, last = first + frame->duration - 1, at = _player->currentFrame();
+    auto layers = std::make_shared<std::vector<fla::behaviors::Applied>>(fla::behaviors::of(*item));
+    QStringList sources;
+    for (auto* other : timeline->layers)
+        if (other && other != layer)
+            for (auto* key : other->frames)
+                if (key)
+                    for (auto* element : key->elements)
+                        if (auto* source = dynamic_cast<fla::SymbolInstance*>(element))
+                            if (!source->name.empty() && !sources.contains(text(source->name)))
+                                sources << text(source->name);
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("Animation Layers");
+    auto* layout = new QVBoxLayout(dialog);
+    layout->addWidget(new QLabel(QString("Mix named sources on %1, frames %2 to %3. Drag bars to move them or drag their right edges to trim.")
+        .arg(text(layer->name)).arg(first+1).arg(last+1)));
+    auto* rows = new QTreeWidget;
+    rows->setRootIsDecorated(false);
+    rows->setHeaderLabels({"Source", "On", "Solo", "Blend", "Channels", "Weight", "Speed", "Fade", "Timeline"});
+    for (int col = 0; col < 8; ++col)
+        rows->setColumnWidth(col, std::array<int, 8>{150, 38, 42, 90, 92, 85, 85, 64}[col]);
+    layout->addWidget(rows);
+    auto* note = new QLabel("Weight and speed edits on keyed settings add a key at the playhead. Use Behaviors for curves and source offsets.");
+    layout->addWidget(note);
+    auto rebuild = [=]() {
+        rows->clear();
+        for (int i = 0; i < static_cast<int>(layers->size()); ++i)
+        {
+            auto& data = (*layers)[i];
+            if (data.type != "animationlayer")
+                continue;
+            auto* row = new QTreeWidgetItem(rows);
+            row->setData(0, Qt::UserRole, i);
+            auto set = [=](const std::string& key, const std::string& value) {
+                auto& v = (*layers)[i];
+                if (v.keyed(key))
+                    v.setKey(key, at, value);
+                else
+                    v.params[key] = value;
+            };
+            auto choice = [&](int col, const char* key, QStringList choices) {
+                auto* box = new QComboBox;
+                const auto value = text(data.valueAt(key, at, col == 0 ? std::string() : choices.value(0).toStdString()));
+                if (!choices.contains(value))
+                    choices << value;
+                box->addItems(choices);
+                box->setCurrentText(value);
+                rows->setItemWidget(row, col, box);
+                connect(box, &QComboBox::currentTextChanged, dialog, [=](const QString& v) { set(key, v.toStdString()); });
+            };
+            choice(0, "target", sources);
+            auto* on = new QCheckBox;
+            on->setChecked(data.enabled);
+            rows->setItemWidget(row, 1, on);
+            connect(on, &QCheckBox::toggled, dialog, [=](bool value) { (*layers)[i].enabled = value; });
+            auto* solo = new QCheckBox;
+            const auto s = data.valueAt("solo", at, "false");
+            solo->setChecked(s == "1" || s == "true");
+            rows->setItemWidget(row, 2, solo);
+            connect(solo, &QCheckBox::toggled, dialog, [=](bool value) { set("solo", value ? "true" : "false"); });
+            choice(3, "mix", {"Add", "Replace"});
+            choice(4, "channels", {"All", "Position", "Rotation", "Scale", "Alpha"});
+            auto integer = [&](const char* key, int fallback) {
+                return text(data.valueAt(key, at, std::to_string(fallback))).toInt();
+            };
+            auto number = [&](int col, const char* key, int low, int high, int fallback) {
+                auto* spin = new QSpinBox;
+                spin->setRange(low, high);
+                spin->setValue(integer(key, fallback));
+                if (col != 7)
+                    spin->setSuffix("%");
+                rows->setItemWidget(row, col, spin);
+                connect(spin, &QSpinBox::valueChanged, dialog, [=](int v) { set(key, std::to_string(v)); });
+            };
+            number(5, "weight", 0, 100, 100);
+            number(6, "rate", -400, 400, 100);
+            number(7, "fade", 0, 10000, 0);
+            auto* bar = new ClipBar(rows);
+            bar->first = first;
+            bar->last = last;
+            bar->playhead = at;
+            bar->begin = std::clamp(integer("clipStart", 0)-1, first, last);
+            const int duration = integer("clipLength", 0);
+            bar->length = std::clamp(duration > 0 ? duration : last-first+1, 1, last-bar->begin+1);
+            bar->changed = [=](int start, int length) {
+                set("clipStart", std::to_string(start+1));
+                set("clipLength", std::to_string(length));
+                rows->setCurrentItem(row);
+            };
+            rows->setItemWidget(row, 8, bar);
+        }
+    };
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto* add = buttons->addButton("Add Layer", QDialogButtonBox::ActionRole);
+    add->setEnabled(!sources.empty());
+    if (sources.empty())
+        note->setText("Name a symbol on another layer in Properties to make it available as a motion source.");
+    connect(add, &QPushButton::clicked, dialog, [=]() {
+        fla::behaviors::Applied entry;
+        entry.type = "animationlayer";
+        entry.params["target"] = sources.value(0).toStdString();
+        layers->push_back(entry);
+        rebuild();
+        rows->setCurrentItem(rows->topLevelItem(rows->topLevelItemCount()-1));
+    });
+    for (int direction : {-1, 1, 0})
+    {
+        auto* button = buttons->addButton(direction < 0 ? "Up" : direction ? "Down" : "Remove", QDialogButtonBox::ActionRole);
+        connect(button, &QPushButton::clicked, dialog, [=]() {
+            auto* row = rows->currentItem();
+            if (!row)
+                return;
+            const int index = row->data(0, Qt::UserRole).toInt();
+            int to = rows->indexOfTopLevelItem(row) + direction;
+            if (!direction)
+                layers->erase(layers->begin()+index);
+            else if (auto* other = rows->topLevelItem(to))
+                std::swap((*layers)[index], (*layers)[other->data(0, Qt::UserRole).toInt()]);
+            else
+                return;
+            rebuild();
+            rows->setCurrentItem(rows->topLevelItem(std::min(to, rows->topLevelItemCount()-1)));
+        });
+    }
+    layout->addWidget(buttons);
+    rebuild();
+    rows->setCurrentItem(rows->topLevelItem(0));
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    dialog->resize(1030, 310);
+    modal::open(dialog, [=](int result) {
+        if (result != QDialog::Accepted || editedTimeline() != timeline || _selection.single() != item ||
+            *layers == fla::behaviors::of(*item))
+            return;
+        auto after = fla::behaviors::withBehaviors(*item, *layers);
+        _editContext.commandStack().push(std::make_unique<fla::SetPropertyCommand<decltype(after)>>(
+            item->extraAttributes, item->extraAttributes, after, "Edit Animation Layers"));
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+    });
+}
+
+void MainWindow::capturePath(bool paste)
+{
+    const auto clipboard = "motionStroke";
+    if (!paste)
+    {
+        auto* shape = dynamic_cast<fla::Shape*>(_selection.single());
+        const auto runs = _phoenixView->strokeRuns(shape);
+        if (!shape || runs.size() != 1)
+            return modal::information(this, "Copy Stroke as Path", "Select one drawing with a single continuous stroke.");
+        const auto& t = shape->transform;
+        const auto path = QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty).map(runs.front().first);
+        if (path.length() < 0.01 || path.elementCount() > 10000)
+            return modal::information(this, "Copy Stroke as Path", "The stroke must have length and at most 10000 control points.");
+        setProperty(clipboard, QVariant::fromValue(path));
+        statusBar()->showMessage("Stroke copied. Select a motion tween and choose Apply Stroke to Tween.", 6000);
+        return;
+    }
+    const auto path = property(clipboard).value<QPainterPath>();
+    auto* key = currentMotionSpan();
+    const auto* layer = key ? dynamic_cast<const fla::Layer*>(key->parent) : nullptr;
+    auto* xml = key ? fla::timeline::motionOf(*key) : nullptr;
+    fla::MotionObject motion;
+    if (path.isEmpty() || !layer || layer->isLocked() || !xml || !motion.parse(*xml) || key->duration < 2)
+        return modal::information(this, "Apply Stroke to Tween", "Copy a stroke first, then select an unlocked motion tween.");
+    const double rate = _flaDocument->document->frameRate;
+    const double end = motion.duration() * (key->duration-1) / std::max(1.0, motion.frames(rate));
+    if (end <= 0)
+        return;
+    const auto base = motion.at(0, rate);
+    const QPointF shift = QPointF(base.x, base.y) - QPointF(path.elementAt(0));
+    using Key = fla::motion::PropertyKey;
+    std::vector<Key> x{Key::at(0, base.x)}, y{Key::at(0, base.y)};
+    double distance = 0;
+    QPointF last = path.elementAt(0);
+    const double total = path.length();
+    for (int i = 1; i < path.elementCount(); ++i)
+    {
+        const auto part = path.elementAt(i);
+        if (part.isMoveTo())
+            return modal::information(this, "Apply Stroke to Tween", "Use a connected stroke.");
+        QPainterPath segment(last);
+        const bool cubic = part.isCurveTo() && i+2 < path.elementCount();
+        if (cubic)
+        {
+            segment.cubicTo(part, path.elementAt(i+1), path.elementAt(i+2));
+            i += 2;
+        }
+        else
+            segment.lineTo(part);
+        last = segment.currentPosition();
+        auto length = segment.length();
+        if (length < 1e-7)
+            continue;
+        distance += length;
+        const double time = end * distance / total;
+        auto a = Key::at(time, last.x()+shift.x()), b = Key::at(time, last.y()+shift.y());
+        if (cubic)
+        {
+            const double third = (time - x.back().time) / 3;
+            x.back().nextTime = y.back().nextTime = third;
+            x.back().nextValue = part.x + shift.x();
+            y.back().nextValue = part.y + shift.y();
+            a.previousTime = b.previousTime = -third;
+            a.previousValue = path.elementAt(i-1).x + shift.x();
+            b.previousValue = path.elementAt(i-1).y + shift.y();
+        }
+        x.push_back(a);
+        y.push_back(b);
+    }
+    auto after = key->extraChildren;
+    auto& changed = after[xml-key->extraChildren.data()];
+    if (x.size() < 2 || !fla::motion::setKeysOf(changed, "Motion_X", x) ||
+        !fla::motion::setKeysOf(changed, "Motion_Y", y))
+        return;
+    _editContext.commandStack().push(std::make_unique<fla::SetPropertyCommand<decltype(after)>>(
+        key->extraChildren, key->extraChildren, after, "Apply Stroke to Tween"));
+    _phoenixView->clearCaches();
+    _timelineView->refreshFrames();
+    _phoenixView->update();
 }

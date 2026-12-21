@@ -4,6 +4,10 @@ What changed in each release of Phoenix, newest first.
 
 ## Unreleased
 
+- Smart Rig builds joint sliders or an IK chain from layered symbols. Position controls over the stage and hide overlapping outlines with live joint patches
+- Mix performances on the Animation Layers timeline, reshape motion paths with tangent handles, convert strokes to paths and let interior keys follow distance
+- Collapse effects into reusable compound nodes with editable settings. Correct tracked features on later frames, stabilize motion or create a tracked scene camera
+
 - [Animation authoring](docs/animation-authoring.md) adds pose capture, a local action library, rig setup, joint patches, parent switching, two-point constraints and animation layer behaviors
 - Mark and flip between drawings, filter onion skins by mark, search and tag Frame Picker drawings, and substitute drawings across a range
 - Override palettes and nested transforms on individual symbols, edit motion path spacing and track details in reference video

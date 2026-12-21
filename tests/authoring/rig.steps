@@ -1,0 +1,11 @@
+target layer:Arm
+menu Modify>Rigging>Toggle Live Joint Patch
+expect Live Joint Patch
+key Ctrl+Z
+dialog picture=build/smart-rig.png press=OK
+menu Modify>Rigging>Smart Rig
+expect Smart Rig
+grab stageController build/control.png
+target widget:stageJointSlider@140,8
+expect Controller
+key Ctrl+Z

@@ -1,0 +1,3 @@
+dialog "Points in pixels=24,24" "Correct frame=3" "Points in pixels=56,24" picture=build/correct-guide.png press=OK
+menu Modify>Motion Path>Track Reference Video
+expect Track Scene Camera

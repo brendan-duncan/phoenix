@@ -109,10 +109,10 @@ void set(SymbolInstance& instance, const std::string& property, double value)
         t.tx = value;
     else if (property == "y")
         t.ty = value;
-    else if (property == "rotation" || property == "scale" || property == "scaleX" || property == "scaleY")
+    else if (property == "rotation" || property == "jointTurn" || property == "scale" || property == "scaleX" || property == "scaleY")
     {
         TransformParts parts = TransformParts::of(t);
-        if (property == "rotation")
+        if (property == "rotation" || property == "jointTurn")
         {
             const double turn = value - parts.skewY;
             parts.skewY += turn;
@@ -128,7 +128,14 @@ void set(SymbolInstance& instance, const std::string& property, double value)
             parts.scaleX = value;
         else
             parts.scaleY = value;
+        const auto original = t;
         t = parts.matrix(t.tx, t.ty);
+        if (property == "jointTurn")
+        {
+            const auto& p = instance.transformationPoint;
+            t.tx += (original.m11 - t.m11) * p.x + (original.m21 - t.m21) * p.y;
+            t.ty += (original.m12 - t.m12) * p.x + (original.m22 - t.m22) * p.y;
+        }
     }
     else if (property == "skew")
     {
@@ -150,7 +157,7 @@ double get(const SymbolInstance& instance, const std::string& property)
         return t.tx;
     if (property == "y")
         return t.ty;
-    if (property == "rotation")
+    if (property == "rotation" || property == "jointTurn")
         return parts.skewY;
     if (property == "scale" || property == "scaleX")
         return parts.scaleX;
@@ -268,7 +275,7 @@ public:
                             {instance->firstFrame, instance->firstFrame}});
                     const double base = get(*instance, property);
                     double delta = value - base;
-                    if (property == "rotation" || property == "skew")
+                    if (property == "rotation" || property == "jointTurn" || property == "skew")
                         delta = std::remainder(delta, 360.0);
                     if (property == "frame" || property == "frameGrid")
                     {
@@ -620,7 +627,7 @@ static CommandPtr applyRange(Document& document, const Controller& controller, d
                     continue;
                 double value = valueAt(controller, *binding, position, y);
                 const auto& property = binding->property;
-                if (mirror && (property == "x" || property == "rotation" || property == "skew"))
+                if (mirror && (property == "x" || property == "jointTurn" || property == "rotation" || property == "skew"))
                     value = 2 * valueAt(controller, *binding, 0.0, y) - value;
                 targets.push_back({layer, start + i, property, value, weight});
             }

@@ -48,7 +48,7 @@ void writeSample(const fs::path& folder)
         "</textAttrs></DOMTextRun></textRuns></DOMStaticText></elements></DOMFrame></frames></DOMLayer>"
         "<DOMLayer name=\"Grade\" phoenixSortByDepth=\"true\" phoenixMasks=\"add:Glow\" phoenixMotionBlur=\"true\" phoenixLayerMode=\"stencil\" phoenixAdjustmentLayer=\"true\" phoenixAdjustments=\"blur\"><frames>"
         "<DOMFrame index=\"0\"><elements/></DOMFrame></frames></DOMLayer>"
-        "<DOMLayer name=\"Glow\" phoenixEffect=\"glow\" phoenixTransparency=\"50\" phoenixLineArt=\"Ink\" phoenixMatte=\"alpha\" "
+        "<DOMLayer name=\"Glow\" phoenixEffect=\"glow\" phoenixTransparency=\"50\" phoenixJointPatch=\"Grade\" phoenixLineArt=\"Ink\" phoenixMatte=\"alpha\" "
         "phoenixParentScale=\"false\"><frames>"
         "<DOMFrame index=\"0\" phoenixDrawingMark=\"Key\" phoenixShapeHints=\"0,0,10,10\"><elements>"
         "<DOMSymbolInstance libraryItemName=\"Peg\" phoenixDeformer=\"bend\" phoenixBehaviors=\"wiggle\" phoenixEffects=\"glow\" phoenixTemplate=\"title=Hi\" phoenixPin=\"text=title&amp;mode=width\" phoenixRotationX=\"20\" phoenixZ=\"5\" "

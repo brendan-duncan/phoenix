@@ -228,6 +228,7 @@ struct PropertyKey
     double nextValue = 0.0;
     double previousTime = 0.0;
     double previousValue = 0.0;
+    bool roving = false;
 
     /// A keyframe with its handles on it, a straight line either side.
     static PropertyKey at(double time, double value)
@@ -267,7 +268,10 @@ std::vector<PropertyKey> keysOf(const std::string& xml, const std::string& id);
 /// in the container the FLA files it under when the tween has none.
 bool setKeysOf(std::string& xml, const std::string& id, const std::vector<PropertyKey>& keys);
 
-enum class PathEdit { Space, Smooth, Reduce };
+enum class PathEdit { Space, Smooth, Reduce, ToggleRoving };
+bool roving(const std::string& xml);
+/// Move a paired spatial key (side 0) or its incoming (-1) or outgoing (+1) tangent.
+bool moveSpatial(std::string& xml, size_t index, int side, double dx, double dy);
 /// Edit the paired X/Y position curves, keeping endpoint times and other
 /// properties. Reduction measures linear interpolation error in pixels.
 bool editPath(std::string& xml, PathEdit edit, double tolerance = 0.5);

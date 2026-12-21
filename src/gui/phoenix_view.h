@@ -546,6 +546,8 @@ public:
         fla::Frame* frame = nullptr;
         /// Where the transformation point is on each frame of the span.
         std::vector<QPointF> points;
+        struct Handle { QPointF origin, point; size_t index; int side; };
+        std::vector<Handle> handles;
         /// The frames with keyframes, and the one shown.
         std::vector<int> keys;
         int current = -1;
@@ -2012,6 +2014,8 @@ private:
         fla::Frame* frame = nullptr;
         int index = 0;
         bool key = false;
+        int spatial = -1;
+        int side = 0;
         QPointF grab;
         std::vector<std::string> children;
         fla::Transform transform;

@@ -210,6 +210,17 @@ TEST(captured_grid_and_sequence_round_trip_and_key_as_one_edit)
         item->firstFrame = i * 3;
         frame->elements.push_back(item);
     }
+    auto* limb = static_cast<SymbolInstance*>(layer->frames.front()->elements.front());
+    limb->transformationPoint = Point(12, 0);
+    controllers::Controller joint;
+    joint.name = "Elbow";
+    joint.bindings.push_back({"scene:0", layer->name, "jointTurn", 0, 90});
+    CommandStack pivots;
+    pivots.push(controllers::apply(doc, joint, 1, 0));
+    CHECK_NEAR(limb->transform.tx, 12);
+    CHECK_NEAR(limb->transform.ty, -12);
+    pivots.undo();
+    CHECK_NEAR(limb->transform.tx, 0);
     auto grid = controllers::capture(doc, *scene, {layer}, {0, 4, 8, 12}, 2, true);
     CHECK(grid.joystick && grid.bindings.size() == 2);
     grid.name = "Turn;~";

@@ -7917,6 +7917,13 @@ void MainWindow::setupMenus()
             _controllers->capturePoses();
         }
     });
+    rigging->addAction("Show Stage Controller", this, [this]() {
+        if (_controllers)
+            _controllers->showStageControl(_phoenixView);
+    });
+    rigging->addAction("Smart Rig...", this, &MainWindow::smartRig);
+    rigging->addAction("Toggle Live Joint Patch", this, &MainWindow::toggleJointPatch);
+    modifyMenu->addAction("Animation Layers...", this, &MainWindow::animationLayers);
     rigging->addAction("Set Up Rig...", this, [this]() { rigSetup(false); });
     rigging->addAction("Switch Parent at Keyframe...", this, [this]() { rigSetup(true); });
     rigging->addAction("Create Joint Patch...", this, &MainWindow::jointPatch);
@@ -7924,6 +7931,9 @@ void MainWindow::setupMenus()
     paths->addAction("Space Keys by Distance", this, [this]() { editMotionPath(0); });
     paths->addAction("Smooth Path", this, [this]() { editMotionPath(1); });
     paths->addAction("Reduce Position Keys...", this, [this]() { editMotionPath(2); });
+    paths->addAction("Toggle Roving Position Keys", this, [this]() { editMotionPath(3); });
+    paths->addAction("Copy Stroke as Path", this, [this]() { capturePath(false); });
+    paths->addAction("Apply Stroke to Tween", this, [this]() { capturePath(true); });
     paths->addAction("Track Reference Video...", this, &MainWindow::trackReference);
     auto* stacks = modifyMenu->addMenu("Animation Presets");
     stacks->addAction("Save Selected Stack...", this, [this]() { stackPreset(true, false); });
@@ -11875,7 +11885,7 @@ void MainWindow::updateEditState()
     refreshHistory();
     if (_notes && _notesDock && _notesDock->isVisible())
         _notes->refresh();
-    if (_controllers && _controllersDock && _controllersDock->isVisible() && !_editContext.commandStack().isInMacro())
+    if (_controllers && _controllersDock && (_controllersDock->isVisible() || _controllers->stageControlVisible()) && !_editContext.commandStack().isInMacro())
         _controllers->refresh();
     if (_behaviors && _behaviorsDock && _behaviorsDock->isVisible() && !_editContext.commandStack().isInMacro())
         _behaviors->refresh();
