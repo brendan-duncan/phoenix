@@ -70,6 +70,7 @@ set(PHOENIX_CORE_SOURCES
     edit/edit_context.cpp
     edit/editable_path.cpp
     edit/path_bend.cpp
+    edit/point_edit.cpp
     edit/element_clone.cpp
     edit/element_commands.cpp
     edit/filter_presets.cpp

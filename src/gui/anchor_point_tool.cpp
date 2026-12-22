@@ -1,6 +1,7 @@
 #include "anchor_point_tool.h"
 
 #include "phoenix_view.h"
+#include "point_editor.h"
 
 #include "../data/edge.h"
 #include "../data/frame.h"
@@ -194,7 +195,8 @@ void AnchorPointTool::addConversionAction(QMenu& menu, PhoenixView& view, const 
     EdgeBender conversion;
     conversion.beginConversion(view, *probe.shape, probe.shapeToDocument, probe.position, documentPos);
     const QString label = conversion.hasHandles() ? QStringLiteral("Convert to Linear") : QStringLiteral("Convert to B\u00e9zier");
-    menu.addAction(label, &view, [this, &view, documentPos, revision = view.revision(),
+    const bool editable = conversion.active();
+    auto* convert = menu.addAction(label, &view, [this, &view, documentPos, revision = view.revision(),
                                     conversion = std::move(conversion)]() mutable {
         // A web popup can outlive the artwork it was opened on.
         if (view.revision() != revision)
@@ -203,6 +205,17 @@ void AnchorPointTool::addConversionAction(QMenu& menu, PhoenixView& view, const 
         if (view.activeTool() == this)
             probeInsert(view, documentPos);
     });
+    convert->setEnabled(editable);
+    if (editor)
+    {
+        editor->context(menu, *probe.shape, probe.position);
+        // Menu commands can change the geometry revision without a mouse
+        // movement. Keep freshly edited handles visible over the same path.
+        QObject::connect(&menu, &QMenu::triggered, &view, [this, &view, documentPos] {
+            if (view.activeTool() == this)
+                probeInsert(view, documentPos);
+        });
+    }
     menu.addSeparator();
 }
 
@@ -212,6 +225,8 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
         return false;
     if (_mode == Mode::Insert)
     {
+        if (editor && editor->specialPress(documentPos))
+            return true;
         const auto probe = probeInsert(view, documentPos);
         _hoverOnPath = false;
         if (!probe.shape)
@@ -222,6 +237,17 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
         }
         if (probe.grab == EdgeBender::Grab::Corner && event->modifiers().testFlag(Qt::AltModifier))
             _bender.beginConversion(view, *probe.shape, probe.shapeToDocument, probe.position, documentPos);
+        else if (editor && probe.grab == EdgeBender::Grab::Corner)
+            editor->begin(*probe.shape, probe.shapeToDocument, {probe.position}, documentPos, "Move Corner");
+        else if (editor && (probe.grab == EdgeBender::Grab::InHandle || probe.grab == EdgeBender::Grab::OutHandle))
+            editor->startHandle(*probe.shape, probe.shapeToDocument, probe.edge, probe.pathIndex,
+                probe.anchorIndex, probe.grab == EdgeBender::Grab::InHandle, documentPos);
+        else if (editor && probe.grab == EdgeBender::Grab::Curve)
+        {
+            editor->insert(*probe.shape, probe.shapeToDocument, probe.edge, probe.pathIndex,
+                probe.segment, probe.t, documentPos);
+            _insertRevision = view.revision();
+        }
         else
             _bender.begin(view, probe, documentPos, EdgeBender::Mode::InsertOnPress);
         return true;
@@ -276,6 +302,8 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
         return true;
     const fla::EditablePath before = fla::EditablePath::fromPath(*edge->paths[pathIndex]);
 
+    if (before.anchors[anchor].pinned)
+        return true;
     if (_mode == Mode::Delete)
     {
         // The ends of an open path are where it meets the rest of the shape;
@@ -303,6 +331,12 @@ bool AnchorPointTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPo
 {
     if (_mode == Mode::Insert)
     {
+        if (editor && editor->active())
+        {
+            editor->drag(documentPos, event->modifiers().testFlag(Qt::AltModifier));
+            _insertRevision = view.revision();
+            return true;
+        }
         if (_bender.active())
         {
             _bender.update(view, documentPos, event->modifiers().testFlag(Qt::AltModifier));
@@ -320,6 +354,7 @@ bool AnchorPointTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPo
         _dragged = true;
         fla::EditablePath after = _before;
         fla::Anchor& anchor = after.anchors[_anchor];
+        anchor.mode = fla::Anchor::Mode::Default;
         anchor.smooth = true;
         anchor.outHandle = fla::Point(local.x(), local.y());
         anchor.inHandle = fla::Point(2.0 * anchor.position.x - local.x(), 2.0 * anchor.position.y - local.y());
@@ -363,6 +398,13 @@ bool AnchorPointTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const 
 {
     if (_mode == Mode::Insert && event->button() == Qt::LeftButton)
     {
+        if (editor && editor->active())
+        {
+            editor->finish();
+            _insertRevision = view.revision();
+            probeInsert(view, documentPos);
+            return true;
+        }
         if (!_bender.active())
             return true;
         _bender.update(view, documentPos, event->modifiers().testFlag(Qt::AltModifier));
@@ -389,6 +431,7 @@ bool AnchorPointTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const 
     fla::Anchor& anchor = after.anchors[_anchor];
     if (!anchor.hasInCurve() && !anchor.hasOutCurve())
         return true;
+    anchor.mode = fla::Anchor::Mode::Default;
     anchor.smooth = false;
     anchor.inHandle = anchor.position;
     anchor.outHandle = anchor.position;
@@ -398,6 +441,11 @@ bool AnchorPointTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const 
 
 bool AnchorPointTool::keyPress(PhoenixView& view, QKeyEvent* event)
 {
+    if (event->key() == Qt::Key_Escape && editor && editor->escape())
+    {
+        _insertRevision = view.revision();
+        return true;
+    }
     if (event->key() != Qt::Key_Escape || !_bender.active())
         return false;
     _bender.cancel(view);
@@ -408,6 +456,8 @@ bool AnchorPointTool::keyPress(PhoenixView& view, QKeyEvent* event)
 void AnchorPointTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
 {
     const bool insert = _mode == Mode::Insert;
+    if (editor)
+        editor->paint(painter, scale, insertShapeValid(view) ? _shape : nullptr);
     if (insert ? !insertShapeValid(view) : !shapeStillThere())
         return;
     painter.save();
@@ -462,6 +512,8 @@ void AnchorPointTool::paintOverlay(PhoenixView& view, QPainter& painter, double 
 
 void AnchorPointTool::deactivate(PhoenixView& view)
 {
+    if (editor)
+        editor->cancel();
     _bender.cancel(view);
     if (_converting && shapeStillThere())
     {

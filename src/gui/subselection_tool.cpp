@@ -1,6 +1,7 @@
 #include "subselection_tool.h"
 
 #include "phoenix_view.h"
+#include "point_editor.h"
 
 #include "../data/shape.h"
 #include "../edit/command_stack.h"
@@ -20,11 +21,6 @@ QPointF toQPointF(const fla::Point& point)
     return QPointF(point.x, point.y);
 }
 
-fla::Point toPoint(const QPointF& point)
-{
-    return fla::Point(point.x(), point.y());
-}
-
 /// The geometry is in pixels and the format stores twips, so anchors that
 /// are meant to be the same point agree to well inside half a twip. Anything
 /// further apart is a different corner, and the format could not tell them apart
@@ -37,6 +33,12 @@ bool samePlace(const fla::Point& a, const fla::Point& b)
 }
 
 } // namespace
+
+SubselectionTool::SubselectionTool(PhoenixView& view, fla::Selection& selection, fla::CommandStack& stack)
+    : editor(new PointEditor(view, *this, stack))
+    , _selection(selection)
+    , _commandStack(stack)
+{}
 
 fla::Shape* SubselectionTool::editedShape() const
 {
@@ -66,6 +68,21 @@ QTransform SubselectionTool::shapeToDocument(PhoenixView& view) const
 bool SubselectionTool::isSelected(const AnchorRef& ref) const
 {
     return std::find(_selected.begin(), _selected.end(), ref) != _selected.end();
+}
+
+std::vector<fla::Point> SubselectionTool::selectedPositions(const fla::Shape& shape) const
+{
+    std::vector<fla::Point> result;
+    for (const auto& ref : _selected)
+    {
+        if (std::find(shape.edges.begin(), shape.edges.end(), ref.edge) == shape.edges.end() ||
+            !ref.edge || ref.pathIndex >= ref.edge->paths.size() || !ref.edge->paths[ref.pathIndex])
+            continue;
+        const auto path = fla::EditablePath::fromPath(*ref.edge->paths[ref.pathIndex]);
+        if (ref.anchorIndex < path.anchors.size())
+            result.push_back(path.anchors[ref.anchorIndex].position);
+    }
+    return result;
 }
 
 void SubselectionTool::select(const AnchorRef& ref, bool add)
@@ -116,6 +133,8 @@ bool SubselectionTool::mousePress(PhoenixView& view, QMouseEvent* event, const Q
     if (event->button() != Qt::LeftButton)
         return false;
 
+    if (editor->specialPress(documentPos))
+        return true;
     fla::Shape* shape = editedShape();
     if (!shape)
     {
@@ -239,17 +258,17 @@ bool SubselectionTool::mousePress(PhoenixView& view, QMouseEvent* event, const Q
                 select(ref, true);
             else if (!isSelected(ref))
                 select(ref, false);
-            grabSelectedAnchors(*shape);
+            editor->begin(*shape, shapeToDocument(view), selectedPositions(*shape), documentPos, "Move Anchor");
         }
         else
         {
+            if (anchor.pinned)
+                return true;
             // A handle belongs to one curve, so only that one moves.
             select(ref, false);
-            _grabbed.push_back({ref.edge, ref.pathIndex, {ref.anchorIndex}, path, path});
+            editor->startHandle(*shape, shapeToDocument(view), ref.edge, ref.pathIndex,
+                ref.anchorIndex, grip == Grip::InHandle, documentPos);
         }
-
-        _grip = grip;
-        _dragStart = localPos;
         view.update();
         return true;
     }
@@ -268,7 +287,6 @@ bool SubselectionTool::mousePress(PhoenixView& view, QMouseEvent* event, const Q
     _grip = Grip::Marquee;
     _marqueeStart = documentPos;
     _marqueeEnd = documentPos;
-    _marqueeAdds = shift;
     if (!shift)
         _selected.clear();
     view.update();
@@ -283,7 +301,8 @@ void SubselectionTool::grabSelectedAnchors(fla::Shape& shape)
     std::vector<AnchorRef> refs;
     for (const AnchorRef& ref : _selected)
     {
-        if (!ref.edge || ref.pathIndex >= ref.edge->paths.size() || !ref.edge->paths[ref.pathIndex])
+        if (std::find(shape.edges.begin(), shape.edges.end(), ref.edge) == shape.edges.end() ||
+            !ref.edge || ref.pathIndex >= ref.edge->paths.size() || !ref.edge->paths[ref.pathIndex])
             continue;
         const fla::EditablePath path = fla::EditablePath::fromPath(*ref.edge->paths[ref.pathIndex]);
         if (ref.anchorIndex >= path.anchors.size())
@@ -313,30 +332,13 @@ void SubselectionTool::grabSelectedAnchors(fla::Shape& shape)
     }
 }
 
-void SubselectionTool::moveGrabbed(PhoenixView& view, const QPointF& delta)
-{
-    for (Grabbed& grabbed : _grabbed)
-    {
-        if (!grabbed.edge)
-            continue;
-
-        // Rebuilt from the geometry the drag started with, so a long drag does
-        // not accumulate rounding error.
-        grabbed.current = grabbed.before;
-        for (const size_t index : grabbed.anchors)
-        {
-            if (index < grabbed.current.anchors.size())
-                grabbed.current.anchors[index].translate(delta.x(), delta.y());
-        }
-        grabbed.current.applyTo(*grabbed.edge, grabbed.pathIndex);
-    }
-
-    view.clearCaches();
-    view.update();
-}
-
 bool SubselectionTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
+    if (editor->active())
+    {
+        editor->drag(documentPos, event->modifiers().testFlag(Qt::AltModifier));
+        return true;
+    }
     if (_conversion.active())
     {
         _conversion.update(view, documentPos);
@@ -350,108 +352,16 @@ bool SubselectionTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QP
         return true;
     }
 
-    if (_grip == Grip::None || _grabbed.empty())
-        return false;
-
-    bool invertible = false;
-    const QTransform toShape = shapeToDocument(view).inverted(&invertible);
-    if (!invertible)
-        return false;
-
-    const QPointF localPos = toShape.map(documentPos);
-    const QPointF delta = localPos - _dragStart;
-
-    // A press that has not traveled is still a click, and a click does not
-    // edit anything.
-    if (!_dragMoved)
-    {
-        const double threshold = PhoenixView::toleranceInLocalSpace(
-            shapeToDocument(view), 3.0 / qMax(view.zoom(), 1.0e-6));
-        if (std::hypot(delta.x(), delta.y()) <= threshold)
-            return true;
-        _dragMoved = true;
-    }
-
-    if (_grip == Grip::Anchor)
-    {
-        moveGrabbed(view, delta);
-        return true;
-    }
-
-    for (Grabbed& grabbed : _grabbed)
-    {
-        if (!grabbed.edge || grabbed.anchors.empty() ||
-            grabbed.anchors.front() >= grabbed.before.anchors.size())
-        {
-            continue;
-        }
-
-        grabbed.current = grabbed.before;
-        fla::Anchor& anchor = grabbed.current.anchors[grabbed.anchors.front()];
-
-        switch (_grip)
-        {
-        case Grip::InHandle:
-            // Alt breaks the tangent for this drag, letting the two sides
-            // diverge.
-            anchor.smooth = (event->modifiers() & Qt::AltModifier) == 0 && anchor.smooth;
-            anchor.setInHandle(toPoint(localPos));
-            break;
-
-        case Grip::OutHandle:
-            anchor.smooth = (event->modifiers() & Qt::AltModifier) == 0 && anchor.smooth;
-            anchor.setOutHandle(toPoint(localPos));
-            break;
-
-        case Grip::Anchor:
-        case Grip::Marquee:
-        case Grip::None:
-            return false;
-        }
-
-        grabbed.current.applyTo(*grabbed.edge, grabbed.pathIndex);
-    }
-
-    // The shape's own path geometry changed, so its cached paths are stale.
-    view.clearCaches();
-    view.update();
-    return true;
-}
-
-void SubselectionTool::commitGrabbed(PhoenixView& view, const char* gesture)
-{
-    // Moving a shared corner rewrites several edges, which is still one thing
-    // the user did and so one thing to undo.
-    const bool needsMacro = _grabbed.size() > 1;
-    if (needsMacro)
-        _commandStack.beginMacro(gesture);
-
-    for (const Grabbed& grabbed : _grabbed)
-    {
-        if (!grabbed.edge)
-            continue;
-
-        _commandStack.push(fla::CommandPtr(new fla::SetEdgeGeometryCommand(
-            grabbed.edge, grabbed.before, grabbed.current, gesture, grabbed.pathIndex)));
-    }
-
-    if (needsMacro)
-        _commandStack.endMacro();
-
-    _commandStack.breakMergeChain();
-
-    // A reshaped shape belongs to the artwork it now covers, so letting go of it
-    // drops it in the same way a drawn one is.
-    if (fla::Shape* shape = editedShape())
-        view.markShapeEdited(shape);
-
-    _grabbed.clear();
-    view.clearCaches();
-    view.update();
+    return false;
 }
 
 bool SubselectionTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
+    if (event->button() == Qt::LeftButton && editor->active())
+    {
+        editor->finish();
+        return true;
+    }
     if (event->button() == Qt::LeftButton && _conversion.active())
     {
         _conversion.update(view, documentPos);
@@ -497,23 +407,7 @@ bool SubselectionTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const
         return true;
     }
 
-    if (_grabbed.empty())
-        return false;
-
-    if (!_dragMoved)
-    {
-        // A click: the anchor is selected and nothing else happens.
-        _grabbed.clear();
-        _grip = Grip::None;
-        view.update();
-        return true;
-    }
-
-    const char* gesture = _grip == Grip::Anchor ? "Move Anchor" : "Move Handle";
-    commitGrabbed(view, gesture);
-
-    _grip = Grip::None;
-    return true;
+    return false;
 }
 
 double SubselectionTool::localTolerance(PhoenixView& view) const
@@ -533,12 +427,13 @@ void SubselectionTool::deleteSelected(PhoenixView& view)
     if (_selected.size() == 1)
     {
         const AnchorRef ref = _selected.front();
-        if (ref.edge && ref.pathIndex < ref.edge->paths.size() && ref.edge->paths[ref.pathIndex])
+        if (std::find(shape->edges.begin(), shape->edges.end(), ref.edge) != shape->edges.end() &&
+            ref.edge && ref.pathIndex < ref.edge->paths.size() && ref.edge->paths[ref.pathIndex])
         {
             const fla::EditablePath first = fla::EditablePath::fromPath(*ref.edge->paths[ref.pathIndex]);
             const bool atEnd = !first.closed && first.anchors.size() >= 2 &&
                 (ref.anchorIndex == 0 || ref.anchorIndex + 1 == first.anchors.size());
-            if (atEnd)
+            if (atEnd && !first.anchors[ref.anchorIndex].pinned)
             {
                 std::vector<AnchorRef> meeting;
                 anchorsAt(*shape, first.anchors[ref.anchorIndex].position, meeting);
@@ -559,7 +454,8 @@ void SubselectionTool::deleteSelected(PhoenixView& view)
                         ref.edge->paths[ref.pathIndex]->fillStyleIndex == -1 &&
                         ref.edge->paths[ref.pathIndex]->lineStyleIndex == -1;
 
-                    if (otherAtEnd && sameStyles && !(other.edge == ref.edge && other.pathIndex == ref.pathIndex))
+                    if (otherAtEnd && !second.anchors[other.anchorIndex].pinned && sameStyles &&
+                        !(other.edge == ref.edge && other.pathIndex == ref.pathIndex))
                     {
                         // The first piece arrives at the corner, the second
                         // leaves it: turned round as needed, and joined.
@@ -610,7 +506,8 @@ void SubselectionTool::deleteSelected(PhoenixView& view)
         fla::EditablePath after = group.before;
         bool changed = false;
         for (const size_t index : indices)
-            changed = after.removeAnchor(index) || changed;
+            if (index < after.anchors.size() && !after.anchors[index].pinned)
+                changed = after.removeAnchor(index) || changed;
         if (!changed)
             continue;
 
@@ -640,6 +537,10 @@ void SubselectionTool::deleteSelected(PhoenixView& view)
 bool SubselectionTool::keyPress(PhoenixView& view, QKeyEvent* event)
 {
     const int key = event->key();
+    if (key == Qt::Key_Escape && editor->escape())
+        return true;
+    if (editor->active())
+        return true;
     if (_conversion.active())
     {
         if (key == Qt::Key_Escape)
@@ -665,15 +566,10 @@ bool SubselectionTool::keyPress(PhoenixView& view, QKeyEvent* event)
             qMax(view.zoom(), 1.0e-6);
         const QPointF documentDelta(key == Qt::Key_Left ? -step : key == Qt::Key_Right ? step : 0.0,
                                     key == Qt::Key_Up ? -step : key == Qt::Key_Down ? step : 0.0);
-        bool invertible = false;
-        const QTransform toShape = shapeToDocument(view).inverted(&invertible);
-        if (!invertible)
-            return false;
-        const QPointF delta = toShape.map(documentDelta) - toShape.map(QPointF(0.0, 0.0));
-
-        grabSelectedAnchors(*shape);
-        moveGrabbed(view, delta);
-        commitGrabbed(view, "Nudge Anchor");
+        const auto start = shapeToDocument(view).map(QPointF());
+        editor->begin(*shape, shapeToDocument(view), selectedPositions(*shape), start, "Nudge Anchor");
+        editor->drag(start + documentDelta);
+        editor->finish();
         return true;
     }
 
@@ -682,7 +578,9 @@ bool SubselectionTool::keyPress(PhoenixView& view, QKeyEvent* event)
 
     if (_grip != Grip::None)
     {
-        cancelDrag(view);
+        _grip = Grip::None;
+        _dragMoved = false;
+        view.update();
         return true;
     }
 
@@ -703,25 +601,10 @@ bool SubselectionTool::keyPress(PhoenixView& view, QKeyEvent* event)
     return false;
 }
 
-void SubselectionTool::cancelDrag(PhoenixView& view)
-{
-    // Every edge the drag touched goes back to what it was.
-    for (const Grabbed& grabbed : _grabbed)
-    {
-        if (grabbed.edge)
-            grabbed.before.applyTo(*grabbed.edge, grabbed.pathIndex);
-    }
-
-    _grabbed.clear();
-    _grip = Grip::None;
-    _dragMoved = false;
-    view.clearCaches();
-    view.update();
-}
-
 void SubselectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
 {
-    const fla::Shape* shape = editedShape();
+    fla::Shape* shape = editedShape();
+    editor->paint(painter, scale, shape);
     if (!shape)
         return;
 
@@ -786,9 +669,8 @@ void SubselectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double
 
 void SubselectionTool::deactivate(PhoenixView& view)
 {
+    editor->cancel();
     _conversion.cancel(view);
-    if (_grip != Grip::None && _grip != Grip::Marquee)
-        cancelDrag(view);
     _grip = Grip::None;
     _selected.clear();
 }

@@ -660,6 +660,96 @@ Linear** to remove them. **Alt-drag the anchor** to set the tangent by hand.
 one side independently. A segment can still curve if its other end has a
 handle. Convert both ends to Linear for a straight segment.
 
+#### Soft selection
+
+In the **Tool** tab of Properties or **Modify > Shape > Point Editing**,
+enable **Soft Selection**. Use
+**Subselection** to click a shape and select anchors with Shift-click or a
+marquee. Drag one of them, or use **Insert Point** to pull an existing or
+new point. The warmest rings have the most influence. The mouse wheel changes
+the radius during a drag. Escape restores the starting drawing. The ordinary
+single-point behavior is the default.
+
+**Point Settings** sets the radius in shape coordinates, the falloff curve
+(Smooth, Linear, Sharp or Bell) and whether to follow both directions or
+just the previous or next side of the path. With Linear falloff and a radius
+of 80, an anchor 40 units along the path moves half as far. A nearby edge
+across a narrow arm stays put. The distance follows connected edges, stops
+at pins and branches, and limits how far the outline can turn. **Preserve
+Sharp Corners** also stops at turns over 40 degrees. Overlapping selections
+use the largest weight at each point. **Move Tangents with Points** keeps
+handles attached at their starting offsets. Turn it off to leave existing
+handle tips in place.
+
+#### Points and tangents
+
+Right-click an anchor. With Subselection, right-click one of several
+selected anchors to apply a command to the selection.
+
+- **Anchor Type** offers Linear, Smooth, Symmetric, Broken and Auto Bezier.
+  Smooth links directions while preserving individual lengths. Symmetric
+  also matches lengths. Broken allows independent handles. Auto Bezier
+  recalculates the tangent as neighboring points move. Drag an automatic
+  handle to take manual control.
+- **Pin Point** locks the anchor for point edits. An orange ring marks it.
+  Right-click it to unpin. Phoenix keeps explicit types and pins with their
+  paths and keeps that artwork separate from automatic merges.
+- **Point Inspector** edits the clicked anchor's X, Y, handle angles and
+  lengths in shape coordinates. **Snap Tangents to 15 Degrees** constrains
+  handle drags. **Reference Silhouette** draws the starting outline while
+  editing. **Curvature Comb** shows changes of curvature along each curve.
+
+#### Refining a drawing
+
+- **Relax Selected Points** moves interior points toward the average of
+  their neighbors. **Simplify Selected Points** previews how many points
+  can be removed at a chosen local tolerance. Both preserve open ends.
+- **Round Corners** previews a radius on selected corners. For direct
+  control, enable **Corner Radius Grips** and drag a round grip above a
+  selected point. The available space on each side limits the cut.
+- **Slide Point** changes the split location along a straight run or two
+  parts of the same cubic. Phoenix leaves an incompatible pair of curves
+  untouched to preserve the outline.
+- **Reshape Brush** has Smooth, Push, Inflate and Pinch modes. Drag across
+  the points of a drawing. Smooth softens rough runs, Push follows the
+  brush, and Inflate and Pinch move points away from or toward its center.
+  The brush radius is spatial. It can reach both sides of a narrow shape.
+  Adjust strength in **Point Settings**. Press Escape between strokes to
+  leave brush mode.
+
+#### Transforming and joining
+
+Enable **Transform Box** with two or more points selected. Drag a corner
+to scale, the top square to skew, or the raised circle to rotate.
+**Transform Selected Points** also accepts numeric offsets, rotation, skew
+and scale. Use negative scale to flip. **Align and Distribute** works on
+the selected coordinates.
+
+Select two free endpoints for **Join Endpoints** (bridge the gap) or **Weld
+Endpoints** (meet at the midpoint). Endpoints on the same path close it.
+Separate paths must have compatible strokes and fill sides.
+
+**Mirror Point Edits** reflects movement and handle drags onto existing
+matching anchors. Set a vertical X or horizontal Y axis in **Point
+Settings**. **Preserve Area** compensates at free points of a closed path
+while dragging or brushing. It is approximate, especially if most points
+are selected or pinned.
+
+#### Across keyframes
+
+Enable **Edit > Timeline > Edit Multiple Frames**. The onion skin range
+sets the reach. Point drags, nudges and brush strokes also affect compatible
+keyframes on the same layer. **Temporal Falloff** fades the displacement
+with frame distance. Turn it off to use the full displacement. One undo
+restores the affected drawings together.
+
+Phoenix matches the drawing's element slot, edge and path order, closure
+and anchor counts. Keep that ordering consistent. Locked or incompatible
+drawings are skipped. Insertions, deletions and point dialogs stay local.
+**Point Motion Trails** connects matching anchors across the range.
+**Shape Tween Correspondence** shows the actual morph pairs between a
+shape tween's keyframes, including the effect of shape hints.
+
 ### 4.2 Freehand input
 
 - **Pencil** ([pencil_tool.cpp](../src/gui/pencil_tool.cpp)): points are

@@ -77,6 +77,27 @@ def main():
                          raw + saved + '</elements></DOMFrame></frames></DOMLayer>'), encoding='utf-8')
     capture('shape-operators', doc)
 
+    # Identical topology on the next key, then a deliberately incompatible drawing.
+    folder = OUT / 'point-edit'
+    folder.mkdir(exist_ok=True)
+    doc = folder / 'DOMDocument.xml'
+    frames = ''
+    for idx, y in enumerate([30, 40, 50]):
+        edges = f'!200 {y*20}|600 {y*20}|1000 {y*20}|1400 {y*20}|1800 {y*20}'
+        if idx == 2:
+            edges += '|2000 1000'
+        frames += (f'<DOMFrame index="{idx}"><elements><DOMShape isDrawingObject="true">' + STROKE +
+                   f'<edges><Edge strokeStyle="1" edges="{edges}"/></edges></DOMShape></elements></DOMFrame>')
+    doc.write_text(scene('<DOMLayer name="Line"><frames>' + frames + '</frames></DOMLayer>'), encoding='utf-8')
+    capture('point-edit', doc)
+
+    # Exercise direct radius grips, brush modes and overlays on a shape tween.
+    tween = OUT / 'point-tween' / 'DOMDocument.xml'
+    tween.parent.mkdir(exist_ok=True)
+    tween.write_text(doc.read_text(encoding='utf-8').replace(
+        '<DOMFrame index="0">', '<DOMFrame index="0" tweenType="shape" duration="1">'), encoding='utf-8')
+    capture('point-tween', tween)
+
     # A quadratic from (40, 200) to (400, 200) with its control at (220, 20).
     # Splitting halfway puts the new cubic handles at (160, 110) and (280, 110).
     folder = OUT / 'tangents'

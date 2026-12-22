@@ -760,6 +760,25 @@ void XFLWriter::writeShape(const Shape& shape, XMLElement* parent)
                 ? EdgeWriter::writeEdgeAsAnimate(*edge, cubicRecords)
                 : edge->data;
             edgeNode->SetAttribute("edges", data.c_str());
+            // The compatible quadratic approximation can introduce extra
+            // anchors. Keep exact path topology for point constraints.
+            std::string flags;
+            bool constrained = false;
+            for (size_t p = 0; p < edge->paths.size(); ++p)
+            {
+                if (p)
+                    flags += '|';
+                if (const Path* path = edge->paths[p])
+                {
+                    constrained |= !path->anchorFlags.empty();
+                    flags += path->anchorFlags;
+                }
+            }
+            if (constrained)
+            {
+                edgeNode->SetAttribute("phoenixPoints", flags.c_str());
+                edgeNode->SetAttribute("phoenixGeometry", EdgeWriter::writeEdge(*edge).c_str());
+            }
 
             edges->InsertEndChild(edgeNode);
             for (const std::string& record : cubicRecords)

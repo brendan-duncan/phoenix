@@ -73,6 +73,8 @@ void Anchor::translate(double dx, double dy)
 
 void Anchor::setOutHandle(const Point& handle)
 {
+    if (mode == Mode::Auto || mode == Mode::Linear)
+        mode = Mode::Smooth;
     outHandle = handle;
 
     // A smooth point keeps one straight tangent through it, so the other handle
@@ -87,12 +89,14 @@ void Anchor::setOutHandle(const Point& handle)
         return;
 
     const double inLength = std::hypot(inHandle.x - position.x, inHandle.y - position.y);
-    const double scale = (inLength > kHandleEpsilon ? inLength : length) / length;
+    const double scale = mode == Mode::Symmetric ? 1.0 : (inLength > kHandleEpsilon ? inLength : length) / length;
     inHandle = Point(position.x - dx * scale, position.y - dy * scale);
 }
 
 void Anchor::setInHandle(const Point& handle)
 {
+    if (mode == Mode::Auto || mode == Mode::Linear)
+        mode = Mode::Smooth;
     inHandle = handle;
 
     if (!smooth)
@@ -105,7 +109,7 @@ void Anchor::setInHandle(const Point& handle)
         return;
 
     const double outLength = std::hypot(outHandle.x - position.x, outHandle.y - position.y);
-    const double scale = (outLength > kHandleEpsilon ? outLength : length) / length;
+    const double scale = mode == Mode::Symmetric ? 1.0 : (outLength > kHandleEpsilon ? outLength : length) / length;
     outHandle = Point(position.x - dx * scale, position.y - dy * scale);
 }
 
@@ -181,6 +185,22 @@ EditablePath EditablePath::fromPath(const Path& path)
     for (Anchor& anchor : result.anchors)
         anchor.smooth = anchor.hasInCurve() && anchor.hasOutCurve();
 
+    if (path.anchorFlags.size() == result.anchors.size())
+    {
+        for (size_t i = 0; i < result.anchors.size(); ++i)
+        {
+            auto& anchor = result.anchors[i];
+            const char flag = path.anchorFlags[i];
+            const bool pinned = flag >= 'A' && flag <= 'Z';
+            const char mode = pinned ? flag + ('a' - 'A') : flag;
+            if (std::string("dlsmba").find(mode) == std::string::npos)
+                continue;
+            anchor.pinned = pinned;
+            anchor.mode = static_cast<Anchor::Mode>(mode);
+            if (mode != 'd')
+                anchor.smooth = mode == 's' || mode == 'm' || mode == 'a';
+        }
+    }
     return result;
 }
 
@@ -216,6 +236,14 @@ void EditablePath::applyTo(Edge& edge, size_t pathIndex) const
         path->segments.clear();
     }
 
+    path->anchorFlags.clear();
+    if (std::any_of(anchors.begin(), anchors.end(), [](const Anchor& a) {
+            return a.pinned || a.mode != Anchor::Mode::Default;
+        }))
+    {
+        for (const Anchor& a : anchors)
+            path->anchorFlags.push_back(static_cast<char>(a.mode) - (a.pinned ? 'a' - 'A' : 0));
+    }
     path->segments.push_back(new PathSegment(
         PathSegment::Command::Move, {anchors[0].position}, path));
 
@@ -674,6 +702,7 @@ bool EditablePath::toggleAnchorSmooth(size_t index)
 
     Anchor& anchor = anchors[index];
 
+    anchor.mode = Anchor::Mode::Default;
     if (anchor.smooth || anchor.hasInCurve() || anchor.hasOutCurve())
     {
         // Becoming a corner means losing the handles, leaving straight sides.

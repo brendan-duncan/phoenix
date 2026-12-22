@@ -1,3 +1,4 @@
+#include "../src/edit/point_edit.h"
 #include "test_util.h"
 
 #include "../src/data/bitmap_instance.h"
@@ -1919,4 +1920,30 @@ TEST(xfl_keeps_locked_guides)
         "<DOMDocument xmlns='http://ns.adobe.com/xfl/2008/'><timelines><DOMTimeline name='Scene 1'/></timelines>"
         "</DOMDocument>");
     CHECK(unlocked && !unlocked->guidesLocked);
+}
+
+TEST(xfl_keeps_editable_cubics_with_point_types_and_pins)
+{
+    auto doc = parseDocumentText(
+        "<DOMDocument xmlns='http://ns.adobe.com/xfl/2008/'><timelines><DOMTimeline name='Scene 1'><layers>"
+        "<DOMLayer name='Art'><frames><DOMFrame index='0'><elements><DOMShape><edges>"
+        "<Edge edges='!0 0|200 400|800 0'/></edges></DOMShape></elements></DOMFrame></frames>"
+        "</DOMLayer></layers></DOMTimeline></timelines></DOMDocument>");
+    auto edgeOf = [](fla::Document& d) {
+        return static_cast<fla::Shape*>(d.timelines.at(0)->layers.at(0)->frames.at(0)->elements.at(0))->edges.at(0);
+    };
+    auto* edge = edgeOf(*doc);
+    auto path = fla::EditablePath::fromPath(*edge->paths.front());
+    path.anchors[0].pinned = true;
+    fla::points::setMode(path,1,fla::Anchor::Mode::Auto);
+    path.applyTo(*edge);
+    const auto saved = XFLWriter().writeDocument(*doc);
+    CHECK(saved.find("phoenixPoints=")!=std::string::npos);
+    CHECK(saved.find("cubics=")!=std::string::npos);
+    auto loaded = parseDocumentText(saved);
+    const auto actual = fla::EditablePath::fromPath(*edgeOf(*loaded)->paths.front());
+    CHECK(actual.anchors.size()==3);
+    CHECK(actual.anchors.front().pinned);
+    CHECK(actual.anchors[1].mode == fla::Anchor::Mode::Auto);
+    CHECK(actual.anchors[1].hasInCurve() && actual.anchors[1].hasOutCurve());
 }

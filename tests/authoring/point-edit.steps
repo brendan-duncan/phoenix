@@ -1,0 +1,142 @@
+tool Subselection
+click 50,30
+selected shape
+menu Modify>Shape>Point Editing>Soft Selection
+dialog "Radius (shape units)=40" Falloff=Linear press=OK
+menu Modify>Shape>Point Editing>Point Settings
+menu Modify>Shape>Point Editing>Reference Silhouette
+menu Modify>Shape>Point Editing>Point Motion Trails
+menu Edit>Timeline>Edit Multiple Frames
+# The nearest neighbor moves half the distance. Frame 1 gets temporal falloff.
+drag 50,30 50,42
+expect Move Anchor
+anchor 2 50,42
+anchor 1 30,36
+anchor 0 10,30
+anchor 2 50,48 1
+anchor 2 50,50 2
+menu Edit>Undo Move Anchor
+anchor 2 50,30
+anchor 2 50,40 1
+menu Edit>Timeline>Edit Multiple Frames
+stroke 50,30 50,42 hold
+wheel 1
+anchor 1 30,36.783
+key Escape
+release
+anchor 1 30,30
+dialog "Radius (shape units)=40" press=OK
+menu Modify>Shape>Point Editing>Point Settings
+context 30,30 Pin Point
+expect Pin Point
+tool "Insert Point"
+drag 50,30 50,42
+expect Move Corner
+anchor 1 30,30
+anchor 3 70,36
+menu Edit>Undo Move Corner
+context 30,30 Unpin Point
+context 50,30 Anchor Type>Auto Bezier
+expect Set Anchor Type
+menu Edit>Undo Set Anchor Type
+dialog X=55 press=OK
+context 50,30 Point Inspector
+expect Point Inspector
+anchor 2 55,30
+menu Edit>Undo Point Inspector
+dialog "Position on combined segment (%)=75" press=OK
+context 50,30 Slide Point
+expect Slide Point
+anchor 2 60,30
+menu Edit>Undo Slide Point
+tool Subselection
+click 30,30
+click 70,30 shift
+dialog "Offset Y=5" press=OK
+context 30,30 Transform Selected Points
+expect Transform Selected Points
+anchor 1 30,35
+anchor 3 70,35
+menu Edit>Undo Transform Selected Points
+menu Modify>Shape>Point Editing>Reshape Brush>Push
+drag 50,30 50,36
+expect Reshape Brush
+key Escape
+menu Edit>Undo Reshape Brush
+anchor 2 50,30
+# A new split and the weighted drag belong to one undo step.
+tool "Insert Point"
+drag 40,30 40,42
+expect Insert Point
+anchor 2 40,42
+anchor 1 30,39
+anchor 3 50,39
+menu Edit>Undo Insert Point
+anchor 2 50,30
+menu Modify>Shape>Point Editing>Soft Selection
+dialog "Axis position=50" press=OK
+menu Modify>Shape>Point Editing>Point Settings
+menu Modify>Shape>Point Editing>Mirror Point Edits
+drag 30,30 25,36
+anchor 1 25,36
+anchor 3 75,36
+menu Edit>Undo Move Corner
+context 30,30 Anchor Type>Symmetric
+context 70,30 Anchor Type>Symmetric
+tool Subselection
+click 50,30
+drag 36.667,30 37,24
+expect Move Handle
+# The reflected incoming handle on the other side moved too.
+drag 63,24 63,14
+menu Edit>Undo Move Handle
+menu Edit>Undo Move Handle
+menu Edit>Undo Set Anchor Type
+menu Edit>Undo Set Anchor Type
+menu Modify>Shape>Point Editing>Mirror Point Edits
+# A cancelled preview must restore the exact point positions.
+dialog X=54 press=Cancel
+context 50,30 Point Inspector
+anchor 2 50,30
+click 50,30
+drag 50,30 50,40
+dialog "Strength (%)=50" press=OK
+context 50,40 Relax Selected Points
+expect Relax Selected Points
+anchor 2 50,35
+menu Edit>Undo Relax Selected Points
+dialog Radius=3 press=OK
+context 50,40 Round Corners
+expect Round Corners
+anchor 5 90,30
+menu Edit>Undo Round Corners
+menu Edit>Undo Move Anchor
+dialog Tolerance=1 press=OK
+context 50,30 Simplify Selected Points
+expect Simplify Selected Points
+anchor 2 70,30
+menu Edit>Undo Simplify Selected Points
+menu Modify>Shape>Point Editing>Curvature Comb
+menu Modify>Shape>Point Editing>Transform Box
+click 30,30
+click 70,30 shift
+# Scale with a corner grip, then join and weld the open path in separate edits.
+drag 80,40 92,40
+expect Scale Points
+anchor 1 32,30
+anchor 3 80,30
+menu Edit>Undo Scale Points
+menu Modify>Shape>Point Editing>Transform Box
+click 10,30
+click 90,30 shift
+context 10,30 Join Endpoints
+expect Join Endpoints
+menu Edit>Undo Join Endpoints
+click 10,30
+click 90,30 shift
+context 10,30 Weld Endpoints
+expect Weld Endpoints
+anchor 0 50,30
+menu Edit>Undo Weld Endpoints
+anchor 0 10,30
+anchor 4 90,30

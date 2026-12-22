@@ -12,6 +12,8 @@
 
 class QMenu;
 
+class PointEditor;
+
 namespace fla {
 class CommandStack;
 class Edge;
@@ -67,6 +69,7 @@ public:
     bool showsFillHighlight() const override { return false; }
 
     void deactivate(PhoenixView& view) override;
+    PointEditor* editor = nullptr;
 
     /// The stage menu shares this action with Subselection.
     void addConversionAction(QMenu& menu, PhoenixView& view, const HitResult& hit, const QPointF& documentPos);

@@ -16,6 +16,10 @@ struct Path;
 /// the pen and the subselection tool drag directly.
 struct Anchor
 {
+    enum class Mode : char { Default = 'd', Linear = 'l', Smooth = 's', Symmetric = 'm', Broken = 'b', Auto = 'a' };
+    Mode mode = Mode::Default;
+    bool pinned = false;
+
     Point position;
 
     /// Governs the curve arriving at this anchor. Sitting on the position means

@@ -338,6 +338,7 @@ set(HEADERS
     src/gui/text_tool.h
     src/gui/text_layout.h
     src/gui/subselection_tool.h
+    src/gui/point_editor.h
     src/gui/document_view.h
     src/gui/timeline_view.h
     src/gui/layers_panel.h
@@ -497,6 +498,7 @@ set(HEADERS
     src/geom/nine_slice.h
     src/edit/editable_path.h
     src/edit/path_bend.h
+    src/edit/point_edit.h
     src/writer/edge_writer.h
     src/writer/fla_writer.h
     src/writer/xfl_content.h
@@ -672,6 +674,7 @@ set(SOURCES
     src/gui/text_tool.cpp
     src/gui/text_layout.cpp
     src/gui/subselection_tool.cpp
+    src/gui/point_editor.cpp
     src/gui/document_view.cpp
     src/gui/timeline_view.cpp
     src/gui/layers_panel.cpp

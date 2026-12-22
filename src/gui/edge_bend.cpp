@@ -155,7 +155,7 @@ void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& doc
         if (probe.pathIndex >= probe.edge->paths.size() || !probe.edge->paths[probe.pathIndex])
             return;
         const auto path = fla::EditablePath::fromPath(*probe.edge->paths[probe.pathIndex]);
-        if (probe.anchorIndex >= path.anchors.size())
+        if (probe.anchorIndex >= path.anchors.size() || path.anchors[probe.anchorIndex].pinned)
             return;
         _grab = probe.grab;
         _edited.push_back({probe.edge, probe.pathIndex, path, path, probe.anchorIndex});
@@ -209,6 +209,10 @@ void EdgeBender::beginConversion(PhoenixView& view, fla::Shape& shape, const QTr
     _shapeToDocument = shapeToDocument;
     _startLocal = shapeToDocument.inverted().map(documentPos);
     grabCorner(shape, position);
+    if (std::any_of(_edited.begin(), _edited.end(), [](const Edited& e) {
+            return e.before.anchors[e.anchorIndex].pinned;
+        }))
+        _edited.clear();
     if (!_edited.empty())
         _grab = Grab::Convert;
 }
@@ -278,6 +282,7 @@ void EdgeBender::update(PhoenixView& view, const QPointF& documentPos, bool brea
             const bool outgoing = edited.current.closed || edited.anchorIndex + 1 < edited.current.anchors.size();
             const auto tip = toPoint(localPos);
             const fla::Point opposite(2 * anchor.position.x - tip.x, 2 * anchor.position.y - tip.y);
+            anchor.mode = fla::Anchor::Mode::Default;
             anchor.smooth = incoming && outgoing;
             if (anchor.smooth)
             {
@@ -307,7 +312,10 @@ void EdgeBender::update(PhoenixView& view, const QPointF& documentPos, bool brea
         {
             auto& anchor = edited.current.anchors[edited.anchorIndex];
             if (breakTangent)
+            {
+                anchor.mode = fla::Anchor::Mode::Broken;
                 anchor.smooth = false;
+            }
             // Keep the initial pointer offset when grabbing near a handle.
             if (_grab == Grab::InHandle)
                 anchor.setInHandle({anchor.inHandle.x + delta.x(), anchor.inHandle.y + delta.y()});

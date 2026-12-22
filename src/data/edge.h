@@ -40,6 +40,8 @@ struct Path : public DOMElement
     int lineStyleIndex = -1;
     int fillStyleIndex = -1;
     std::vector<PathSegment*> segments;
+    /// Optional Phoenix point types and pins, one character per editable anchor.
+    std::string anchorFlags;
 
     Path(DOMElement* parent)
         : DOMElement(parent)

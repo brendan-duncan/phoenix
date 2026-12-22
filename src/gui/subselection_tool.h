@@ -11,6 +11,8 @@
 #include <cstddef>
 #include <vector>
 
+class PointEditor;
+
 namespace fla {
 class CommandStack;
 class Edge;
@@ -33,10 +35,7 @@ class Shape;
 class SubselectionTool : public Tool
 {
 public:
-    SubselectionTool(fla::Selection& selection, fla::CommandStack& commandStack)
-        : _selection(selection)
-        , _commandStack(commandStack)
-    {}
+    SubselectionTool(PhoenixView& view, fla::Selection& selection, fla::CommandStack& commandStack);
 
     QString name() const override { return "Subselection"; }
 
@@ -57,6 +56,10 @@ public:
     bool showsFillHighlight() const override { return false; }
 
     void deactivate(PhoenixView& view) override;
+    PointEditor* const editor;
+    fla::Shape* editedShape() const;
+    std::vector<fla::Point> selectedPositions(const fla::Shape& shape) const;
+    void clearPoints() { _selected.clear(); }
 
 private:
     /// Which part of an anchor a drag grabbed.
@@ -85,13 +88,8 @@ private:
         }
     };
 
-    /// The shape currently showing its anchors, or null.
-    fla::Shape* editedShape() const;
-
     /// Maps the shape's own coordinates to document coordinates.
     QTransform shapeToDocument(PhoenixView& view) const;
-
-    void cancelDrag(PhoenixView& view);
 
     /// One path caught by a gesture: which edge and path, the anchors on it
     /// that move, and the path's geometry when the gesture began.
@@ -117,13 +115,6 @@ private:
 
     void select(const AnchorRef& ref, bool add);
 
-    /// Moves every grabbed anchor by \a delta in the shape's space and
-    /// writes the geometry live.
-    void moveGrabbed(PhoenixView& view, const QPointF& delta);
-
-    /// Pushes the grabbed paths' changes as one undo step.
-    void commitGrabbed(PhoenixView& view, const char* gesture);
-
     /// Removes the selected anchors. A corner shared between the ends of
     /// two open pieces with the same styles is removed by joining the pieces
     /// into one and refitting through the gap.
@@ -143,12 +134,10 @@ private:
     std::vector<Grabbed> _grabbed;
 
     Grip _grip = Grip::None;
-    QPointF _dragStart;
 
     /// The marquee's corners in document space while it is being dragged.
     QPointF _marqueeStart;
     QPointF _marqueeEnd;
-    bool _marqueeAdds = false;
 
     /// Whether the press has traveled far enough to be a drag. A click on an
     /// anchor only selects it; it must not write a command or modify the

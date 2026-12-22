@@ -16,6 +16,10 @@
 #endif
 
 #include "../data/frame.h"
+#include "../data/layer.h"
+#include "../data/shape.h"
+#include "../edit/editable_path.h"
+#include "../edit/selection.h"
 #include "../edit/command_stack.h"
 #include "../edit/ik_pose.h"
 
@@ -48,6 +52,7 @@
 #include <QToolButton>
 #include <QUrl>
 #include <QUrlQuery>
+#include <QWheelEvent>
 
 #include <cstdio>
 
@@ -371,6 +376,15 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                     modifiers);
             pump(60);
         }
+        else if (step == "wheel")
+        {
+            if (!view || !held)
+                return fail("wheel requires a held drag");
+            const QPointF pos = view->mapToWidget(heldAt);
+            QWheelEvent wheel(pos, view->mapToGlobal(pos), {}, QPoint(0,120*first.toInt()),
+                Qt::LeftButton, {}, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(view, &wheel);
+        }
         else if (step == "release")
         {
             if (!view || !held)
@@ -427,14 +441,23 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 if (!menu)
                     return;
                 choose.stop();
-                for (QAction* item : menu->actions())
+                QMenu* level = menu;
+                const QStringList route = choice.split('>');
+                for (int k = 0; level && k < route.size(); ++k)
                 {
-                    if (item->isEnabled() && plain(item->text()) == choice)
+                    QAction* action = nullptr;
+                    for (QAction* item : level->actions())
+                        if (item->isEnabled() && plain(item->text()) == route[k])
+                            action = item;
+                    if (!action)
+                        break;
+                    if (k+1 == route.size())
                     {
                         chosen = true;
-                        item->trigger();
+                        action->trigger();
                         break;
                     }
+                    level = action->menu();
                 }
                 menu->close();
             });
@@ -722,6 +745,32 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             if (words.size() > 1 && kind != first)
                 return fail(QString("%1 is selected").arg(kind));
             std::printf("selected: %s\n", qPrintable(kind));
+        }
+        else if (step == "anchor")
+        {
+            // Inspect the first outline of the selected drawing or a sibling keyframe.
+            auto* shape = view && view->selection() ? dynamic_cast<fla::Shape*>(view->selection()->single()) : nullptr;
+            if (shape && words.size() > 3)
+            {
+                auto* frame = dynamic_cast<fla::Frame*>(shape->parent);
+                auto* layer = frame ? dynamic_cast<fla::Layer*>(frame->parent) : nullptr;
+                shape = nullptr;
+                if (layer)
+                    for (auto* f : layer->frames)
+                        if (f && f->index == words.at(3).toInt() && !f->elements.empty())
+                            shape = dynamic_cast<fla::Shape*>(f->elements.front());
+            }
+            QPointF expected;
+            if (!shape || shape->edges.empty() || shape->edges.front()->paths.empty() ||
+                !point(words.value(2),expected))
+                return fail("no shape or expected point");
+            const auto path = fla::EditablePath::fromPath(*shape->edges.front()->paths.front());
+            const size_t i = first.toUInt();
+            if (i >= path.anchors.size())
+                return fail("no such anchor");
+            const auto& at = path.anchors[i].position;
+            if (QLineF(expected,QPointF(at.x,at.y)).length() > 0.15)
+                return fail(QString("anchor at %1,%2").arg(at.x).arg(at.y));
         }
         else if (step == "points")
         {

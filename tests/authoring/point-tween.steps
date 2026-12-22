@@ -1,0 +1,41 @@
+tool Subselection
+click 50,30
+selected shape
+menu Modify>Shape>Point Editing>Shape Tween Correspondence
+menu Modify>Shape>Point Editing>Point Motion Trails
+menu Modify>Shape>Point Editing>Corner Radius Grips
+click 50,30
+drag 50,30 50,42
+expect Move Anchor
+drag 62,30 66,30
+expect Round Corners
+anchor 5 90,30
+menu Edit>Undo Round Corners
+menu Edit>Undo Move Anchor
+anchor 2 50,30
+menu Modify>Shape>Point Editing>Corner Radius Grips
+menu Modify>Shape>Point Editing>Reshape Brush>Inflate
+drag 45,30 44,40
+expect Reshape Brush
+menu Edit>Undo Reshape Brush
+menu Modify>Shape>Point Editing>Reshape Brush>Pinch
+drag 45,30 44,40
+expect Reshape Brush
+menu Edit>Undo Reshape Brush
+menu Modify>Shape>Point Editing>Reshape Brush>Smooth
+drag 45,30 44,40
+expect Reshape Brush
+menu Edit>Undo Reshape Brush
+key Escape
+click 30,30
+click 70,30 shift
+context 30,30 Align and Distribute>Align Vertically
+expect Align Vertically
+menu Edit>Undo Align Vertically
+context 30,30 Anchor Type>Auto Bezier
+expect Set Anchor Type
+menu Modify>Shape>Point Editing>Soft Selection
+menu Modify>Shape>Point Editing>Reference Silhouette
+menu Modify>Shape>Point Editing>Curvature Comb
+drag 30,30 30,20
+expect Move Anchor

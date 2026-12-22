@@ -22,8 +22,15 @@ bool isMergeArtwork(const Shape& shape)
 {
     // Operators belong to the whole shape. Even a disabled operator would
     // lose its owner if a selection split the shape or a drop merged it away.
-    return !shape.isDrawingObject &&
-        std::none_of(shape.extraAttributes.begin(), shape.extraAttributes.end(), [](const auto& attribute) {
+    // A split would also drop the path's stored pins and tangent constraints.
+    if (shape.isDrawingObject)
+        return false;
+    for (const Edge* edge : shape.edges)
+        if (edge)
+            for (const Path* path : edge->paths)
+                if (path && !path->anchorFlags.empty())
+                    return false;
+    return std::none_of(shape.extraAttributes.begin(), shape.extraAttributes.end(), [](const auto& attribute) {
             return attribute.first == shapeops::kAttribute && !attribute.second.empty();
         });
 }
@@ -184,6 +191,7 @@ Edge* cloneEdge(const Edge* source, DOMElement* parent)
             continue;
 
         Path* pathCopy = new Path(copy);
+        pathCopy->anchorFlags = path->anchorFlags;
         pathCopy->styleIndex = path->styleIndex;
         pathCopy->fillStyleIndex = path->fillStyleIndex;
         pathCopy->lineStyleIndex = path->lineStyleIndex;

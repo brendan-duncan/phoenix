@@ -1,5 +1,6 @@
 #include "main_window.h"
 #include "sample_profiler.h"
+#include "point_editor.h"
 #ifdef PHOENIX_GPU_BAKEOFF
 #include "../gpu/gpu_bakeoff.h"
 #endif
@@ -683,7 +684,10 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
         return document ? paintBrushIndexFor(*document, _editContext.commandStack(), guid) : 0;
     };
     _textTool = std::make_unique<TextTool>(_selection, stack, _drawingStyle);
-    _subselectionTool = std::make_unique<SubselectionTool>(_selection, stack);
+    _subselectionTool = std::make_unique<SubselectionTool>(*_phoenixView, _selection, stack);
+    _insertPointTool->editor = _subselectionTool->editor;
+    if (auto* menu = findChild<QMenu*>("pointEditingMenu"))
+        _subselectionTool->editor->addOptions(*menu, _propertiesPanel->findChild<QWidget*>("pointEditingControls"));
     _phoenixView->setSelection(&_selection);
     _phoenixView->setCommandStack(&_editContext.commandStack());
     _phoenixView->setModifierTool(_selectionTool.get());
@@ -8065,6 +8069,8 @@ void MainWindow::setupMenus()
 
     // Modify > Shape.
     QMenu* shapeMenu = modifyMenu->addMenu("S&hape");
+    shapeMenu->addMenu("Point Editing")->setObjectName("pointEditingMenu");
+    shapeMenu->addSeparator();
 
     // Shape hints, on the first keyframe of a shape tween.
     QAction* addHintAction = shapeMenu->addAction("Add Shape &Hint");

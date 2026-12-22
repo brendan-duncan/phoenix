@@ -1,6 +1,7 @@
 #include "test_util.h"
 
 #include "../src/edit/editable_path.h"
+#include "../src/edit/point_edit.h"
 #include "../src/parser/path_parser.h"
 #include "../src/writer/edge_writer.h"
 
@@ -684,4 +685,140 @@ TEST(closest_point_on_a_curve_from_on_it_and_below_it)
     const EditablePath::PathPoint center = path.closestPoint(Point(5.0, -100.0));
     CHECK(center.valid);
     CHECK(std::fabs(center.t - 0.0) < 1.0e-9 || std::fabs(center.t - 1.0) < 1.0e-9);
+}
+
+TEST(soft_selection_follows_length_across_edges_and_stops_at_pins_and_corners)
+{
+    using namespace fla::points;
+    std::vector<Part> parts(3);
+    parts[0].before.anchors = {Anchor({0,0}),Anchor({10,0}),Anchor({30,0})};
+    parts[1].before.anchors = {Anchor({40,10}),Anchor({40,0}),Anchor({30,0})};
+    parts[2].before.anchors = {Anchor({0,1}),Anchor({10,1})};
+    parts[0].selected = {1};
+    Options opt;
+    opt.soft = true;
+    opt.radius = 40;
+    opt.falloff = Falloff::Linear;
+    plan(parts,opt);
+    for (auto& p : parts)
+        move(p,opt,0,20);
+    CHECK(near(parts[0].after.anchors[0].position.y,15));
+    CHECK(near(parts[0].after.anchors[1].position.y,20));
+    CHECK(near(parts[0].after.anchors[2].position.y,10));
+    CHECK(near(parts[1].after.anchors[2].position.y,10));
+    CHECK(near(parts[1].after.anchors[1].position.y,0));
+    CHECK(near(parts[2].after.anchors[1].position.y,1));
+    opt.direction = Direction::Next;
+    parts[1].before.anchors[2].pinned = true;
+    plan(parts,opt);
+    CHECK(near(parts[0].weights[0],0));
+    CHECK(near(parts[0].weights[2],0));
+    CHECK(near(parts[1].weights[2],0));
+}
+
+TEST(soft_selection_is_optional_and_does_not_stack_overlapping_influences)
+{
+    using namespace fla::points;
+    std::vector<Part> parts(1);
+    auto& part = parts.front();
+    part.before.anchors = {Anchor({0,0}),Anchor({10,0}),Anchor({20,0})};
+    part.selected = {0,2};
+    Options opt;
+    plan(parts,opt);
+    CHECK(near(part.weights[1],0));
+    opt.soft = true;
+    opt.radius = 20;
+    plan(parts,opt);
+    CHECK(near(part.weights[1],0.5));
+    for (auto curve : {Falloff::Smooth,Falloff::Linear,Falloff::Sharp,Falloff::Bell})
+    {
+        CHECK(near(influence(0,curve),1));
+        CHECK(near(influence(1,curve),0));
+        CHECK(influence(0.3,curve)>influence(0.7,curve));
+    }
+}
+
+TEST(point_modes_persist_and_auto_handles_follow_neighbors)
+{
+    using namespace fla::points;
+    EditablePath path;
+    path.anchors = {Anchor({0,0}),Anchor({10,0}),Anchor({20,0})};
+    setMode(path,1,Anchor::Mode::Symmetric);
+    path.anchors[1].setOutHandle({13,5});
+    CHECK(samePoint(path.anchors[1].inHandle,{7,-5}));
+    setMode(path,1,Anchor::Mode::Broken);
+    path.anchors[1].setOutHandle({16,0});
+    CHECK(samePoint(path.anchors[1].inHandle,{7,-5}));
+    path.anchors[0].pinned = true;
+    fla::Edge e(nullptr);
+    path.applyTo(e);
+    auto again = EditablePath::fromPath(*e.paths.front());
+    CHECK(equivalent(path,again));
+    CHECK(!again.anchors[1].smooth);
+    setMode(again,1,Anchor::Mode::Auto);
+    again.anchors[2].translate(0,10);
+    updateAuto(again);
+    CHECK(again.anchors[1].inHandle.y < 0);
+    CHECK(again.anchors[1].outHandle.y > 0);
+}
+
+TEST(point_mirror_and_area_compensation_keep_the_grab_fixed)
+{
+    using namespace fla::points;
+    std::vector<Part> parts(1);
+    auto& p = parts.front();
+    p.before.anchors = {Anchor({0,0}),Anchor({20,0}),Anchor({20,20}),Anchor({0,20})};
+    p.before.closed = true;
+    p.selected = {0};
+    Options opt;
+    opt.mirror = true;
+    opt.axis = 10;
+    plan(parts,opt);
+    move(p,opt,-2,1);
+    CHECK(samePoint(p.after.anchors[1].position,{22,1}));
+    opt.keepArea = true;
+    move(p,opt,-2,1);
+    CHECK(samePoint(p.after.anchors[0].position,{-2,1}));
+    CHECK(std::abs(area(p.before)-area(p.after)) < 0.02);
+}
+
+TEST(point_cleanup_rounds_simplifies_and_slides_locally)
+{
+    using namespace fla::points;
+    EditablePath path;
+    path.anchors = {Anchor({0,0}),Anchor({10,0}),Anchor({10,10})};
+    CHECK(fla::points::round(path,1,2));
+    CHECK(path.anchors.size()==4);
+    CHECK(samePoint(path.anchors[1].position,{8,0}));
+    CHECK(samePoint(path.anchors[2].position,{10,2}));
+    CHECK(path.anchors[2].hasInCurve());
+    path.anchors = {Anchor({0,0}),Anchor({10,0.1}),Anchor({20,0})};
+    CHECK(!slide(path,1,0.3));
+    relax(path,{1},0.5);
+    CHECK(near(path.anchors[1].position.y,0.05));
+    simplify(path,{1},0.1);
+    CHECK(path.anchors.size()==2);
+    path.anchors.front().outHandle = {3,15};
+    path.anchors.back().inHandle = {18,12};
+    const auto curve = path;
+    CHECK(path.splitSegment(0,0.4)==1);
+    CHECK(slide(path,1,0.8));
+    CHECK(curve.closestPoint(path.anchors[1].position).distance < 1e-5);
+}
+
+TEST(reshape_brush_respects_radius_and_pinned_points)
+{
+    using namespace fla::points;
+    Part p;
+    p.before.anchors = {Anchor({0,0}),Anchor({10,5}),Anchor({20,0})};
+    p.before.anchors[0].pinned = true;
+    p.after = p.before;
+    Options opt;
+    opt.radius = 15;
+    brush(p,opt,Brush::Push,{5,0},0,10,1);
+    CHECK(samePoint(p.after.anchors[0].position,{0,0}));
+    CHECK(p.after.anchors[1].position.y>5);
+    CHECK(samePoint(p.after.anchors[2].position,{20,0}));
+    brush(p,opt,Brush::Smooth,p.after.anchors[1].position,1,0,1);
+    CHECK(p.after.anchors[1].hasInCurve());
 }

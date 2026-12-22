@@ -905,6 +905,11 @@ void PropertiesPanel::buildToolTab()
         ++row;
     };
 
+    // The point tools share live settings with Modify > Shape > Point Editing.
+    auto* points = new QWidget(this);
+    points->setObjectName("pointEditingControls");
+    addOption(QString(), points, {IconTool::Subselection, IconTool::InsertPoint});
+
     // Rectangle corner radius.
     _cornerRadius = makeHotText(-500.0, 500.0, 2);
     _cornerRadius->setValue(style.cornerRadius);

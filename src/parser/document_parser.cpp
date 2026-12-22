@@ -298,7 +298,26 @@ fla::Edge* parsePath(const tinyxml2::XMLElement* element, fla::DOMElement* paren
     }
 
     PathParser pathParser;
-    fla::Edge* edge = pathParser.parse(edgeData, parent);
+    const std::string flags = getAttribute(element, "phoenixPoints");
+    const std::string exact = getAttribute(element, "phoenixGeometry");
+    fla::Edge* edge = nullptr;
+    if (!flags.empty() && !exact.empty())
+    {
+        edge = pathParser.parse(exact, parent);
+        size_t start = 0;
+        if (edge)
+            for (fla::Path* path : edge->paths)
+            {
+                const size_t end = flags.find('|', start);
+                if (path)
+                    path->anchorFlags = flags.substr(start, end - start);
+                if (end == std::string::npos)
+                    break;
+                start = end + 1;
+            }
+    }
+    if (!edge)
+        edge = pathParser.parse(edgeData, parent);
     if (!edge)
     {
         std::cerr << "Failed to parse path edges: " << pathParser.errorString() << (_currentFile.empty() ? "" : " from ") << _currentFile << std::endl;
