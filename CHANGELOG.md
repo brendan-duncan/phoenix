@@ -2,6 +2,14 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.28.0
+
+- Move neighboring points along a path with Soft Selection. Scroll during a drag to change the radius, choose a falloff curve and direction, or pin points to keep them in place
+- Convert points between Linear and Bézier with Subselection or Insert Point. Right-click an anchor, Alt-drag to pull out handles or Alt-click to remove them
+- Refine outlines with reshape brushes, corner radius grips, mirrored edits and the point transform box. Use motion trails and temporal falloff to edit matching points across keyframes
+- Shape operators stay in the Behaviors panel when you reselect a shape. Motion tween paths update immediately after you move an instance
+- Watch [120 short demonstrations](https://phoenixanimate.com/videos.html) covering every toolbox tool, point editing, animation and motion graphics
+
 ## 0.27.1
 
 - Drag the round tangent handles with Insert Point (Shift+P) to reshape a curve. Hold Alt to adjust one side independently, or press Escape to cancel the drag
