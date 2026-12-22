@@ -201,6 +201,48 @@ void EdgeBender::begin(PhoenixView& view, const Probe& probe, const QPointF& doc
         _grab = Grab::None;
 }
 
+void EdgeBender::beginConversion(PhoenixView& view, fla::Shape& shape, const QTransform& shapeToDocument,
+    const fla::Point& position, const QPointF& documentPos)
+{
+    cancel(view);
+    _shape = &shape;
+    _shapeToDocument = shapeToDocument;
+    _startLocal = shapeToDocument.inverted().map(documentPos);
+    grabCorner(shape, position);
+    if (!_edited.empty())
+        _grab = Grab::Convert;
+}
+
+bool EdgeBender::hasHandles() const
+{
+    return std::any_of(_edited.begin(), _edited.end(), [](const Edited& edit) {
+        const auto& anchor = edit.before.anchors[edit.anchorIndex];
+        return anchor.hasInCurve() || anchor.hasOutCurve();
+    });
+}
+
+void EdgeBender::toggleCorner(PhoenixView& view, fla::CommandStack& commandStack)
+{
+    // When only one of several meeting edges is curved, linearize that one
+    // without growing new handles on the other edges.
+    const bool linearize = hasHandles();
+    for (auto it = _edited.begin(); it != _edited.end();)
+    {
+        const auto& anchor = it->before.anchors[it->anchorIndex];
+        if ((linearize && !anchor.hasInCurve() && !anchor.hasOutCurve()) ||
+            !it->current.toggleAnchorSmooth(it->anchorIndex))
+            it = _edited.erase(it);
+        else
+            ++it;
+    }
+    if (_edited.empty())
+    {
+        cancel(view);
+        return;
+    }
+    finish(view, commandStack, "Convert Anchor");
+}
+
 void EdgeBender::update(PhoenixView& view, const QPointF& documentPos, bool breakTangent)
 {
     if (_grab == Grab::None)
@@ -228,6 +270,31 @@ void EdgeBender::update(PhoenixView& view, const QPointF& documentPos, bool brea
         // Rebuilt from the starting geometry every time, so a long drag does
         // not accumulate rounding error.
         edited.current = edited.started ? edited.start : edited.before;
+
+        if (_grab == Grab::Convert)
+        {
+            auto& anchor = edited.current.anchors[edited.anchorIndex];
+            const bool incoming = edited.current.closed || edited.anchorIndex > 0;
+            const bool outgoing = edited.current.closed || edited.anchorIndex + 1 < edited.current.anchors.size();
+            const auto tip = toPoint(localPos);
+            const fla::Point opposite(2 * anchor.position.x - tip.x, 2 * anchor.position.y - tip.y);
+            anchor.smooth = incoming && outgoing;
+            if (anchor.smooth)
+            {
+                anchor.outHandle = tip;
+                anchor.inHandle = opposite;
+            }
+            else
+            {
+                // Two edges can both start (or both end) at this corner.
+                // Keep their handles opposite regardless of path direction.
+                auto& handle = outgoing ? anchor.outHandle : anchor.inHandle;
+                const bool mirror = _edited.size() == 2 ? &edited == &_edited.front()
+                                                       : _edited.size() > 2 && incoming;
+                handle = mirror ? opposite : tip;
+            }
+            continue;
+        }
 
         if (_grab == Grab::Corner)
         {
@@ -274,13 +341,21 @@ void EdgeBender::commit(PhoenixView& view, fla::CommandStack& commandStack)
 
     if (!_moved && !_insertedOnPress)
     {
-        cancel(view);
+        if (_grab == Grab::Convert && hasHandles())
+            toggleCorner(view, commandStack);
+        else
+            cancel(view);
         return;
     }
 
     const char* gesture = _insertedOnPress ? "Insert Point" :
+        _grab == Grab::Convert ? "Convert Anchor" :
         _grab == Grab::Corner ? "Move Corner" : _grab == Grab::Curve ? "Bend Edge" : "Move Handle";
+    finish(view, commandStack, gesture);
+}
 
+void EdgeBender::finish(PhoenixView& view, fla::CommandStack& commandStack, const char* gesture)
+{
     const bool needsMacro = _edited.size() > 1;
     if (needsMacro)
         commandStack.beginMacro(gesture);
@@ -290,7 +365,7 @@ void EdgeBender::commit(PhoenixView& view, fla::CommandStack& commandStack)
         if (!edited.edge)
             continue;
 
-        // The geometry is already in place; pushing re-applies it.
+        // Pushing applies the conversion or re-applies the drag preview.
         commandStack.push(fla::CommandPtr(new fla::SetEdgeGeometryCommand(
             edited.edge, edited.before, edited.current, gesture, edited.pathIndex)));
     }

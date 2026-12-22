@@ -653,6 +653,13 @@ shows and drags anchors. Because a merged shape is one edge per piece, it grabs
 **every anchor at the same position** when moving one, or the outline would
 tear; deleting a shared corner joins the two pieces and refits.
 
+With **Subselection** (A) or **Insert Point** (Shift+P), right-click an anchor
+and choose **Convert to Bézier** to grow handles automatically, or **Convert to
+Linear** to remove them. **Alt-drag the anchor** to set the tangent by hand.
+**Alt-click the anchor** to remove its handles. **Alt-drag a handle** to adjust
+one side independently. A segment can still curve if its other end has a
+handle. Convert both ends to Linear for a straight segment.
+
 ### 4.2 Freehand input
 
 - **Pencil** ([pencil_tool.cpp](../src/gui/pencil_tool.cpp)): points are

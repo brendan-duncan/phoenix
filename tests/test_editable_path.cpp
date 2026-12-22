@@ -437,6 +437,21 @@ TEST(converting_a_corner_grows_handles_through_its_neighbors)
     CHECK(anchor.outHandle.x > anchor.position.x);
 }
 
+TEST(converting_open_endpoints_grows_only_the_handle_on_the_path)
+{
+    EditablePath path;
+    path.anchors = {Anchor(Point(0, 0)), Anchor(Point(30, 15))};
+    CHECK(path.toggleAnchorSmooth(0));
+    CHECK(!path.anchors[0].hasInCurve());
+    CHECK(samePoint(path.anchors[0].outHandle, Point(10, 5)));
+    CHECK(path.toggleAnchorSmooth(1));
+    CHECK(!path.anchors[1].hasOutCurve());
+    CHECK(samePoint(path.anchors[1].inHandle, Point(20, 10)));
+    CHECK(path.toggleAnchorSmooth(1));
+    CHECK(!path.anchors[1].hasInCurve());
+    CHECK(path.anchors[0].hasOutCurve());
+}
+
 TEST(converting_a_smooth_point_makes_it_a_corner)
 {
     EditablePath path;

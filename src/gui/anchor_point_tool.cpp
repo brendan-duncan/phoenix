@@ -9,6 +9,7 @@
 #include "../edit/element_commands.h"
 
 #include <QKeyEvent>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 
@@ -183,6 +184,28 @@ void AnchorPointTool::commit(PhoenixView& view, fla::Edge* edge, size_t pathInde
     view.forgetShape(_shape);
 }
 
+void AnchorPointTool::addConversionAction(QMenu& menu, PhoenixView& view, const HitResult& hit,
+    const QPointF& documentPos)
+{
+    const auto probe = EdgeBender::probe(view, hit, documentPos);
+    if (probe.grab != EdgeBender::Grab::Corner || _bender.active())
+        return;
+
+    EdgeBender conversion;
+    conversion.beginConversion(view, *probe.shape, probe.shapeToDocument, probe.position, documentPos);
+    const QString label = conversion.hasHandles() ? QStringLiteral("Convert to Linear") : QStringLiteral("Convert to B\u00e9zier");
+    menu.addAction(label, &view, [this, &view, documentPos, revision = view.revision(),
+                                    conversion = std::move(conversion)]() mutable {
+        // A web popup can outlive the artwork it was opened on.
+        if (view.revision() != revision)
+            return;
+        conversion.toggleCorner(view, _commandStack);
+        if (view.activeTool() == this)
+            probeInsert(view, documentPos);
+    });
+    menu.addSeparator();
+}
+
 bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
     if (event->button() != Qt::LeftButton)
@@ -197,7 +220,10 @@ bool AnchorPointTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
             _frame = nullptr;
             view.update();
         }
-        _bender.begin(view, probe, documentPos, EdgeBender::Mode::InsertOnPress);
+        if (probe.grab == EdgeBender::Grab::Corner && event->modifiers().testFlag(Qt::AltModifier))
+            _bender.beginConversion(view, *probe.shape, probe.shapeToDocument, probe.position, documentPos);
+        else
+            _bender.begin(view, probe, documentPos, EdgeBender::Mode::InsertOnPress);
         return true;
     }
     if (!pickShape(view, documentPos))

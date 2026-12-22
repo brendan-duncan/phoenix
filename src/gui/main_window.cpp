@@ -12103,7 +12103,8 @@ void MainWindow::setupToolBar()
     selectionAction->setChecked(true);
     addSlot({selectionAction});
     addSlot({makeTool(ToolIcons::Tool::Subselection, "Subselection", Qt::Key_A,
-        "Click a path to show its anchors, then drag anchors and handles. Shift-click adds.",
+        "Click a path to show anchors. Shift-click adds. Right-click an anchor to convert it. "
+            "Alt-drag an anchor to pull out handles, Alt-click to remove them. Alt-drag a handle to adjust one side.",
         [this]() -> Tool* { return _subselectionTool.get(); })});
     // The free transform slot: Free Transform and Gradient Transform.
     addSlot({
@@ -12166,7 +12167,8 @@ void MainWindow::setupToolBar()
             "clicking the first point closes the path, Enter finishes it open.",
             [this]() -> Tool* { return _penTool.get(); }),
         makeTool(ToolIcons::Tool::InsertPoint, "Insert Point", Qt::SHIFT | Qt::Key_P,
-            "Click a curve to insert a point. Drag points or tangent handles to reshape it. Alt-drag a handle to adjust one side. Escape cancels a drag.",
+            "Click a curve to insert a point. Drag points or handles to reshape it. Right-click a point to convert it. "
+            "Alt-drag a point to pull out handles, Alt-click to remove them. Alt-drag a handle to adjust one side. Esc cancels.",
             [this]() -> Tool* { return _insertPointTool.get(); }),
         makeTool(ToolIcons::Tool::AddAnchor, "Add Anchor Point", Qt::Key_Equal,
             "Click a path to add an anchor there, leaving the curve as it was.",
@@ -18198,6 +18200,10 @@ void MainWindow::showStageMenu(const QPoint& globalPos, const QPointF& documentP
     updateSelectionState();
 
     QMenu* menu = new QMenu(this);
+    const Tool* tool = _phoenixView->activeTool();
+    if (tool == _subselectionTool.get() || tool == _insertPointTool.get())
+        _insertPointTool->addConversionAction(*menu, *_phoenixView, hit, documentPos);
+
     const bool selected = !_selection.isEmpty();
     for (QAction* action : {_cutAction, _copyAction, _pasteAction, _pasteInPlaceAction})
     {

@@ -146,7 +146,6 @@ bool SubselectionTool::mousePress(PhoenixView& view, QMouseEvent* event, const Q
     const bool shift = (event->modifiers() & Qt::ShiftModifier) != 0;
 
     _dragMoved = false;
-    _convertDrag = false;
 
     // Of every anchor and handle within reach, the nearest wins, and a
     // handle only beats its own anchor when it is nearer than the anchor
@@ -226,23 +225,10 @@ bool SubselectionTool::mousePress(PhoenixView& view, QMouseEvent* event, const Q
         _grabbed.clear();
         if (grip == Grip::Anchor && alt)
         {
-            // Alt on an anchor is the convert gesture: dragging a corner
-            // point pulls handles out of it, and a click on a curve point
-            // makes it a corner.
             select(ref, false);
-            if (anchor.smooth || anchor.hasInCurve() || anchor.hasOutCurve())
-            {
-                fla::EditablePath after = path;
-                fla::Anchor& corner = after.anchors[ref.anchorIndex];
-                corner.smooth = false;
-                corner.inHandle = corner.position;
-                corner.outHandle = corner.position;
-                commitGeometry(view, ref.edge, path, after, "Convert Anchor", ref.pathIndex);
-                return true;
-            }
-            grip = Grip::OutHandle;
-            _convertDrag = true;
-            _grabbed.push_back({ref.edge, ref.pathIndex, {ref.anchorIndex}, path, path});
+            _conversion.beginConversion(view, *shape, shapeToDocument(view), anchor.position, documentPos);
+            view.update();
+            return true;
         }
         else if (grip == Grip::Anchor)
         {
@@ -351,6 +337,11 @@ void SubselectionTool::moveGrabbed(PhoenixView& view, const QPointF& delta)
 
 bool SubselectionTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
+    if (_conversion.active())
+    {
+        _conversion.update(view, documentPos);
+        return true;
+    }
     if (_grip == Grip::Marquee)
     {
         _marqueeEnd = documentPos;
@@ -408,16 +399,6 @@ bool SubselectionTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QP
             break;
 
         case Grip::OutHandle:
-            if (_convertDrag)
-            {
-                // Pulling handles out of a corner: both grow together as exact
-                // mirrors, the way the pen pulls them out of a fresh point.
-                anchor.smooth = true;
-                anchor.outHandle = toPoint(localPos);
-                anchor.inHandle = fla::Point(2.0 * anchor.position.x - anchor.outHandle.x,
-                                             2.0 * anchor.position.y - anchor.outHandle.y);
-                break;
-            }
             anchor.smooth = (event->modifiers() & Qt::AltModifier) == 0 && anchor.smooth;
             anchor.setOutHandle(toPoint(localPos));
             break;
@@ -471,6 +452,12 @@ void SubselectionTool::commitGrabbed(PhoenixView& view, const char* gesture)
 
 bool SubselectionTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
+    if (event->button() == Qt::LeftButton && _conversion.active())
+    {
+        _conversion.update(view, documentPos);
+        _conversion.commit(view, _commandStack);
+        return true;
+    }
     if (event->button() != Qt::LeftButton || _grip == Grip::None)
         return false;
 
@@ -518,17 +505,14 @@ bool SubselectionTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const
         // A click: the anchor is selected and nothing else happens.
         _grabbed.clear();
         _grip = Grip::None;
-        _convertDrag = false;
         view.update();
         return true;
     }
 
-    const char* gesture = _convertDrag ? "Convert Anchor"
-        : _grip == Grip::Anchor ? "Move Anchor" : "Move Handle";
+    const char* gesture = _grip == Grip::Anchor ? "Move Anchor" : "Move Handle";
     commitGrabbed(view, gesture);
 
     _grip = Grip::None;
-    _convertDrag = false;
     return true;
 }
 
@@ -656,6 +640,12 @@ void SubselectionTool::deleteSelected(PhoenixView& view)
 bool SubselectionTool::keyPress(PhoenixView& view, QKeyEvent* event)
 {
     const int key = event->key();
+    if (_conversion.active())
+    {
+        if (key == Qt::Key_Escape)
+            _conversion.cancel(view);
+        return true;
+    }
 
     if ((key == Qt::Key_Delete || key == Qt::Key_Backspace) && !_selected.empty() && _grip == Grip::None)
     {
@@ -711,21 +701,6 @@ bool SubselectionTool::keyPress(PhoenixView& view, QKeyEvent* event)
     }
 
     return false;
-}
-
-void SubselectionTool::commitGeometry(PhoenixView& view, fla::Edge* edge,
-    const fla::EditablePath& before, const fla::EditablePath& after,
-    const char* gesture, size_t pathIndex)
-{
-    after.applyTo(*edge, pathIndex);
-
-    _commandStack.push(fla::CommandPtr(new fla::SetEdgeGeometryCommand(
-        edge, before, after, gesture, pathIndex)));
-    _commandStack.breakMergeChain();
-
-    // The path geometry changed, so cached paths for this shape are stale.
-    view.clearCaches();
-    view.update();
 }
 
 void SubselectionTool::cancelDrag(PhoenixView& view)
@@ -811,6 +786,7 @@ void SubselectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double
 
 void SubselectionTool::deactivate(PhoenixView& view)
 {
+    _conversion.cancel(view);
     if (_grip != Grip::None && _grip != Grip::Marquee)
         cancelDrag(view);
     _grip = Grip::None;

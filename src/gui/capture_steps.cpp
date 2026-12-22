@@ -24,6 +24,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QContextMenuEvent>
 #include <QDialog>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
@@ -410,6 +411,38 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 return fail(target.problem.isEmpty() ? QString("hover where?") : target.problem);
             mouse(target.widget, QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, {});
             pump(60);
+        }
+        else if (step == "context")
+        {
+            QPointF at;
+            if (!view || !point(first, at))
+                return fail("which point?");
+            const QPoint pos = view->mapToWidget(at).toPoint();
+            const QString choice = words.mid(2).join(' ');
+            bool chosen = false;
+            // The desktop stage menu runs its own event loop.
+            QTimer choose;
+            QObject::connect(&choose, &QTimer::timeout, [&]() {
+                auto* menu = qobject_cast<QMenu*>(openPopup());
+                if (!menu)
+                    return;
+                choose.stop();
+                for (QAction* item : menu->actions())
+                {
+                    if (item->isEnabled() && plain(item->text()) == choice)
+                    {
+                        chosen = true;
+                        item->trigger();
+                        break;
+                    }
+                }
+                menu->close();
+            });
+            choose.start(25);
+            QContextMenuEvent event(QContextMenuEvent::Mouse, pos, view->mapToGlobal(pos));
+            QApplication::sendEvent(view, &event);
+            if (!chosen)
+                return fail("no such stage menu command");
         }
         else if (step == "buttonmenu")
         {

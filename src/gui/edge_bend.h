@@ -41,6 +41,7 @@ public:
         Curve,
         /// An end point, which a drag moves.
         Corner,
+        Convert,
         InHandle,
         OutHandle
     };
@@ -74,6 +75,12 @@ public:
     /// split on a stationary click. Both move an existing corner as-is.
     void begin(PhoenixView& view, const Probe& probe, const QPointF& documentPos, Mode mode);
 
+    /// Start a conversion at a corner, including the ends of edges that meet there.
+    void beginConversion(PhoenixView& view, fla::Shape& shape, const QTransform& shapeToDocument,
+        const fla::Point& position, const QPointF& documentPos);
+    bool hasHandles() const;
+    void toggleCorner(PhoenixView& view, fla::CommandStack& commandStack);
+
     void update(PhoenixView& view, const QPointF& documentPos, bool breakTangent = false);
 
     /// Writes the gesture to the history as one undo step.
@@ -101,6 +108,7 @@ private:
     void grabCorner(fla::Shape& shape, const fla::Point& position);
 
     void applyCurrent(PhoenixView& view);
+    void finish(PhoenixView& view, fla::CommandStack& commandStack, const char* gesture);
 
     Grab _grab = Grab::None;
     fla::Shape* _shape = nullptr;

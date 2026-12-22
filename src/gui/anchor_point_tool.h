@@ -10,6 +10,8 @@
 
 #include <cstddef>
 
+class QMenu;
+
 namespace fla {
 class CommandStack;
 class Edge;
@@ -65,6 +67,9 @@ public:
     bool showsFillHighlight() const override { return false; }
 
     void deactivate(PhoenixView& view) override;
+
+    /// The stage menu shares this action with Subselection.
+    void addConversionAction(QMenu& menu, PhoenixView& view, const HitResult& hit, const QPointF& documentPos);
 
 private:
     /// The shape under \a documentPos, as the tools pick it; false when there

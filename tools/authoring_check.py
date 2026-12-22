@@ -82,9 +82,12 @@ def main():
     folder = OUT / 'tangents'
     folder.mkdir(exist_ok=True)
     doc = folder / 'DOMDocument.xml'
+    # The two straight edges both start at (220, 230), so their path directions oppose.
     curve = ('<DOMLayer name="Curve"><frames><DOMFrame index="0"><elements>'
              '<DOMShape isDrawingObject="true">' + STROKE +
-             '<edges><Edge strokeStyle="1" edges="!800 4000[4400 400 8000 4000"/></edges></DOMShape>'
+             '<edges><Edge strokeStyle="1" edges="!800 4000[4400 400 8000 4000"/>'
+             '<Edge strokeStyle="1" edges="!4400 4600|800 4600"/>'
+             '<Edge strokeStyle="1" edges="!4400 4600|8000 4600"/></edges></DOMShape>'
              '</elements></DOMFrame></frames></DOMLayer>')
     doc.write_text(scene(curve).replace('width="112" height="72"', 'width="440" height="260"'), encoding='utf-8')
     capture('tangents', doc)

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "edge_bend.h"
 #include "tool.h"
 
 #include "../edit/editable_path.h"
@@ -92,11 +93,6 @@ private:
 
     void cancelDrag(PhoenixView& view);
 
-    /// Rewrites \a edge to \a path as one undo step.
-    void commitGeometry(PhoenixView& view, fla::Edge* edge,
-        const fla::EditablePath& before, const fla::EditablePath& after,
-        const char* gesture, size_t pathIndex = 0);
-
     /// One path caught by a gesture: which edge and path, the anchors on it
     /// that move, and the path's geometry when the gesture began.
     struct Grabbed
@@ -159,7 +155,5 @@ private:
     /// document.
     bool _dragMoved = false;
 
-    /// Alt-dragging a corner point pulls handles out of it, turning it into a
-    /// curve point. That is this tool's convert gesture.
-    bool _convertDrag = false;
+    EdgeBender _conversion;
 };

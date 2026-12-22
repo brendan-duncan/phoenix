@@ -695,26 +695,36 @@ bool EditablePath::toggleAnchorSmooth(size_t index)
     if (!hasPrevious && !hasNext)
         return false;
 
-    const Point& previous = anchors[hasPrevious ? (index + count - 1) % count : index + 1].position;
-    const Point& next = anchors[hasNext ? (index + 1) % count : index - 1].position;
+    const Point& previous = anchors[(index + count - 1) % count].position;
+    const Point& next = anchors[(index + 1) % count].position;
 
-    double dx = next.x - previous.x;
-    double dy = next.y - previous.y;
+    // An open end has just one tangent, pointing along its only segment.
+    // Use that same fallback for a path that doubles back on itself.
+    const double incoming = hasPrevious ? distanceBetween(anchor.position, previous) : 0.0;
+    const double outgoing = hasNext ? distanceBetween(anchor.position, next) : 0.0;
+    const Point& from = incoming > kHandleEpsilon ? previous : anchor.position;
+    const Point& to = outgoing > kHandleEpsilon ? next : anchor.position;
+    double dx = to.x - from.x;
+    double dy = to.y - from.y;
+    if (std::hypot(dx, dy) <= kHandleEpsilon)
+    {
+        dx = to.x - anchor.position.x;
+        dy = to.y - anchor.position.y;
+    }
     const double length = std::hypot(dx, dy);
     if (length <= kHandleEpsilon)
         return false;
 
-    dx /= length;
-    dy /= length;
-
-    // A third of the way to the closer neighbor is the usual choice: long
-    // enough to round the corner, short enough not to overshoot.
-    const double reach = std::min(distanceBetween(anchor.position, previous),
-        distanceBetween(anchor.position, next)) / 3.0;
-
-    anchor.smooth = true;
-    anchor.outHandle = Point(anchor.position.x + dx * reach, anchor.position.y + dy * reach);
-    anchor.inHandle = Point(anchor.position.x - dx * reach, anchor.position.y - dy * reach);
+    // Reach a third of the way to the closer neighbor.
+    const double reach = (incoming > kHandleEpsilon && outgoing > kHandleEpsilon
+        ? std::min(incoming, outgoing) : std::max(incoming, outgoing)) / 3.0;
+    dx *= reach / length;
+    dy *= reach / length;
+    anchor.smooth = hasPrevious && hasNext;
+    if (hasNext)
+        anchor.outHandle = Point(anchor.position.x + dx, anchor.position.y + dy);
+    if (hasPrevious)
+        anchor.inHandle = Point(anchor.position.x - dx, anchor.position.y - dy);
     return true;
 }
 

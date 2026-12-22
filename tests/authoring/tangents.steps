@@ -20,3 +20,52 @@ menu Edit>Undo Move Handle
 menu Edit>Undo Move Handle
 menu Edit>Undo Move Handle
 expect Insert Point
+# Alt-click removes handles. A second click on a linear point does nothing.
+click 220,110 alt
+expect Convert Anchor
+click 220,110 alt
+menu Edit>Undo Convert Anchor
+expect Insert Point
+context 220,110 Convert to Linear
+expect Convert Anchor
+# Escape cancels pulling out handles and leaves the point linear.
+stroke 220,110 260,150 alt hold
+key Escape
+release
+context 220,110 Convert to Bézier
+expect Convert Anchor
+# Automatic handles reach one third of the distance to the neighbors.
+drag 287.08,110 285,140
+expect Move Handle
+click 220,110 alt
+drag 220,110 280,145 alt
+expect Convert Anchor
+drag 160,75 160,85
+expect Move Handle
+tool Subselection
+context 220,110 Convert to Linear
+context 220,110 Convert to Bézier
+click 220,110 alt
+drag 220,110 275,150 alt
+expect Convert Anchor
+drag 275,150 280,165
+expect Move Handle
+# Open endpoints only have one handle.
+context 400,200 Convert to Linear
+context 400,200 Convert to Bézier
+drag 340,170 320,190
+expect Move Handle
+# Two edges start at one point. Pulling a tangent exposes both handles.
+tool "Insert Point"
+drag 220,230 280,245 alt
+expect Convert Anchor
+drag 160,215 155,200
+expect Move Handle
+drag 280,245 290,240
+expect Move Handle
+menu Edit>Undo Move Handle
+menu Edit>Undo Move Handle
+menu Edit>Undo Convert Anchor
+context 220,230 Convert to Bézier
+context 220,230 Convert to Linear
+expect Convert Anchor
