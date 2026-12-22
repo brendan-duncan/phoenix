@@ -20,6 +20,10 @@ Use these lists for development work. The [authoring guide](../docs/animation-au
 - [Rigging and character animation](rigging.md)
 - [Drawing and timing](drawing.md)
 
+## Documentation
+
+- [Guide video coverage](guide-videos.md)
+
 ## Compatibility
 
 - [Scripting and extensions](scripting.md)

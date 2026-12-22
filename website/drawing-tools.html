@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="assets/site.css">
 <script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="assets/site.js" defer></script>
+<script src="assets/video-catalog.js" defer></script>
+<script src="assets/guide-videos.js" defer></script>
 </head>
 <body>
 <main>
@@ -56,7 +58,9 @@
 
 <h2>Pen tools</h2>
 
-<p>The Pen tool slot holds four tools for drawing and editing precise paths.</p>
+<div data-demos="pen insert-drag insert-point bezier-gestures snap-tangents soft-insert add-anchor-point delete-anchor-point convert-anchor-point"></div>
+
+<p>The Pen tool slot holds five tools for drawing and editing precise paths.</p>
 
 <h3>Pen</h3>
 
@@ -93,13 +97,17 @@
   <dt>Convert Anchor Point (<kbd>Shift</kbd>+<kbd>C</kbd>)</dt><dd>Click a smooth point to make it a corner, or drag from a corner to pull out curve handles.</dd>
 </dl>
 
-<p>To adjust individual curve handles, use the <a href="selecting.html#subselection">Subselection tool</a>.</p>
+<p>With Insert Point or <a href="selecting.html#subselection">Subselection</a>, right-click an anchor and choose <strong>Convert to B&eacute;zier</strong> or <strong>Convert to Linear</strong>. You can also <kbd>Alt</kbd>-drag from a corner to pull out handles or <kbd>Alt</kbd>-click the point to remove them. Turn on <a href="selecting.html#soft-selection">Soft Selection</a> to move nearby points along the same path.</p>
 
 <h2>Line</h2>
+
+<div data-demos="line"></div>
 
 <p>Press <kbd>N</kbd> and drag to draw a straight line. Hold <kbd>Shift</kbd> to keep it at a multiple of 45&deg;. The Line draws only a stroke, in the stroke color, size and style on the Tool tab; its ends snap when snapping is on, and with <strong>Snap to Objects</strong> on, a small ring at the cursor grows when the end has snapped (the shape tools show the same ring). Lines drawn in merge drawing cut the artwork they cross, so a line across a shape splits its fill in two.</p>
 
 <h2>Width tool</h2>
+
+<div data-demos="width"></div>
 
 <p>Press <kbd>U</kbd> for the Width tool, which has a toolbox slot of its own, and shape a stroke's width by hand:</p>
 
@@ -112,6 +120,8 @@
 <p>The width belongs to the stroke's style, so strokes of the same style in one shape change together. Each drag is a single step to undo.</p>
 
 <h2>Shapes and primitives</h2>
+
+<div data-demos="rectangle oval rectangle-primitive oval-primitive polystar"></div>
 
 <p>One toolbox slot holds the shape tools. Press and hold it to choose one, or press its key.</p>
 
@@ -159,6 +169,8 @@
 
 <h2>Paint Brush</h2>
 
+<div data-demos="paint-brush"></div>
+
 <p>Press <kbd>Y</kbd> and draw freehand to paint with an art or pattern brush. The Paint Brush shares a slot with the <a href="#brushes">brushes</a>. It draws a stroke, so its Tool tab shows the stroke color and style but no fill. Choose the brush under <strong>Brush</strong> on the Tool tab, or in the <a href="#brush-library">Brush Library</a>. The stroke is fitted like a pencil line, in the Pencil mode and Smoothing you set. To give a stroke already drawn a brush, select it and choose one under <strong>Brush</strong> on the Object tab.</p>
 
 <p>The <strong>Brush</strong> menu shows each brush with a picture of its stroke: the document's own paint brushes under <strong>Brushes in this document</strong>, then the Brush Library's by category, then the library's graphic symbols. An art brush stretches its art from one end of the stroke to the other; a pattern brush repeats its tile along the stroke. The stroke size is the art's height across the stroke. Art drawn in black and grays takes the stroke color (black becomes the color, lighter grays its tints); art in colors of its own keeps them. Any graphic symbol in the library can be a brush too, such as a leaf, a rope or a chain link, with <strong>Stretch</strong> or <strong>Repeat</strong> beside it.</p>
@@ -191,6 +203,8 @@
 
 <h2>Pencil</h2>
 
+<div data-demos="pencil"></div>
+
 <p>Press <kbd>Shift</kbd>+<kbd>Y</kbd> and draw freehand. Phoenix shows how your line will be fitted as you draw, and fits it when you release.</p>
 
 <div class="split">
@@ -213,6 +227,8 @@
 </div>
 
 <h2>Brushes</h2>
+
+<div data-demos="brush nib-brush ink-brush bitmap-brush"></div>
 
 <p>The brush slot holds three brushes that paint fills: the Brush (<kbd>B</kbd>), the Nib Brush (<kbd>Shift</kbd>+<kbd>B</kbd>) and the Ink Brush, which has no key until you give it one. It also holds the <a href="#paint-brush">Paint Brush</a> (<kbd>Y</kbd>), which draws strokes. The three fill brushes paint filled shapes in the current fill, solid, gradient or bitmap, use your tablet's pen pressure, and keep their own settings. Hold <kbd>Shift</kbd> with a pen or mouse to paint a straight stroke across or down. The first three screen pixels of movement choose the direction. Pen pressure and tilt still affect the stroke.</p>
 
@@ -326,6 +342,8 @@
 
 <h2>Eraser</h2>
 
+<div data-demos="eraser"></div>
+
 <div class="split">
   <figure style="margin:0"><img src="assets/shots/tool-eraser.webp" alt="Tool tab for the Eraser: Size 12 px, Eraser shape Round, Use pressure, Use tilt and Sync with Nib Brush check boxes, Eraser mode Erase Normal, and Faucet" width="391" height="345"></figure>
   <div>
@@ -352,6 +370,8 @@
 <p>Check <strong>Faucet</strong> to delete a whole fill or stroke with one click; the cursor changes to show it. Turning a tablet pen over to its eraser end switches to the Eraser, and turning it back returns to your previous tool. To clear everything on a frame, select it all (<kbd>Ctrl</kbd>+<kbd>A</kbd>) and press <kbd>Delete</kbd>; double-clicking the Eraser does not clear the stage.</p>
 
 <h2>Paint Bucket and Ink Bottle</h2>
+
+<div data-demos="paint-bucket ink-bottle"></div>
 
 <div class="split">
   <figure style="margin:0"><img src="assets/shots/tool-paint-bucket.webp" alt="Tool tab for the Paint Bucket: the fill swatch, Gap size Close Small Gaps, Fill all regions, Fill by Click, Only empty regions, Fill on From here to the end, Follow moving regions and Lock fill" width="391" height="420"></figure>
@@ -380,6 +400,8 @@
 
 <h2 id="symmetry">Symmetry</h2>
 
+<div data-demos="symmetry"></div>
+
 <figure>
   <img src="assets/shots/symmetry-radial.webp" alt="The stage with radial symmetry: six pink spokes from the center, and brush and pencil strokes repeated and mirrored round it like a snowflake; the Drawing Guides tool shows a dot at the center and a square handle above it" width="570" height="420">
   <figcaption>Radial symmetry with six copies, mirrored. A few strokes make the whole snowflake.</figcaption>
@@ -399,6 +421,8 @@
 <p>With Object Drawing off, a stroke and its copies merge into the artwork as one drawing.</p>
 
 <h2 id="drawing-guides">Drawing guides</h2>
+
+<div data-demos="drawing-guides"></div>
 
 <div class="split">
   <figure style="margin:0"><img src="assets/shots/tool-drawing-guides.webp" alt="Tool tab for the Drawing Guides tool: Symmetry Off, Copies 6, Mirror copies, Add Ruler, Snap to drawing guides checked, Magnetism 100 %, Perspective grid checked, Hide drawing guides, and a Remove All Guides button" width="391" height="410"></figure>
@@ -436,6 +460,8 @@
 <p>The status bar at the bottom of the window tells you what the tool in your hand does and what the <kbd>Shift</kbd>, <kbd>Alt</kbd> and <kbd>Ctrl</kbd> keys add. Hold a key and the hint changes to say just what that key does, so you can feel your way around a tool without looking anything up. Turn the hints off or on with <strong>View &gt; Tool Hints</strong>.</p>
 
 <h2>Eyedropper</h2>
+
+<div data-demos="eyedropper"></div>
 
 <p>Press <kbd>I</kbd> and click a fill to take its color, or a stroke to take its color and size, or a gradient or bitmap fill to take the whole gradient or bitmap. After you pick up a fill, Phoenix switches to the Paint Bucket so you can apply it straight away; after a stroke, to the Ink Bottle.</p>
 

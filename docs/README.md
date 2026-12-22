@@ -5,6 +5,8 @@ Notes for people working on Phoenix's source. The user guide and website are in
 
 ## Start here
 
+- [Guide videos](guide-videos.md) explains how to record, check and embed tool demonstrations.
+
 - [Development roadmap](../TODO/README.md) lists work by category.
 
 - [Animation authoring](animation-authoring.md) covers pose capture, drawing review, rigging, motion graphics, tracking and export previews.

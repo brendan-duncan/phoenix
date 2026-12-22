@@ -41,6 +41,11 @@ namespace commands {
 ///   pick <panel> <n>               clicks the panel's nth picture
 ///   show <panel>                   opens a panel by its object name
 ///   script <file.jsfl>             runs a script
+///   record <folder> <x,y> <title>   stage recording centered at x,y until EOF
+///   cue <instruction>              display an instruction above the stage
+///   hold <ticks>                   hold the current stage at 25 ticks/sec
+///   inset <panel>                  show a panel during recording
+///   playthrough <first> <last>     record a 1-based inclusive frame range
 ///   capture <out.png> [x,y,w,h]    draws the window, or a part of it
 ///   grab <widget> <out.png>        draws one panel or widget
 ///   bones                          prints where armatures' joints show

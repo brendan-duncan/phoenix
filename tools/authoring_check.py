@@ -140,6 +140,9 @@ def main():
     capture('motion', doc)
     run('--roundtrip', doc, OUT / 'motion-roundtrip', '4')
 
+    # A new property key must be visible to the very next hit test.
+    capture('motion-drag', LESSONS / '07-motion-tween/start/DOMDocument.xml')
+
     # Copy a curved stroke and convert it to position keys on an existing tween.
     folder = OUT / 'stroke'
     shutil.copytree(LESSONS / '07-motion-tween/final', folder, dirs_exist_ok=True)

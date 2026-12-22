@@ -1,0 +1,13 @@
+tool Selection
+target frame:Ball:1
+menu Insert>Motion Tween
+expect Create Motion Tween
+target frame:Ball:24
+click 220,480
+selected instance
+drag 220,480 1060,480
+expect Move
+# Bend the path immediately, without undo or a document reload.
+# Grab the dot for frame 12, eleven steps into the 23 intervals.
+drag 602,480 602,350
+expect Bend Motion Path

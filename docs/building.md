@@ -109,6 +109,8 @@ QT_QPA_PLATFORM=offscreen build/Release/Phoenix --export-image my.fla frame1.png
 
 `capture-window` and `capture-dialog` draw the window, a panel, a menu or a dialog to a picture, which is how the guide's screenshots are made (run them without `offscreen`, which loses the theme). See the [command line guide](https://phoenixanimate.com/command-line.html) for every command.
 
+See [Recording guide videos](guide-videos.md) for the offscreen capture scripts, MP4 encoder and browser embeds.
+
 ## The web editor
 
 Phoenix also builds for browsers with Qt for WebAssembly, as the web editor at [phoenixanimate.com/webeditor](https://phoenixanimate.com/webeditor/). It needs Emscripten and Qt for WebAssembly as well as the desktop Qt above (for its tools); `tools/web/setup_web.py` installs Emscripten and builds Qt for WebAssembly from source into `third_party/` (about ten minutes, and it needs 7-Zip), with the features that make the editor fast.

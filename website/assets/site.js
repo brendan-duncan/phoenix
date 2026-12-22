@@ -11,6 +11,7 @@ const NAV = [
     { href: "get-started.html", title: "Install and update" },
     { href: "viewer.html", title: "Phoenix Viewer and Open with" },
     { href: "tutorials.html", title: "Interactive tutorials" },
+    { href: "videos.html", title: "Tool and feature videos" },
   ] },
   { group: "Tutorials", pages: [
     { href: "first-animation.html", title: "Your first animation" },

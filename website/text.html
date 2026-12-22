@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="assets/site.css">
 <script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="assets/site.js" defer></script>
+<script src="assets/video-catalog.js" defer></script>
+<script src="assets/guide-videos.js" defer></script>
 </head>
 <body>
 <main>
@@ -37,6 +39,8 @@
 </figure>
 
 <h2>Add text</h2>
+
+<div data-demos="text"></div>
 
 <p>Press <kbd>T</kbd> for the <strong>Text</strong> tool, then:</p>
 
@@ -229,6 +233,8 @@
 <p>For text set top to bottom, use <a href="#vertical-text">vertical text</a>. Phoenix has no right-to-left paragraph direction for Arabic or Hebrew.</p>
 
 <h2>Animate text</h2>
+
+<div data-demos="typewriter bounce-in cascade-in fade-by-word scramble flip-in blur-in"></div>
 
 <p>A text field can be tweened like any other object: move, rotate, scale and fade it with a <a href="tweens.html">classic or motion tween</a>. To animate the letters one by one while the words stay editable (typewriter, cascade, wave, scramble, text on a path and more), add letter animators in the Behaviors panel. See <a href="behaviors.html#text">Letter animators</a> and the <a href="tutorial-animated-title.html">animated title</a> lesson.</p>
 

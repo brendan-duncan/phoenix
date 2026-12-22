@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="assets/site.css">
 <script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="assets/site.js" defer></script>
+<script src="assets/video-catalog.js" defer></script>
+<script src="assets/guide-videos.js" defer></script>
 </head>
 <body>
 <main>
@@ -46,6 +48,8 @@
 </figure>
 
 <h2>Classic tweens</h2>
+
+<div data-demos="classic-tween"></div>
 
 <ol class="steps">
   <li>Put an instance of a symbol on a keyframe. To animate a drawing, convert it first with <span class="menu-path">Modify &rsaquo; Convert to Symbol</span> (<kbd>F8</kbd>).</li>
@@ -100,6 +104,8 @@
 
 <h2>Shape tweens</h2>
 
+<div data-demos="shape-tween"></div>
+
 <ol class="steps">
   <li>Draw a shape on a keyframe.</li>
   <li>Add a keyframe later on the same layer and draw, or reshape, the shape it should become. Colors and strokes can change too.</li>
@@ -146,6 +152,8 @@
 </ul>
 
 <h2>Motion tweens</h2>
+
+<div data-demos="motion-tween path-from-stroke"></div>
 
 <p>A motion tween belongs to one object rather than to a pair of keyframes. You animate it by moving the playhead and changing the object; Phoenix records each change as a <strong>property keyframe</strong> and draws the object's path on the stage.</p>
 

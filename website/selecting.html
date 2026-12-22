@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="assets/site.css">
 <script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="assets/site.js" defer></script>
+<script src="assets/video-catalog.js" defer></script>
+<script src="assets/guide-videos.js" defer></script>
 </head>
 <body>
 <main>
@@ -34,6 +36,8 @@
 <p>How a selection behaves depends on what you picked. Merge artwork is selected by area and can be cut along the edge of a selection; drawing objects, groups, symbol instances, text and bitmaps are selected whole. <a href="drawing-models.html">Merge and object drawing</a> explains the difference.</p>
 
 <h2>The Selection tool</h2>
+
+<div data-demos="selection"></div>
 
 <p>Press <kbd>V</kbd>. The Selection tool is the one you will use most. When you select something with it, or with any other selecting tool (Subselection, Free Transform, Gradient Transform, the lasso tools and the 3D tools), the Properties panel shows the <strong>Object</strong> tab for what you picked. While another tool is active, hold <kbd>Ctrl</kbd> to use the Selection tool for a moment.</p>
 
@@ -104,6 +108,8 @@
 
 <h2>Subselection</h2>
 
+<div data-demos="subselection cancel-point bezier-menu anchor-smooth anchor-symmetric anchor-broken anchor-auto tangent-offset point-inspector curvature"></div>
+
 <p>Press <kbd>A</kbd>. The Subselection tool edits the points of a path directly. Click a path to show its points, drawn as small hollow squares; a selected point is filled.</p>
 
 <ul>
@@ -113,9 +119,37 @@
   <li>Nudge selected points with the arrow keys, one screen pixel at a time (ten with <kbd>Shift</kbd>), so zooming in nudges more finely. Press <kbd>Delete</kbd> to remove them.</li>
 </ul>
 
-<p>To add, delete or convert points, use the Add, Delete and Convert Anchor Point tools; see <a href="drawing-tools.html#add-delete-and-convert-anchor-point">Add, Delete and Convert Anchor Point</a>.</p>
+<p>Right-click a point to convert between Linear and B&eacute;zier or choose an <strong>Anchor Type</strong>. Use <strong>Point Inspector</strong> for exact coordinates. The <a href="drawing-tools.html#anchor-point-tools">anchor point tools</a> can also insert and delete points.</p>
+
+<h3 id="soft-selection">Soft selection</h3>
+
+<p>In the Tool tab or <span class="menu-path">Modify &rsaquo; Shape &rsaquo; Point Editing</span>, enable <strong>Soft Selection</strong>. Drag an anchor with Subselection or Insert Point. The colored rings show how much each neighbor follows along the path. Scroll during the drag to adjust the radius. Press <kbd>Esc</kbd> to cancel.</p>
+
+<div data-demos="soft-selection radius falloff-sharp falloff-bell one-sided pin-point sharp-corners mirror preserve-area"></div>
+
+<p>Choose <strong>Point Settings</strong> to set the radius, falloff, direction and mirror axis. Use Previous or Next to affect just one side. Right-click a point and choose <strong>Pin Point</strong> to keep it fixed and stop the falloff there.</p>
+
+<h3>Refine a path</h3>
+
+<p>Right-click selected points to soften angles, simplify a run, round corners or slide a point along a segment. For a continuous edit, choose a <strong>Reshape Brush</strong> in Point Editing and drag from the path. Press <kbd>Esc</kbd> between strokes to return to point editing.</p>
+
+<div data-demos="relax simplify slide-point round radius-grip reshape-smooth reshape-push reshape-inflate reshape-pinch"></div>
+
+<h3>Transform and join points</h3>
+
+<p>Shift-click several points and enable <strong>Transform Box</strong>. Drag a corner to scale, the top square to skew or the circle above it to rotate. Right-click to enter exact values, align points or distribute them. With two open ends selected, <strong>Join Endpoints</strong> adds a segment and <strong>Weld Endpoints</strong> moves both ends to their midpoint.</p>
+
+<div data-demos="transform-box rotate-points skew-points transform-points align-points distribute-points join weld"></div>
+
+<h3>Point edits across frames</h3>
+
+<p>Enable <span class="menu-path">Edit &rsaquo; Timeline &rsaquo; Edit Multiple Frames</span> and set the onion skin range. Drag a point to adjust compatible keyframes on the same layer. Use <strong>Point Motion Trails</strong> to check the motion and <strong>Temporal Falloff</strong> to reduce the change on more distant keys.</p>
+
+<div data-demos="point-trails temporal-falloff"></div>
 
 <h2>Lasso tools</h2>
+
+<div data-demos="lasso polygon magic-wand"></div>
 
 <p>The lasso slot holds three ways to select an irregular area: the Lasso (<kbd>L</kbd>), Polygon and Magic Wand. Hold <kbd>Shift</kbd> with any of them to add to the selection. Like the marquee, they cut merge artwork along their outline and pick objects they touch whole.</p>
 
@@ -126,6 +160,8 @@
 </dl>
 
 <h2>Free Transform</h2>
+
+<div data-demos="free-transform"></div>
 
 <p>Press <kbd>Q</kbd>. A box with eight handles appears around the selection, with the transformation point, a small circle, in the middle. With nothing selected, click something to select it and carry on. Click outside the box to select something else, or empty stage to clear the selection.</p>
 

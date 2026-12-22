@@ -557,6 +557,8 @@ set(SOURCES
     src/gui/movie_hooks.cpp
     src/gui/command_line.cpp
     src/gui/capture_steps.cpp
+    src/gui/stage_recording.cpp
+    src/gui/stage_recording.h
     src/gui/notes_panel.cpp
     src/gui/controllers_panel.cpp
     src/gui/palettes_panel.cpp

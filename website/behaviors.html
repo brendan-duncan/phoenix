@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="assets/site.css">
 <script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="assets/site.js" defer></script>
+<script src="assets/video-catalog.js" defer></script>
+<script src="assets/guide-videos.js" defer></script>
 </head>
 <body>
 <main>
@@ -32,6 +34,8 @@
 <p class="lead">A behavior moves, turns, scales or fades a symbol instance by itself, frame after frame, with no keyframes: a sign that wiggles, a light that pulses, an antenna that trails the head it is on. Behaviors add to what the instance's keyframes and tweens already do, so you can key the big moves and let behaviors add the life.</p>
 
 <h2>Add a behavior</h2>
+
+<div data-demos="wiggle oscillate spin pulse fade-in-and-out repeat-in-a-circle repeat-in-a-line-or-grid particles"></div>
 
 <ol>
   <li>Select one or more symbol instances on the stage.</li>
@@ -173,6 +177,8 @@
 <p>Behaviors that are random (Wiggle, and Blink set to random) have a <b>Seed</b>. The same seed always gives the same motion, so a scene renders the same every time; <b>New</b> picks another seed for a different motion. Each behavior you add starts with a seed of its own, so two instances given the same behavior do not move in step.</p>
 
 <h2 id="shape-operators">Shape operators</h2>
+
+<div data-demos="shape-behavior operator-zig-zag operator-pucker-and-bloat operator-twist operator-repeater operator-wiggle-path operator-dashes operator-taper"></div>
 
 <p>Drawn shapes have operators of their own, which change their lines and outlines each frame. Select a shape (a drawing object, or a merge-drawn shape picked whole) with no symbol instance selected, and the Behaviors panel shows its operators: <b>Add Operator</b> offers them, and their settings key the same way.</p>
 

@@ -22,6 +22,8 @@
 <link rel="stylesheet" href="assets/site.css">
 <script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
 <script src="assets/site.js" defer></script>
+<script src="assets/video-catalog.js" defer></script>
+<script src="assets/guide-videos.js" defer></script>
 </head>
 <body>
 <main>
@@ -37,6 +39,8 @@
 </figure>
 
 <h2>Building an armature</h2>
+
+<div data-demos="bone bind"></div>
 
 <p>Use the <strong>Bone tool</strong> (<kbd>M</kbd>) to join symbol instances with bones:</p>
 
@@ -262,6 +266,8 @@
 <p>Corrections are kept in the file as Phoenix's own settings, so FLA and XFL files keep them; another FLA editor shows the art without them. They play on the stage, in Test Movie and in exported images and movies. Publishing HTML5, exporting an SWF movie and <span class="menu-path">File &rsaquo; Export &rsaquo; Export FLA for Other Apps</span> draw them in: each frame of a boned shape is corrected, and a swapped or faded instance shows a new graphic symbol keyed frame by frame, so the copy plays the same anywhere.</p>
 
 <h2>Asset Warp</h2>
+
+<div data-demos="asset-warp"></div>
 
 <p><strong>Asset Warp</strong> puppets, where artwork bends around pins, are drawn deformed by their pins, vector and bitmap art alike. A turned pin turns the art right round it, a frozen pin keeps the art round it at its own angle, and a bone between two pins keeps the art along it on the line between them.</p>
 

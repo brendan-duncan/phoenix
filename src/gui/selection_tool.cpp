@@ -682,6 +682,9 @@ void SelectionTool::commitMove(PhoenixView& view)
             _commandStack.endMacro();
 
         _commandStack.breakMergeChain();
+        // On a motion tween the command replaces the drag preview with a
+        // property key. Re-evaluate that key before the next paint or hit test.
+        view.invalidateBounds();
     }
 
     _moveActive = false;

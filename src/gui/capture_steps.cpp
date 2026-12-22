@@ -1,4 +1,5 @@
 #include "capture_steps.h"
+#include "stage_recording.h"
 
 #include "bone_tool.h"
 #include "hot_text.h"
@@ -107,28 +108,31 @@ Qt::KeyboardModifiers modifiersOf(const QStringList& words, int from)
     return modifiers;
 }
 
-void mouse(QWidget* widget, QEvent::Type type, const QPointF& at, Qt::MouseButton button, Qt::MouseButtons buttons,
+void mouse(StageRecording& recording, QWidget* widget, QEvent::Type type, const QPointF& at, Qt::MouseButton button, Qt::MouseButtons buttons,
     Qt::KeyboardModifiers modifiers)
 {
+    const bool capture = recording.records(widget);
     QMouseEvent event(type, at, widget->mapToGlobal(at), button, buttons, modifiers);
     QApplication::sendEvent(widget, &event);
+    if (capture)
+        recording.pointer(at, buttons.testFlag(Qt::LeftButton));
 }
 
 /// A press at \a from, moves to \a to and a release there, in \a widget's
 /// own coordinates.
-void dragIn(QWidget* widget, const QPointF& from, const QPointF& to, Qt::KeyboardModifiers modifiers)
+void dragIn(StageRecording& recording, QWidget* widget, const QPointF& from, const QPointF& to, Qt::KeyboardModifiers modifiers)
 {
-    mouse(widget, QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton, modifiers);
-    mouse(widget, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, modifiers);
+    mouse(recording, widget, QEvent::MouseMove, from, Qt::NoButton, Qt::NoButton, modifiers);
+    mouse(recording, widget, QEvent::MouseButtonPress, from, Qt::LeftButton, Qt::LeftButton, modifiers);
     pump(20);
-    const int steps = from == to ? 0 : 12;
+    const int steps = from == to ? 0 : (recording.active() ? 28 : 12);
     for (int i = 1; i <= steps; ++i)
     {
-        mouse(widget, QEvent::MouseMove, from + (to - from) * (static_cast<double>(i) / steps), Qt::NoButton,
+        mouse(recording, widget, QEvent::MouseMove, from + (to - from) * (static_cast<double>(i) / steps), Qt::NoButton,
             Qt::LeftButton, modifiers);
         pump(5);
     }
-    mouse(widget, QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton, modifiers);
+    mouse(recording, widget, QEvent::MouseButtonRelease, to, Qt::LeftButton, Qt::NoButton, modifiers);
     pump(60);
 }
 
@@ -173,7 +177,7 @@ bool setField(QWidget* field, const QString& value)
 
 /// Fills \a dialog as \a answer says and presses its button; what could not
 /// be found goes to \a problems.
-void answer(QWidget* dialog, const Answer& answer, QStringList& problems)
+void answer(QWidget* dialog, const Answer& answer, QStringList& problems, StageRecording& recording)
 {
     for (const QString& pair : answer.values)
     {
@@ -200,6 +204,7 @@ void answer(QWidget* dialog, const Answer& answer, QStringList& problems)
             problems << QString("the dialog has no %1").arg(label);
     }
     pump(50);
+    recording.inset(dialog);
     if (!answer.picture.isEmpty())
     {
         if (dialog->grab().save(answer.picture))
@@ -249,6 +254,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
         return false;
     }
     const QStringList lines = QTextStream(&file).readAll().split('\n');
+    StageRecording recording;
     Answer pending;
     // A stroke step's button still down, and where.
     bool held = false;
@@ -292,7 +298,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
         {
             const Answer now = pending;
             pending = Answer();
-            answer(dialog, now, problems);
+            answer(dialog, now, problems, recording);
             return;
         }
         QString what = dialog->windowTitle();
@@ -322,7 +328,42 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             return false;
         };
         const QString first = words.size() > 1 ? words.at(1) : QString();
-        if (step == "tool")
+        if (step == "record")
+        {
+            QPointF center;
+            if (words.size() < 4 || !point(words.at(2), center) ||
+                !recording.start(view, center, first, words.mid(3).join(' ')))
+                return fail("expected record <folder> <center> <title>");
+        }
+        else if (step == "cue" || step == "hold")
+        {
+            if (!recording.active())
+                return fail("start a recording first");
+            if (step == "cue")
+                recording.caption(words.mid(1).join(' '));
+            else
+                recording.frame(first.toInt());
+        }
+        else if (step == "playthrough")
+        {
+            const int last = words.value(2).toInt();
+            if (!view || !recording.records(view) || !view->player() || first.toInt() < 1 ||
+                last < first.toInt() || last > view->frameCount())
+                return fail("expected a frame range during recording");
+            for (int frame = first.toInt(); frame <= last && recording.error().isEmpty(); ++frame)
+            {
+                view->player()->setCurrentFrame(frame - 1);
+                recording.frame(1);
+            }
+        }
+        else if (step == "inset")
+        {
+            QDockWidget* dock = dockNamed(window, words.mid(1).join(' '));
+            if (!recording.active() || !dock || !dock->isVisible())
+                return fail("expected a visible panel during recording");
+            recording.inset(dock);
+        }
+        else if (step == "tool")
         {
             QAction* tool = window.toolbox() ? window.toolbox()->tool(first) : nullptr;
             if (!tool)
@@ -341,7 +382,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             if (!drag)
                 to = from;
             view->setFocus();
-            dragIn(view, view->mapToWidget(from), view->mapToWidget(to), modifiersOf(words, drag ? 3 : 2));
+            dragIn(recording, view, view->mapToWidget(from), view->mapToWidget(to), modifiersOf(words, drag ? 3 : 2));
         }
         else if (step == "stroke")
         {
@@ -358,21 +399,21 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 return fail("stroke through which points?");
             const Qt::KeyboardModifiers modifiers = modifiersOf(words, 1);
             view->setFocus();
-            mouse(view, QEvent::MouseMove, view->mapToWidget(through.front()), Qt::NoButton, Qt::NoButton, modifiers);
-            mouse(view, QEvent::MouseButtonPress, view->mapToWidget(through.front()), Qt::LeftButton, Qt::LeftButton,
+            mouse(recording, view, QEvent::MouseMove, view->mapToWidget(through.front()), Qt::NoButton, Qt::NoButton, modifiers);
+            mouse(recording, view, QEvent::MouseButtonPress, view->mapToWidget(through.front()), Qt::LeftButton, Qt::LeftButton,
                 modifiers);
             pump(20);
             for (size_t i = 1; i < through.size(); ++i)
                 for (int k = 1; k <= 6; ++k)
                 {
                     const QPointF at = through[i - 1] + (through[i] - through[i - 1]) * (k / 6.0);
-                    mouse(view, QEvent::MouseMove, view->mapToWidget(at), Qt::NoButton, Qt::LeftButton, modifiers);
+                    mouse(recording, view, QEvent::MouseMove, view->mapToWidget(at), Qt::NoButton, Qt::LeftButton, modifiers);
                     pump(5);
                 }
             held = words.contains("hold", Qt::CaseInsensitive);
             heldAt = through.back();
             if (!held)
-                mouse(view, QEvent::MouseButtonRelease, view->mapToWidget(heldAt), Qt::LeftButton, Qt::NoButton,
+                mouse(recording, view, QEvent::MouseButtonRelease, view->mapToWidget(heldAt), Qt::LeftButton, Qt::NoButton,
                     modifiers);
             pump(60);
         }
@@ -390,7 +431,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             if (!view || !held)
                 return fail("no stroke is held");
             held = false;
-            mouse(view, QEvent::MouseButtonRelease, view->mapToWidget(heldAt), Qt::LeftButton, Qt::NoButton, {});
+            mouse(recording, view, QEvent::MouseButtonRelease, view->mapToWidget(heldAt), Qt::LeftButton, Qt::NoButton, {});
             pump(60);
         }
         else if (step == "key")
@@ -423,7 +464,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             const TutorialTarget target = tutorials::resolve(window, spec, true);
             if (!target.widget || at.x() < 0.0)
                 return fail(target.problem.isEmpty() ? QString("hover where?") : target.problem);
-            mouse(target.widget, QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, {});
+            mouse(recording, target.widget, QEvent::MouseMove, at, Qt::NoButton, Qt::NoButton, {});
             pump(60);
         }
         else if (step == "context")
@@ -453,6 +494,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                         break;
                     if (k+1 == route.size())
                     {
+                        recording.choice(level, action, pos);
                         chosen = true;
                         action->trigger();
                         break;
@@ -484,6 +526,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 }
             if (!action)
                 return fail("no such button menu command");
+            recording.choice(menu, action, {});
             action->trigger();
         }
         else if (step == "menu")
@@ -509,7 +552,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             }
             const TutorialTarget target = tutorials::resolve(window, spec, true);
             if (target.widget && at.x() >= 0.0)
-                dragIn(target.widget, at, at, modifiersOf(words, 2));
+                dragIn(recording, target.widget, at, at, modifiersOf(words, 2));
             else if (target.action)
                 target.action->trigger();
             else if (target.widget && !target.rect.isEmpty())
@@ -520,7 +563,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 if (auto* button = qobject_cast<QAbstractButton*>(widget))
                     button->click();
                 else
-                    dragIn(widget, center, center, modifiersOf(words, 2));
+                    dragIn(recording, widget, center, center, modifiersOf(words, 2));
             }
             else
                 return fail(target.problem.isEmpty() ? QString("no such target") : target.problem);
@@ -604,7 +647,7 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 if (!list || row < 0 || row >= list->count())
                     return fail("no such picture");
                 const QRect rect = list->visualItemRect(list->item(row));
-                dragIn(list->viewport(), QRectF(rect).center(), QRectF(rect).center(), {});
+                dragIn(recording, list->viewport(), QRectF(rect).center(), QRectF(rect).center(), {});
             }
         }
 #ifdef PHOENIX_CLOUD
@@ -802,7 +845,9 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
         }
         else
             return fail("not a step");
-        pump(150);
+        pump(recording.active() && !pending.armed ? 40 : 150);
+        if (!recording.error().isEmpty())
+            return fail(recording.error());
         if (pending.armed)
             return fail("no dialog opened to answer");
         if (!problems.isEmpty())
