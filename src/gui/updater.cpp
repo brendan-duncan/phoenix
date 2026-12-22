@@ -1,9 +1,11 @@
 #include "updater.h"
+#include "app_identity.h"
 #include "modal.h"
 #include "file_association.h"
 
 #include <mutex>
 #include <QApplication>
+#include <stdexcept>
 #include <QDialog>
 #include <QMessageBox>
 #include <QPushButton>
@@ -19,10 +21,10 @@
 
 namespace {
 
-/// Where updates come from: Phoenix's site serves the feed of releases
-/// and their packages (for now by sending each request on to where the
-/// release workflow uploaded them).
+// The site's package redirects handle Phoenix-*.nupkg. Studio reads its
+// own channel directly from the same public release repository.
 const char* UpdatesUrl = "https://phoenixanimate.com/updates";
+const char* StudioRepository = "https://github.com/brendan-duncan/phoenix_release";
 
 /// Whether the updater, and so the application, is still there: the
 /// network thread posts only while it is. Checked and cleared under the
@@ -63,15 +65,16 @@ void Updater::handleStartup()
 #ifdef PHOENIX_UPDATER
     try
     {
-        // An update downloaded but not installed is installed as Phoenix
-        // quits instead (applyOnExit), rather than holding up a start.
-        // The installer's hooks: Phoenix's file types come and go with it.
-        Velopack::VelopackApp::Build()
-            .SetAutoApplyOnStartup(false)
-            .OnAfterInstall([](void*, const char*) { FileAssociation::registerTypes(); })
-            .OnAfterUpdate([](void*, const char*) { FileAssociation::registerTypes(); })
-            .OnBeforeUninstall([](void*, const char*) { FileAssociation::unregisterTypes(); })
-            .Run();
+        auto app = Velopack::VelopackApp::Build();
+        app.SetAutoApplyOnStartup(false); // Both editions install on exit.
+        // Studio leaves the regular installation's file associations alone.
+        if (!app_identity::studioEdition())
+        {
+            app.OnAfterInstall([](void*, const char*) { FileAssociation::registerTypes(); })
+                .OnAfterUpdate([](void*, const char*) { FileAssociation::registerTypes(); })
+                .OnBeforeUninstall([](void*, const char*) { FileAssociation::unregisterTypes(); });
+        }
+        app.Run();
     }
     catch (const std::exception&)
     {
@@ -136,6 +139,9 @@ void Updater::checkForUpdates(bool userAsked)
                 const QByteArray source = qgetenv("PHOENIX_UPDATE_SOURCE");
                 if (!source.isEmpty())
                     state->manager = std::make_unique<Velopack::UpdateManager>(source.toStdString());
+                else if (app_identity::studioEdition())
+                    state->manager = std::make_unique<Velopack::UpdateManager>(
+                        std::make_unique<Velopack::GithubSource>(StudioRepository));
                 else
                     state->manager = std::make_unique<Velopack::UpdateManager>(
                         std::make_unique<Velopack::HttpSource>(UpdatesUrl));
@@ -157,9 +163,17 @@ void Updater::checkForUpdates(bool userAsked)
             std::optional<Velopack::UpdateInfo> update = state->manager->CheckForUpdates();
             if (update)
             {
+                // Velopack selects the installed channel. Reject a mispublished
+                // feed (including deltas) before downloading another edition.
+                const char* expected = app_identity::studioEdition() ? "PhoenixStudio" : "Phoenix";
+                if (update->TargetFullRelease.PackageId != expected)
+                    throw std::runtime_error("The update is for a different edition of Phoenix.");
+                for (const auto& delta : update->DeltasToTarget)
+                    if (delta.PackageId != expected)
+                        throw std::runtime_error("The update is for a different edition of Phoenix.");
                 version = QString::fromStdString(update->TargetFullRelease.Version);
                 onGuiThread(state->mailbox, self, [version](Updater* u) {
-                    emit u->statusMessage(QString("Downloading Phoenix %1...").arg(version));
+                    emit u->statusMessage(QString("Downloading %1 %2...").arg(QCoreApplication::applicationName(), version));
                 });
 
                 // Reported in tenths, so the status bar is not flooded.
@@ -171,8 +185,8 @@ void Updater::checkForUpdates(bool userAsked)
                     if (tenth == p->last)
                         return;
                     p->last = tenth;
-                    const QString message = QString("Downloading Phoenix %1... %2%")
-                        .arg(p->version).arg(percent);
+                    const QString message = QString("Downloading %1 %2... %3%")
+                        .arg(QCoreApplication::applicationName(), p->version).arg(percent);
                     onGuiThread(p->mailbox, p->updater, [message](Updater* u) { emit u->statusMessage(message); });
                 }, &progress);
 
@@ -226,12 +240,12 @@ void Updater::onChecked(bool userAsked, const QString& version, const QString& e
         {
             emit statusMessage(QString());
             modal::information(_window, "Check for Updates",
-                QString("Phoenix %1 is the latest version.").arg(currentVersion()));
+                QString("%1 %2 is the latest version.").arg(QCoreApplication::applicationName(), currentVersion()));
         }
         return;
     }
 
-    emit statusMessage(QString("Phoenix %1 is ready to install").arg(version));
+    emit statusMessage(QString("%1 %2 is ready to install").arg(QCoreApplication::applicationName(), version));
     offerRestart(version);
 }
 
@@ -239,8 +253,8 @@ void Updater::offerRestart(const QString& version)
 {
     // Not modal, so it can sit there while work carries on.
     QMessageBox* box = new QMessageBox(QMessageBox::Information, "Update Ready",
-        QString("Phoenix %1 has been downloaded.\n\n"
-                "Restart now to install it, or it will be installed when you quit.").arg(version),
+        QString("%1 %2 has been downloaded.\n\n"
+                "Restart now to install it, or it will be installed when you quit.").arg(QCoreApplication::applicationName(), version),
         QMessageBox::NoButton, _window);
     box->setAttribute(Qt::WA_DeleteOnClose);
     QPushButton* restart = box->addButton("Restart Now", QMessageBox::AcceptRole);

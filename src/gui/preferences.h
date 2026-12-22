@@ -14,6 +14,8 @@ class QToolButton;
 /// values to hand so a hot path such as picking reads no settings.
 namespace Preferences {
 
+/// Built-in templates and guided lessons, including their Cloud copies.
+bool showStarters();
 /// Steps of undo history kept; 0 for no limit.
 int undoLevels();
 /// How near, in screen pixels, a click must be to pick a line or a point.
@@ -47,6 +49,7 @@ private:
     HotSpinBox* _undoLevels;
     QComboBox* _autoSave;
     QCheckBox* _startScreen;
+    QCheckBox* _showStarters = nullptr;
     QCheckBox* _reopenDocuments;
     QComboBox* _highlight;
     QToolButton* _highlightColor;

@@ -9,7 +9,7 @@ rem --skip-tests skips the cloud's tests (for changes outside cloud\).
 setlocal
 cd /d "%~dp0.."
 
-python tools\web\build_web.py || goto :failed
+python tools\web\build_web.py --with-studio || goto :failed
 python tools\web\deploy_web.py || goto :failed
 python tools\deploy_cloud.py deploy --editor %* || goto :failed
 

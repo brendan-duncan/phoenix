@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, height=device-height, user-scalable=0">
-<title>Phoenix</title>
+<title>@PHOENIX_WEB_TITLE@</title>
 <link rel="icon" href="phoenix.png">
 <style>
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; background: #2d2d2d; color: #e1e1e1;
@@ -24,7 +24,7 @@
 <body>
 <div id="loading">
   <img src="phoenix.png" alt="">
-  <h1>Phoenix</h1>
+  <h1>@PHOENIX_WEB_TITLE@</h1>
   <div id="status">Loading…</div>
   <div class="bar"><div></div></div>
   <noscript>Phoenix needs JavaScript.</noscript>
@@ -86,7 +86,7 @@
         + "Cross-Origin-Opener-Policy and Cross-Origin-Embedder-Policy headers (tools/web/serve.py does).");
       return;
     }
-    status.textContent = "Loading Phoenix…";
+    status.textContent = "Loading @PHOENIX_WEB_TITLE@…";
     try {
       const config = {
         ...emscripten,

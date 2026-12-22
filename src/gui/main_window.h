@@ -875,6 +875,7 @@ private:
     /// Documents whose Phoenix features were acknowledged for the session.
     QSet<const fla::FLADocument*> _featuresAcknowledged;
     /// The lesson running, if one is (Help > Tutorials).
+    QAction* _tutorialsAction = nullptr;
     class TutorialRunner* _tutorial = nullptr;
     /// AI assistants' way in (MCP), in the window a person works in.
     class McpServer* _mcpServer = nullptr;

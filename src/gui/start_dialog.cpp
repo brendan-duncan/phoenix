@@ -2,11 +2,13 @@
 
 #include "new_document_dialog.h"
 #include "starter_templates.h"
+#include "tutorial_lesson.h"
 #ifdef __EMSCRIPTEN__
 #include "web_files.h"
 #endif
 
 #include <QCheckBox>
+#include <QCoreApplication>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QMimeData>
@@ -51,9 +53,7 @@ StartDialog::StartDialog(const QStringList& recentFiles, QWidget* parent)
 {
     // A document dropped on it opens (opensDropped says which).
     setAcceptDrops(true);
-    setWindowTitle("Welcome to Phoenix");
-    setMinimumSize(860, 660);
-    resize(980, 720);
+    setWindowTitle("Welcome to " + QCoreApplication::applicationName());
 
     // --- Create new ---
     _presets = new QListWidget(this);
@@ -131,12 +131,14 @@ StartDialog::StartDialog(const QStringList& recentFiles, QWidget* parent)
 
     QPushButton* open = new QPushButton("Open...", this);
     connect(open, &QPushButton::clicked, this, [this]() { choose(Choice::Browse); });
-    // New to Phoenix: lessons that walk through it step by step.
-    QPushButton* tutorials = new QPushButton("Tutorials...", this);
-    tutorials->setToolTip("Guided lessons: draw and animate step by step, with the control to use next circled");
-    connect(tutorials, &QPushButton::clicked, this, [this]() { choose(Choice::Tutorials); });
     QHBoxLayout* openButtons = new QHBoxLayout();
-    openButtons->addWidget(tutorials);
+    if (tutorials::available())
+    {
+        QPushButton* lessons = new QPushButton("Tutorials...", this);
+        lessons->setToolTip("Guided lessons: draw and animate step by step, with the control to use next circled");
+        connect(lessons, &QPushButton::clicked, this, [this]() { choose(Choice::Tutorials); });
+        openButtons->addWidget(lessons);
+    }
     openButtons->addStretch();
     openButtons->addWidget(open);
 
@@ -164,6 +166,8 @@ StartDialog::StartDialog(const QStringList& recentFiles, QWidget* parent)
     addStarterTemplates(layout);
     addWorkspaceChoice(layout);
     layout->addLayout(footer);
+    setMinimumSize(860, _templates ? 660 : 380);
+    resize(980, _templates ? 720 : 440);
 }
 
 void StartDialog::addStarterTemplates(QVBoxLayout* layout)

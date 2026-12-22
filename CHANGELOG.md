@@ -2,6 +2,12 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.29.0
+
+- [Phoenix Studio](https://phoenixanimate.com/get-started.html#phoenix-studio) includes the full editor without the built-in templates, tutorials or their artwork. You can still open your own projects and lessons
+- Install Phoenix and Phoenix Studio side by side on Windows, macOS or Linux. Each edition keeps its own settings, recent files and updates
+- To hide the examples in standard Phoenix, open Edit > Preferences > General and clear **Show built-in templates and tutorials**
+
 ## 0.28.0
 
 - Move neighboring points along a path with Soft Selection. Scroll during a drag to change the radius, choose a falloff curve and direction, or pin points to keep them in place

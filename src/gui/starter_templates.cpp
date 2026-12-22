@@ -1,5 +1,7 @@
 #include "starter_templates.h"
 
+#include "preferences.h"
+
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
@@ -43,6 +45,8 @@ bool copyTree(const QString& from, const QString& to)
 
 QList<StarterTemplate> all()
 {
+    if (!Preferences::showStarters())
+        return {};
     QList<std::pair<int, StarterTemplate>> found;
     for (const QFileInfo& folder : QDir(kRoot).entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name))
     {
@@ -70,7 +74,7 @@ QList<StarterTemplate> all()
 QString copyToWork(const QString& id, QString& error)
 {
     const QString source = QDir(kRoot).filePath(id);
-    if (id.isEmpty() || !QFileInfo::exists(QDir(source).filePath("DOMDocument.xml")))
+    if (!Preferences::showStarters() || id.isEmpty() || !QFileInfo::exists(QDir(source).filePath("DOMDocument.xml")))
     {
         error = QString("There is no starter template called %1.").arg(id);
         return QString();

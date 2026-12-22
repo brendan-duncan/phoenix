@@ -172,6 +172,7 @@ public:
     bool start(const TutorialLesson& lesson, QString& error, bool onShownDocument = false);
     void stop();
     bool running() const { return _running; }
+    bool runningBuiltIn() const { return _running && _lesson.builtIn; }
 
 private:
     void showStep(int index);

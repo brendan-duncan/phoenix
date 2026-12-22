@@ -4,6 +4,9 @@
 /// folders are called.
 namespace app_identity {
 
+/// Phoenix Studio ships without the starter templates and tutorials.
+bool studioEdition();
+
 /// Names the organization and the application, which place the settings
 /// (HKEY_CURRENT_USER\Software\Phoenix\Phoenix on Windows) and the data
 /// folders (themes, templates, recovery copies).

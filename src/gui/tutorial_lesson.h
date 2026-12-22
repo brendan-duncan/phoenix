@@ -97,6 +97,9 @@ QString userFolder();
 /// cannot be read.
 bool readLesson(const QString& folder, TutorialLesson& lesson, QString& error);
 
+/// Whether there is anything to offer in the tutorial chooser.
+bool available();
+
 /// Every lesson, built-in and the reader's own (and those in the folder
 /// PHOENIX_TUTORIALS_DIR names, for lessons being written), in order. \a problems lists
 /// the lessons that could not be read.

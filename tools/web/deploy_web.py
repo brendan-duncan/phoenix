@@ -115,11 +115,12 @@ def main():
     args = parser.parse_args()
 
     if args.build:
-        subprocess.run([sys.executable, str(ROOT / "tools" / "web" / "build_web.py"), "--arch", args.arch],
+        subprocess.run([sys.executable, str(ROOT / "tools" / "web" / "build_web.py"), "--arch", args.arch, "--with-studio"],
                        check=True)
     package = ROOT / ("build-" + args.arch) / "webeditor"
-    if not (package / "Phoenix.wasm").is_file():
-        sys.exit(f"No build in {package}: run tools/web/build_web.py first, or pass --build")
+    for edition in (package, package / "studio"):
+        if not (edition / "Phoenix.wasm").is_file():
+            sys.exit(f"No build in {edition}: run tools/web/build_web.py --with-studio or pass --build")
 
     config = load_config()
     target = f"{config['user']}@{config['host']}"

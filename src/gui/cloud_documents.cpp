@@ -2,6 +2,7 @@
 
 #include "cloud_client.h"
 #include "main_window.h"
+#include "preferences.h"
 
 #include <QApplication>
 #include <QDateTime>
@@ -298,7 +299,7 @@ void CloudDocuments::create(const QJsonObject& body, MainWindow* window)
         const QString tutorial = reply.json.value("tutorial").toString();
         fetchAndOpen(document, target, documentPath(document.value("id").toString(), "/file"), -1);
         // A tutorial's document: its lesson runs on it once it is open.
-        if (!tutorial.isEmpty())
+        if (!tutorial.isEmpty() && Preferences::showStarters())
             QTimer::singleShot(0, target, [target, tutorial]() {
                 if (target)
                     target->startTutorialOnDocument(tutorial);

@@ -2,7 +2,7 @@
 """Builds Phoenix's web editor with Qt for WebAssembly.
 
   python tools/web/build_web.py --serve     # build, then try it in the browser
-  python tools/web/build_web.py             # just build
+  python tools/web/build_web.py --with-studio  # both editions for deployment
 
   more: [--arch wasm32|wasm64] [--config Release|Debug] [--port 8000]
         [--emsdk DIR] [--qt DIR] [--qt-host DIR] [--configure-only] [--clean]
@@ -42,6 +42,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -183,9 +184,8 @@ def emsdk_environment(emsdk):
     return env
 
 
-def package(build):
-    """Gathers the site into <build>/webeditor and returns that folder."""
-    out = build / PACKAGE_FOLDER
+def package(build, out):
+    """Gather one edition of the editor into its own folder."""
     if out.exists():
         shutil.rmtree(out)
     out.mkdir()
@@ -256,6 +256,7 @@ def main():
     parser.add_argument("--build-dir", help="where to build (default build-<arch>)")
     parser.add_argument("--package", action="store_true", help=argparse.SUPPRESS)  # every build is packaged now
     parser.add_argument("--configure-only", action="store_true")
+    parser.add_argument("--with-studio", action="store_true", help="also package Phoenix Studio under studio/")
     parser.add_argument("--clean", action="store_true", help="start the build folder over")
     parser.add_argument("cmake_args", nargs="*", help="more arguments for CMake's configure step")
     args = parser.parse_args()
@@ -284,17 +285,35 @@ def main():
         "-DCMAKE_TOOLCHAIN_FILE=" + str(qt / "lib" / "cmake" / "Qt6" / "qt.toolchain.cmake"),
         "-DQT_HOST_PATH=" + str(host),
     ] + args.cmake_args
-    subprocess.run(configure, env=env, check=True)
     if args.configure_only:
+        subprocess.run(configure, env=env, check=True)
         return 0
-    subprocess.run(["cmake", "--build", str(build), "--target", "Phoenix", "--parallel", str(build_jobs())],
-                   env=env, check=True)
-    site = package(build)
+
+    def build_edition(options, out):
+        subprocess.run(configure + options, env=env, check=True)
+        subprocess.run(["cmake", "--build", str(build), "--target", "Phoenix", "--parallel", str(build_jobs())],
+                       env=env, check=True)
+        package(build, out)
+
+    site = build / PACKAGE_FOLDER
+    if args.with_studio:
+        # Reuse the compiled libraries and finish with standard Phoenix as
+        # the active build for subsequent incremental builds and Phoenix Cloud.
+        build.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=build) as scratch:
+            studio = Path(scratch) / "studio"
+            build_edition(["-DPHOENIX_BUNDLE_STARTERS=OFF"], studio)
+            build_edition(["-DPHOENIX_BUNDLE_STARTERS=ON"], site)
+            studio.rename(site / "studio")
+    else:
+        build_edition([], site)
     if args.serve:
         serve = [sys.executable, str(Path(__file__).with_name("serve.py")), str(site), "--port", str(args.port), "--open"]
         return subprocess.call(serve)
-    print("\nBuilt. Try it with:\n  python tools/web/serve.py %s --open\nand put it on the site with:\n"
-          "  python tools/web/deploy_web.py%s" % (site, "" if args.arch == "wasm32" else " --arch " + args.arch))
+    print("\nBuilt. Try it with:\n  python tools/web/serve.py %s --open" % site)
+    if args.with_studio:
+        print("Deploy both editions with:\n  python tools/web/deploy_web.py" +
+              ("" if args.arch == "wasm32" else " --arch " + args.arch))
     return 0
 
 

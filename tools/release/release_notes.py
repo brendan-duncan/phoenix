@@ -36,23 +36,30 @@ def gh(*args):
 def downloads(assets, base_url):
     """The Downloads section for a release whose files are named in assets."""
     names = {asset["name"] for asset in assets}
-    rows = []
-    for channel, label in PLATFORMS:
-        installer = next((name for name in sorted(names)
-                          if name.startswith(f"Phoenix-{channel}-Setup") or
-                          (name.startswith(f"Phoenix-{channel}") and name.endswith(".AppImage"))), None)
-        portable = f"Phoenix-{channel}-Portable.zip"
-        if not installer and portable not in names:
+    lines = []
+    for prefix, title in (("Phoenix", "Phoenix"), ("PhoenixStudio", "Phoenix Studio")):
+        rows = []
+        for channel, label in PLATFORMS:
+            stem = f"{prefix}-{channel}"
+            installer = next((stem + end for end in ("-Setup.exe", "-Setup.pkg", ".AppImage")
+                              if stem + end in names), None)
+            portable = f"{stem}-Portable.zip"
+            if not installer and portable not in names:
+                continue
+            cells = [f"[{installer}]({base_url}/{installer})" if installer else "",
+                     f"[{portable}]({base_url}/{portable})" if portable in names else ""]
+            rows.append(f"| {label} | {cells[0]} | {cells[1]} |")
+        if not rows:
             continue
-        cells = [f"[{installer}]({base_url}/{installer})" if installer else "",
-                 f"[{portable}]({base_url}/{portable})" if portable in names else ""]
-        rows.append(f"| {label} | {cells[0]} | {cells[1]} |")
-    if not rows:
+        lines += [f"### {title}", ""]
+        if prefix == "PhoenixStudio":
+            lines += ["Phoenix Studio includes the full editor without the built-in templates and "
+                      "tutorials that contain AI-generated artwork. Studio updates only to Studio releases.", ""]
+        lines += ["| Platform | Installer | Portable |", "| --- | --- | --- |", *rows, ""]
+    if not lines:
         return ""
-    lines = [BEGIN, "## Download", "",
-             "| Platform | Installer | Portable |", "| --- | --- | --- |", *rows, "",
-             "Installed copies update themselves; the portable archives do not.", END]
-    return "\n".join(lines)
+    return "\n".join([BEGIN, "## Download", "", *lines,
+                      "Both editions check for updates automatically and stay on their own release channel.", END])
 
 
 def merged(body, section):

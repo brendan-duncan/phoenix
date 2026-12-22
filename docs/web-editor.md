@@ -12,6 +12,7 @@ web-only code and runs as it always has.
 ```sh
 python tools/web/setup_web.py          # once
 python tools/web/build_web.py --serve  # build, then try it at http://localhost:8000/
+python tools/web/build_web.py --with-studio  # build both editions for deployment
 python tools/web/deploy_web.py         # put that build on phoenixanimate.com/webeditor
 ```
 
@@ -52,6 +53,11 @@ python tools/web/deploy_web.py         # put that build on phoenixanimate.com/we
   site does. Threads need those headers: without them the page has no
   SharedArrayBuffer and says so instead of starting. Any host for the
   editor has to send them.
+- **build_web.py --with-studio** builds both editions in the same build tree.
+  Standard Phoenix runs at [webeditor/](https://phoenixanimate.com/webeditor/)
+  and Studio at [webeditor/studio/](https://phoenixanimate.com/webeditor/studio/).
+  Each page loads only its own program. Use this option before deploying
+  because the deployment replaces the entire web editor folder.
 - **deploy_web.py** uploads the last build's package (what `--serve`
   tried; `--build` builds it again first) to the `webeditor` folder of the
   site, using the server in `tools/deploy_site.ini` (as `deploy_site.py`

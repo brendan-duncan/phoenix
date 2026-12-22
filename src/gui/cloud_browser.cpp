@@ -3,6 +3,7 @@
 #include "cloud_client.h"
 #include "cloud_documents.h"
 #include "main_window.h"
+#include "preferences.h"
 
 #include <QColorDialog>
 #include <QComboBox>
@@ -21,6 +22,7 @@
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStyle>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTimer>
 #include <QToolButton>
@@ -440,48 +442,58 @@ void CloudBrowser::newDocument(MainWindow* window, const QString& folderId, cons
     tabs->addTab(blank, "Blank");
 
     // Templates and lessons, from the cloud.
-    const auto starterList = [dialog]() {
-        QListWidget* list = new QListWidget(dialog);
-        list->setViewMode(QListView::IconMode);
-        list->setIconSize(kCard);
-        list->setGridSize(kCard + QSize(24, 44));
-        list->setResizeMode(QListView::Adjust);
-        list->setMovement(QListView::Static);
-        list->setWordWrap(true);
-        return list;
-    };
-    QListWidget* templates = starterList();
-    QListWidget* tutorials = starterList();
-    tabs->addTab(templates, "Templates");
-    tabs->addTab(tutorials, "Lessons");
-    QPointer<QDialog> guard = dialog;
-    CloudClient::instance().get("/api/starters", [guard, templates, tutorials](const CloudClient::Reply& reply) {
-        if (!guard)
-            return;
-        const auto add = [](QListWidget* list, const QJsonArray& starters) {
-            for (const QJsonValue& value : starters)
-            {
-                const QJsonObject starter = value.toObject();
-                QListWidgetItem* item = new QListWidgetItem(cardIcon(), starter.value("title").toString(), list);
-                item->setData(kIdRole, starter.value("id").toString());
-                item->setToolTip(starter.value("summary").toString());
-                const QString thumbnail = starter.value("thumbnailUrl").toString();
-                if (thumbnail.isEmpty())
-                    continue;
-                QPointer<QListWidget> guarded = list;
-                const QString id = starter.value("id").toString();
-                CloudClient::instance().get(thumbnail, [guarded, id](const CloudClient::Reply& picture) {
-                    if (!guarded || !picture.ok())
-                        return;
-                    for (int i = 0; i < guarded->count(); ++i)
-                        if (guarded->item(i)->data(kIdRole).toString() == id)
-                            guarded->item(i)->setIcon(cardIcon(QImage::fromData(picture.body)));
-                }, guarded);
-            }
+    QListWidget* templates = nullptr;
+    QListWidget* tutorials = nullptr;
+    if (Preferences::showStarters())
+    {
+        const auto starterList = [dialog]() {
+            QListWidget* list = new QListWidget(dialog);
+            list->setViewMode(QListView::IconMode);
+            list->setIconSize(kCard);
+            list->setGridSize(kCard + QSize(24, 44));
+            list->setResizeMode(QListView::Adjust);
+            list->setMovement(QListView::Static);
+            list->setWordWrap(true);
+            return list;
         };
-        add(templates, reply.json.value("templates").toArray());
-        add(tutorials, reply.json.value("tutorials").toArray());
-    }, dialog);
+        templates = starterList();
+        tutorials = starterList();
+        tabs->addTab(templates, "Templates");
+        tabs->addTab(tutorials, "Lessons");
+        QPointer<QDialog> guard = dialog;
+        CloudClient::instance().get("/api/starters", [guard, templates, tutorials](const CloudClient::Reply& reply) {
+            if (!guard)
+                return;
+            const auto add = [](QListWidget* list, const QJsonArray& starters) {
+                for (const QJsonValue& value : starters)
+                {
+                    const QJsonObject starter = value.toObject();
+                    QListWidgetItem* item = new QListWidgetItem(cardIcon(), starter.value("title").toString(), list);
+                    item->setData(kIdRole, starter.value("id").toString());
+                    item->setToolTip(starter.value("summary").toString());
+                    const QString thumbnail = starter.value("thumbnailUrl").toString();
+                    if (thumbnail.isEmpty())
+                        continue;
+                    QPointer<QListWidget> guarded = list;
+                    const QString id = starter.value("id").toString();
+                    CloudClient::instance().get(thumbnail, [guarded, id](const CloudClient::Reply& picture) {
+                        if (!guarded || !picture.ok())
+                            return;
+                        for (int i = 0; i < guarded->count(); ++i)
+                            if (guarded->item(i)->data(kIdRole).toString() == id)
+                                guarded->item(i)->setIcon(cardIcon(QImage::fromData(picture.body)));
+                    }, guarded);
+                }
+            };
+            add(templates, reply.json.value("templates").toArray());
+            add(tutorials, reply.json.value("tutorials").toArray());
+        }, dialog);
+    }
+    else
+    {
+        tabs->tabBar()->hide();
+        dialog->resize(440, 240);
+    }
 
     QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Cancel, dialog);
     QPushButton* make = buttons->addButton("Create", QDialogButtonBox::AcceptRole);
@@ -514,17 +526,20 @@ void CloudBrowser::newDocument(MainWindow* window, const QString& folderId, cons
             CloudDocuments::instance().create(body, target);
     };
     QObject::connect(make, &QPushButton::clicked, dialog, create);
-    QObject::connect(templates, &QListWidget::itemActivated, dialog, create);
-    QObject::connect(tutorials, &QListWidget::itemActivated, dialog, create);
-    // A template or lesson picked: its name for the document, unless typed.
-    const auto named = [name](QListWidgetItem* item) {
-        if (item && (name->text() == "Untitled" || name->property("fromStarter").toBool()))
-        {
-            name->setText(item->text());
-            name->setProperty("fromStarter", true);
-        }
-    };
-    QObject::connect(templates, &QListWidget::currentItemChanged, dialog, named);
-    QObject::connect(tutorials, &QListWidget::currentItemChanged, dialog, named);
+    if (templates)
+    {
+        QObject::connect(templates, &QListWidget::itemActivated, dialog, create);
+        QObject::connect(tutorials, &QListWidget::itemActivated, dialog, create);
+        // A template or lesson picked: its name for the document, unless typed.
+        const auto named = [name](QListWidgetItem* item) {
+            if (item && (name->text() == "Untitled" || name->property("fromStarter").toBool()))
+            {
+                name->setText(item->text());
+                name->setProperty("fromStarter", true);
+            }
+        };
+        QObject::connect(templates, &QListWidget::currentItemChanged, dialog, named);
+        QObject::connect(tutorials, &QListWidget::currentItemChanged, dialog, named);
+    }
     dialog->show();
 }

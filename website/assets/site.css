@@ -678,8 +678,8 @@ dl.defs dd { margin: 0; color: var(--text); }
 }
 
 /* Tool demonstrations */
-[data-demos] { margin: 16px 0; }
-[data-demos] summary {
+[data-demos], .starter-gallery { margin: 16px 0; }
+[data-demos] summary, .starter-gallery summary {
   color: var(--accent-text);
   background: var(--accent-soft);
   border-radius: var(--radius);

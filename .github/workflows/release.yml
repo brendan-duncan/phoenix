@@ -1,10 +1,9 @@
-# Builds Phoenix for each platform, packs it with Velopack and publishes it
-# as a GitHub release of the public brendan-duncan/phoenix_release repository
+# Builds Phoenix and Phoenix Studio for each platform, packs both with Velopack
+# and publishes a GitHub release in the public brendan-duncan/phoenix_release repository
 # (this one is private): the installer people download, and the packages and
-# feed installed copies update from (src/gui/updater.cpp). People and
-# installed copies reach them through phoenixanimate.com/download/ and
-# phoenixanimate.com/updates/, which the web server redirects to that
-# repository's releases.
+# feeds installed copies update from (src/gui/updater.cpp). The website
+# redirects downloads and standard Phoenix updates to these releases.
+# Studio reads its own release feed directly through Velopack's GitHub source.
 #
 # Publishing there takes the PHOENIX_RELEASE_TOKEN secret: a fine-grained
 # token with Contents read and write on brendan-duncan/phoenix_release.
@@ -91,9 +90,11 @@ jobs:
       - name: Version
         id: version
         shell: bash
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            version="${{ inputs.version }}"
+            version="$REQUESTED_VERSION"
             version="${version#v}"
             publish="${{ inputs.publish }}"
           else
@@ -121,6 +122,7 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B build ${{ matrix.generator }} \
+            -DPHOENIX_BUNDLE_STARTERS=ON \
             -DPHOENIX_USE_SYSTEM_QT=OFF \
             -DPHOENIX_VERSION=${{ steps.version.outputs.version }} \
             -DPHOENIX_FFMPEG_REQUIRED=ON \
@@ -199,8 +201,13 @@ jobs:
           vpk download github --repoUrl "${{ github.server_url }}/$RELEASE_REPO" \
             --token "${{ secrets.PHOENIX_RELEASE_TOKEN }}" --channel ${{ matrix.channel }} --outputDir releases \
             || echo "No previous release to make a delta from"
+          vpk download github --repoUrl "${{ github.server_url }}/$RELEASE_REPO" \
+            --token "${{ secrets.PHOENIX_RELEASE_TOKEN }}" --channel ${{ matrix.channel }}-studio --outputDir studio \
+            || echo "No previous Studio release to make a delta from"
 
-      - name: Pack
+      # Stage standard Phoenix first. Reconfigure the same build tree for
+      # Studio so both editions use the same dependencies and signing keys.
+      - name: Package Phoenix and build Phoenix Studio
         shell: bash
         run: |
           signing=()
@@ -210,8 +217,19 @@ jobs:
                      --notary-profile phoenix-notary
                      --keychain "${{ steps.signing.outputs.keychain }}")
           fi
-          python tools/release/pack.py --version ${{ steps.version.outputs.version }} \
-            --build-dir build --out releases --target ${{ matrix.target }} "${signing[@]}"
+          pack() {
+            python tools/release/pack.py --version ${{ steps.version.outputs.version }} \
+              --build-dir build --out "$1" --target ${{ matrix.target }} "${signing[@]}"
+          }
+          pack releases
+          cmake -S . -B build -DPHOENIX_BUNDLE_STARTERS=OFF
+          jobs=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo "${NUMBER_OF_PROCESSORS:-4}")
+          cmake --build build --config Release --target Phoenix --parallel "$jobs"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            python -m pip install Pillow
+            python tools/starters_check.py --studio build/Release/Phoenix.exe
+          fi
+          pack studio
 
       - name: Publish
         if: steps.version.outputs.publish == 'true'
@@ -223,12 +241,32 @@ jobs:
             --releaseName "Phoenix ${{ steps.version.outputs.version }}" \
             --publish --merge ${{ steps.version.outputs.pre }}
 
+      - name: Publish Phoenix Studio packages before the feed
+        if: steps.version.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PHOENIX_RELEASE_TOKEN }}
+        run: |
+          tag="${{ steps.version.outputs.tag }}"
+          gh release upload "$tag" studio/downloads/* studio/updates/*.nupkg --repo "$RELEASE_REPO" --clobber
+          gh release upload "$tag" studio/updates/releases.*.json --repo "$RELEASE_REPO" --clobber
+
       - name: Keep the release as an artifact
         if: steps.version.outputs.publish != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: phoenix-${{ steps.version.outputs.version }}-${{ matrix.target }}
           path: releases/
+
+      - name: Keep Phoenix Studio as a separate artifact
+        if: steps.version.outputs.publish != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: phoenix-studio-${{ steps.version.outputs.version }}-${{ matrix.target }}
+          path: |
+            studio/downloads/
+            studio/updates/
+          if-no-files-found: error
 
       - name: Remove the signing keychain
         if: always() && runner.os == 'macOS' && steps.signing.outputs.keychain != ''
@@ -248,9 +286,10 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.PHOENIX_RELEASE_TOKEN }}
+          REQUESTED_VERSION: ${{ inputs.version }}
         run: |
           if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            version="${{ inputs.version }}"
+            version="$REQUESTED_VERSION"
             tag="v${version#v}"
           else
             tag="${GITHUB_REF_NAME}"

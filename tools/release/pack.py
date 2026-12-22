@@ -5,6 +5,9 @@ and delta update packages and the feed the app's updater reads.
   python tools/release/pack.py --version 0.2.0 [--build-dir build]
                                [--out releases] [--target windows-x64]
 
+A build configured with PHOENIX_BUNDLE_STARTERS=OFF is packed as Phoenix
+Studio, with an independent installer id, channel and default output folder.
+
 It installs the Release build's Phoenix component (Phoenix and the Qt it
 needs, see CMakeLists.txt) into <out>/stage-<target> and runs vpk pack
 over it. vpk must be installed, at the Velopack version the build pins
@@ -14,7 +17,8 @@ over it. vpk must be installed, at the Velopack version the build pins
 
 For delta packages, <out> should first hold the previous release, which
 `vpk download github` fetches; the release workflow does that, then uploads
-what this makes with `vpk upload github`.
+the standard release using Velopack and Studio's downloads and update
+feed using the GitHub CLI.
 
 On macOS the app is signed with --sign-app-identity and the .pkg installer
 with --sign-install-identity ("Developer ID Application: ..." and
@@ -24,12 +28,13 @@ store-credentials`. Without them the release is unsigned, which macOS
 refuses to open from a download.
 
 On Linux the release is an AppImage, which runs on its own wherever it is
-saved and updates itself as installed copies do elsewhere.
+saved. Both editions update through their own Velopack channels.
 
 Windows, macOS (Apple silicon) and Linux (x64) are packed so far.
 """
 
 import argparse
+import json
 import platform
 import re
 import shutil
@@ -89,12 +94,31 @@ def run(cmd):
     subprocess.run([str(c) for c in cmd], check=True)
 
 
+def stage_studio_updates(out, channel, version):
+    """Stage the current release only. A previous package may be present for deltas."""
+    name = f"releases.{channel}.json"
+    feed = json.loads((out / name).read_text(encoding="utf-8"))
+    assets = [asset for asset in feed["Assets"] if asset["Version"] == version]
+    if not any(asset["Type"] == "Full" for asset in assets):
+        sys.exit(f"No full Phoenix Studio update for {version} in {name}")
+    updates = out / "updates"
+    updates.mkdir(exist_ok=True)
+    for asset in assets:
+        filename = asset["FileName"]
+        expected = f"PhoenixStudio-{version}-{channel}-{asset['Type'].lower()}.nupkg"
+        if asset["PackageId"] != "PhoenixStudio" or filename != expected:
+            sys.exit(f"Unexpected package in {name}: {filename}")
+        shutil.copy2(out / filename, updates / filename)
+    feed["Assets"] = assets
+    (updates / name).write_text(json.dumps(feed), encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--version", required=True, help="the release's version, e.g. 0.2.0")
     parser.add_argument("--build-dir", default="build", help="the configured and built build folder")
     parser.add_argument("--config", default="Release")
-    parser.add_argument("--out", default="releases", help="where the release is written")
+    parser.add_argument("--out", help="output folder (default: releases or releases/studio)")
     parser.add_argument("--target", choices=sorted(TARGETS), default=None)
     parser.add_argument("--sign-app-identity", help="macOS: the certificate that signs the app")
     parser.add_argument("--sign-install-identity", help="macOS: the certificate that signs the .pkg")
@@ -108,8 +132,6 @@ def main():
     target = args.target or host_target()
     settings = TARGETS[target]
     build_dir = Path(args.build_dir).resolve()
-    out = Path(args.out).resolve()
-    stage = out / f"stage-{target}"
 
     # The build must be the version being released, since the updater
     # compares the version it was built as against the feed.
@@ -119,20 +141,39 @@ def main():
         sys.exit(f"{build_dir} is configured as {built}, not {args.version}; "
                  f"configure it with -DPHOENIX_VERSION={args.version}")
 
+    # Take the installer identity from the build, so the two editions never
+    # replace one another, even when packed on the same machine.
+    cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8")
+    option = re.search(r"^PHOENIX_BUNDLE_STARTERS:BOOL=(.*)$", cache, re.MULTILINE)
+    if not option or option[1].upper() not in ("ON", "OFF", "TRUE", "FALSE", "1", "0", "YES", "NO"):
+        sys.exit("Configure the build with PHOENIX_BUNDLE_STARTERS=ON or OFF before packing.")
+    studio = option[1].upper() in ("OFF", "FALSE", "0", "NO")
+    pack_id = "PhoenixStudio" if studio else PACK_ID
+    title = "Phoenix Studio" if studio else PACK_TITLE
+    channel = settings["channel"] + ("-studio" if studio else "")
+    out = Path(args.out or ("releases/studio" if studio else "releases")).resolve()
+    stage = out / f"stage-{target}"
+
     if stage.exists():
         shutil.rmtree(stage)
     run(["cmake", "--install", build_dir, "--config", args.config,
          "--component", "Phoenix", "--prefix", stage])
 
+    pack_dir = stage / settings["pack_dir"]
+    if studio and target.startswith("macos-"):
+        # Keep the executable name inside the bundle so the Python module
+        # finds it, but install alongside Phoenix.app in Applications.
+        pack_dir = pack_dir.rename(stage / "Phoenix Studio.app")
+
     cmd = ["vpk", "pack",
-           "--packId", PACK_ID,
+           "--packId", pack_id,
            "--packVersion", args.version,
-           "--packDir", stage / settings["pack_dir"],
-           "--packTitle", PACK_TITLE,
+           "--packDir", pack_dir,
+           "--packTitle", title,
            "--packAuthors", PACK_AUTHORS,
            "--mainExe", settings["main_exe"],
            "--icon", ROOT / settings["icon"],
-           "--channel", settings["channel"],
+           "--channel", channel,
            "--runtime", settings["runtime"],
            "--outputDir", out]
     if "framework" in settings:
@@ -148,7 +189,21 @@ def main():
     run(cmd)
 
     shutil.rmtree(stage)
-    print(f"Packed Phoenix {args.version} for {target} into {out}")
+    if studio:
+        stage_studio_updates(out, channel, args.version)
+        # The public installer filenames already name the edition, so omit
+        # the channel suffix. Update packages keep their original names.
+        downloads = out / "downloads"
+        downloads.mkdir(exist_ok=True)
+        if target.startswith("linux-"):
+            endings = [".AppImage"]
+        else:
+            endings = ["-Setup.pkg" if target.startswith("macos-") else "-Setup.exe", "-Portable.zip"]
+        for ending in endings:
+            source = out / f"{pack_id}-{channel}{ending}"
+            public = downloads / f"{pack_id}-{settings['channel']}{ending}"
+            shutil.copy2(source, public)
+    print(f"Packed {title} {args.version} for {target} into {out}")
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 #include "preferences.h"
 
+#include "app_identity.h"
 #include "autosave.h"
 #include "movie_hooks.h"
 
@@ -28,6 +29,7 @@ namespace {
 struct Values
 {
     bool loaded = false;
+    bool showStarters = false;
     int undoLevels = 200;
     double clickPixels = 4.0;
     double connectPixels = 15.0;
@@ -57,6 +59,7 @@ void reload()
     QSettings settings;
     Values& v = store();
     v.loaded = true;
+    v.showStarters = !app_identity::studioEdition() && settings.value("preferences/showStarters", true).toBool();
     v.undoLevels = settings.value("preferences/undoLevels", 200).toInt();
     v.clickPixels = settings.value("preferences/clickPixels", 4.0).toDouble();
     v.connectPixels = settings.value("preferences/connectPixels", 15.0).toDouble();
@@ -68,6 +71,7 @@ void reload()
         v.highlight = QColor(0, 170, 255);
 }
 
+bool showStarters() { return current().showStarters; }
 int undoLevels() { return current().undoLevels; }
 double clickPixels() { return current().clickPixels; }
 double connectPixels() { return current().connectPixels; }
@@ -120,6 +124,14 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     _reopenDocuments->setChecked(QSettings().value("reopenDocuments", true).toBool());
     _reopenDocuments->setToolTip("Open the saved documents that were open when Phoenix last quit, each in its tab");
     generalForm->addRow(QString(), _reopenDocuments);
+    if (!app_identity::studioEdition())
+    {
+        _showStarters = new QCheckBox("Show built-in templates and tutorials", general);
+        _showStarters->setChecked(Preferences::showStarters());
+        _showStarters->setToolTip("Includes example artwork on the start screen, in Help and in New Cloud Document. "
+                                  "Your own documents and lessons stay available.");
+        generalForm->addRow("Examples", _showStarters);
+    }
     QWidget* highlightRow = new QWidget(general);
     QHBoxLayout* highlightLayout = new QHBoxLayout(highlightRow);
     highlightLayout->setContentsMargins(0, 0, 0, 0);
@@ -230,6 +242,8 @@ void PreferencesDialog::save()
     AutoSave::setInterval(_autoSave->currentData().toInt());
     settings.setValue("showStartDialog", _startScreen->isChecked());
     settings.setValue("reopenDocuments", _reopenDocuments->isChecked());
+    if (_showStarters)
+        settings.setValue("preferences/showStarters", _showStarters->isChecked());
     settings.setValue("preferences/layerHighlight", _highlight->currentIndex() == 0);
     settings.setValue("preferences/highlightColor", _color.name());
     settings.setValue("preferences/clickPixels", _clickAccuracy->currentData().toDouble());

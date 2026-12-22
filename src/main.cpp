@@ -528,7 +528,7 @@ int main(int argc, char *argv[])
     // Links open here when no Phoenix is registered for them (one not
     // installed, run from its folder). Settings kept apart (tests, demos)
     // leave the system's alone.
-    if (!mcp && qEnvironmentVariableIsEmpty("PHOENIX_SETTINGS_DIR"))
+    if (!mcp && !app_identity::studioEdition() && qEnvironmentVariableIsEmpty("PHOENIX_SETTINGS_DIR"))
         FileAssociation::registerLinks(false);
     MainWindow window(initialFile);
 #endif

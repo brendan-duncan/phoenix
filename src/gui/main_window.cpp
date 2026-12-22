@@ -446,9 +446,8 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
     s_openingSecondary = false;
     if (startup)
         s_windows.push_back(this);
-    setWindowTitle(QString("Phoenix %1").arg(QCoreApplication::applicationVersion()));
-
     app_identity::apply();
+    setWindowTitle(QCoreApplication::applicationName() + " " + QCoreApplication::applicationVersion());
 
     // Set application icon
     QIcon phoenixIcon = createPhoenixIcon();
@@ -7651,6 +7650,13 @@ void MainWindow::setupMenus()
             if (result != QDialog::Accepted)
                 return;
             dialog->save();
+            const bool showLessons = !s_hosted && tutorials::available();
+            for (MainWindow* window : s_windows.isEmpty() ? QList<MainWindow*>{this} : s_windows)
+            {
+                window->_tutorialsAction->setVisible(showLessons);
+                if (!Preferences::showStarters() && window->_tutorial && window->_tutorial->runningBuiltIn())
+                    window->_tutorial->stop();
+            }
             _editContext.commandStack().setLimit(static_cast<size_t>(Preferences::undoLevels()));
             if (_mcpServer)
                 _mcpServer->applySettings();
@@ -9051,13 +9057,13 @@ void MainWindow::setupMenus()
     helpMenu->addAction(startAction);
 
     // Interactive tutorials: lessons that walk through a task step by step.
-    QAction* tutorialsAction = new QAction("&Tutorials...", this);
-    tutorialsAction->setStatusTip("Lessons that walk through Phoenix step by step, pointing at what to use next");
-    connect(tutorialsAction, &QAction::triggered, this, &MainWindow::showTutorials);
-    helpMenu->addAction(tutorialsAction);
+    _tutorialsAction = new QAction("&Tutorials...", this);
+    _tutorialsAction->setStatusTip("Lessons that walk through Phoenix step by step, pointing at what to use next");
+    connect(_tutorialsAction, &QAction::triggered, this, &MainWindow::showTutorials);
+    helpMenu->addAction(_tutorialsAction);
+    _tutorialsAction->setVisible(!s_hosted && tutorials::available());
     // A page that keeps the document starts lessons and new documents itself.
     notHosted(startAction);
-    notHosted(tutorialsAction);
 
     QAction* checkForUpdatesAction = new QAction("Check for &Updates...", this);
     web_page::desktopOnly(checkForUpdatesAction);
@@ -9080,7 +9086,7 @@ void MainWindow::setupMenus()
 
     helpMenu->addSeparator();
 
-    QAction* aboutAction = new QAction("&About Phoenix", this);
+    QAction* aboutAction = new QAction("&About " + QCoreApplication::applicationName(), this);
     aboutAction->setMenuRole(QAction::AboutRole);
     connect(aboutAction, &QAction::triggered, this, &MainWindow::showAbout);
     helpMenu->addAction(aboutAction);
@@ -11268,10 +11274,10 @@ void MainWindow::quit()
 
 void MainWindow::showAbout()
 {
-    modal::about(this, "About Phoenix",
-        QString("<b>Phoenix</b> %1<br><br>Vector Animation Production Software.<br><br>"
+    modal::about(this, "About " + QCoreApplication::applicationName(),
+        QString("<b>%1</b> %2<br><br>Vector Animation Production Software.<br><br>"
                 "<a href=\"https://phoenixanimate.com\">phoenixanimate.com</a>")
-            .arg(Updater::currentVersion()));
+            .arg(QCoreApplication::applicationName(), Updater::currentVersion()));
 }
 
 void MainWindow::showFindReplace()
@@ -11969,7 +11975,7 @@ void MainWindow::updateWindowTitle()
 #endif
     // "Phoenix 0.2.0 - D:\fla\file.fla", with the full path of a saved
     // document and the name of one not saved yet, and a * for unsaved changes.
-    const QString app = QString("Phoenix %1").arg(QCoreApplication::applicationVersion());
+    const QString app = QCoreApplication::applicationName() + " " + QCoreApplication::applicationVersion();
     if (_documentName.isEmpty())
     {
         setWindowTitle(app);

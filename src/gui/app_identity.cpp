@@ -15,7 +15,12 @@ namespace app_identity {
 namespace {
 
 const char* const kOrganization = "Phoenix";
-const char* const kApplication = "Phoenix";
+#ifdef PHOENIX_STUDIO
+constexpr bool kStudio = true;
+#else
+constexpr bool kStudio = false;
+#endif
+const char* const kApplication = kStudio ? "Phoenix Studio" : "Phoenix";
 const char* const kOldApplication = "FLAViewer";
 
 /// The settings of \a application, in the format settings are kept in now
@@ -51,6 +56,11 @@ void copyFolder(QStandardPaths::StandardLocation location)
 
 } // namespace
 
+bool studioEdition()
+{
+    return kStudio;
+}
+
 void apply()
 {
     QCoreApplication::setOrganizationName(kOrganization);
@@ -59,6 +69,8 @@ void apply()
 
 void adoptOldSettings()
 {
+    if (kStudio)
+        return;
     std::unique_ptr<QSettings> settings(settingsOf(kApplication));
     if (settings->allKeys().isEmpty())
     {

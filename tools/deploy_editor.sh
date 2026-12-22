@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 PYTHON=python3
 command -v "$PYTHON" >/dev/null 2>&1 || PYTHON=python
 
-"$PYTHON" tools/web/build_web.py
+"$PYTHON" tools/web/build_web.py --with-studio
 "$PYTHON" tools/web/deploy_web.py
 "$PYTHON" tools/deploy_cloud.py deploy --editor "$@"
 

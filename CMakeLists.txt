@@ -37,7 +37,7 @@ FetchContent_MakeAvailable(libas3)
 add_library(libas3 INTERFACE)
 target_link_libraries(libas3 INTERFACE as3_parser)
 
-project(Phoenix VERSION 0.28.0 LANGUAGES C CXX)
+project(Phoenix VERSION 0.29.0 LANGUAGES C CXX)
 
 # The web build: Qt for WebAssembly's toolchain (tools/web/build_web.py,
 # docs/web-editor.md). What a browser cannot do (other programs, Python, sockets,
@@ -760,20 +760,30 @@ if(PHOENIX_GPU)
     endif()
 endif()
 
+option(PHOENIX_BUNDLE_STARTERS "Include the starter templates and guided tutorials" ON)
+
 # On macOS, Phoenix.app with its icon. The bundle identifier is how macOS
 # knows the app, so it must not change.
 if(APPLE)
     set(PHOENIX_ICNS ${CMAKE_CURRENT_SOURCE_DIR}/src/phoenix.icns)
     target_sources(Phoenix PRIVATE ${PHOENIX_ICNS})
     set_source_files_properties(${PHOENIX_ICNS} PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+    if(PHOENIX_BUNDLE_STARTERS)
+        set_target_properties(Phoenix PROPERTIES
+            MACOSX_BUNDLE_BUNDLE_NAME Phoenix
+            MACOSX_BUNDLE_GUI_IDENTIFIER com.brendanduncan.phoenix
+            MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in)
+    else()
+        # The default plist leaves Phoenix's document and URL registrations alone.
+        set_target_properties(Phoenix PROPERTIES
+            MACOSX_BUNDLE_BUNDLE_NAME "Phoenix Studio"
+            MACOSX_BUNDLE_GUI_IDENTIFIER com.brendanduncan.phoenixstudio)
+    endif()
     set_target_properties(Phoenix PROPERTIES
         MACOSX_BUNDLE TRUE
-        MACOSX_BUNDLE_BUNDLE_NAME Phoenix
-        MACOSX_BUNDLE_GUI_IDENTIFIER com.brendanduncan.phoenix
         MACOSX_BUNDLE_ICON_FILE phoenix.icns
         MACOSX_BUNDLE_BUNDLE_VERSION ${PHOENIX_VERSION_NUMERIC}
-        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PHOENIX_VERSION_NUMERIC}
-        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in)
+        MACOSX_BUNDLE_SHORT_VERSION_STRING ${PHOENIX_VERSION_NUMERIC})
 endif()
 
 target_link_libraries(Phoenix PRIVATE phoenix_core Qt6::Widgets Qt6::Svg zlibstatic tinyxml2 libas3)
@@ -829,18 +839,23 @@ if(WIN32)
     target_link_libraries(Phoenix PRIVATE ws2_32)
 endif()
 
-# The built-in lessons (Help > Tutorials), in the app as :/tutorials.
-file(GLOB_RECURSE PHOENIX_TUTORIAL_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/resources/tutorials/*")
-if(PHOENIX_TUTORIAL_FILES)
-    qt_add_resources(Phoenix "tutorials" PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
-        FILES ${PHOENIX_TUTORIAL_FILES})
-endif()
-# The start screen's starter templates, in the app as :/templates
-# (tools/build_templates.py makes them).
-file(GLOB_RECURSE PHOENIX_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/resources/templates/*")
-if(PHOENIX_TEMPLATE_FILES)
-    qt_add_resources(Phoenix "templates" PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
-        FILES ${PHOENIX_TEMPLATE_FILES})
+if(PHOENIX_BUNDLE_STARTERS)
+    # The built-in lessons (Help > Tutorials), in the app as :/tutorials.
+    file(GLOB_RECURSE PHOENIX_TUTORIAL_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/resources/tutorials/*")
+    if(PHOENIX_TUTORIAL_FILES)
+        qt_add_resources(Phoenix "tutorials" PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
+            FILES ${PHOENIX_TUTORIAL_FILES})
+    endif()
+    # The start screen's starter templates, in the app as :/templates
+    # (tools/build_templates.py makes them).
+    file(GLOB_RECURSE PHOENIX_TEMPLATE_FILES CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/resources/templates/*")
+    if(PHOENIX_TEMPLATE_FILES)
+        qt_add_resources(Phoenix "templates" PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"
+            FILES ${PHOENIX_TEMPLATE_FILES})
+    endif()
+else()
+    # Phoenix Studio omits the resources entirely and has its own settings.
+    set_property(SOURCE src/gui/app_identity.cpp APPEND PROPERTY COMPILE_DEFINITIONS PHOENIX_STUDIO)
 endif()
 # The CSInterface shim HTML extension panels start with, and the Node.js
 # modules of those that ask for them (cep_panel.cpp).
@@ -906,7 +921,11 @@ if(PHOENIX_WEB)
         # settings arrive as environment variables (resources/web/index.html).
         QT_WASM_EXTRA_EXPORTED_METHODS "HEAPF32,ENV")
     # Phoenix's own page and icon, beside the one Qt writes (Phoenix.html).
-    configure_file(${CMAKE_SOURCE_DIR}/resources/web/index.html ${CMAKE_CURRENT_BINARY_DIR}/index.html COPYONLY)
+    set(PHOENIX_WEB_TITLE "Phoenix")
+    if(NOT PHOENIX_BUNDLE_STARTERS)
+        set(PHOENIX_WEB_TITLE "Phoenix Studio")
+    endif()
+    configure_file(${CMAKE_SOURCE_DIR}/resources/web/index.html ${CMAKE_CURRENT_BINARY_DIR}/index.html @ONLY)
     configure_file(${CMAKE_SOURCE_DIR}/src/phoenix.png ${CMAKE_CURRENT_BINARY_DIR}/phoenix.png COPYONLY)
 endif()
 

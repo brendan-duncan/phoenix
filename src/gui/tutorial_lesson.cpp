@@ -1,5 +1,7 @@
 #include "tutorial_lesson.h"
 
+#include "preferences.h"
+
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -106,7 +108,10 @@ std::vector<TutorialLesson> allLessons(QStringList* problems)
     std::vector<TutorialLesson> lessons;
     // PHOENIX_TUTORIALS_DIR: lessons being written, read from their folder
     // without building them into the app.
-    QStringList roots = {QString(":/tutorials"), userFolder()};
+    QStringList roots;
+    if (Preferences::showStarters())
+        roots << ":/tutorials";
+    roots << userFolder();
     const QString writing = qEnvironmentVariable("PHOENIX_TUTORIALS_DIR");
     if (!writing.isEmpty())
         roots << writing;
@@ -133,6 +138,12 @@ std::vector<TutorialLesson> allLessons(QStringList* problems)
         return a.order != b.order ? a.order < b.order : a.title < b.title;
     });
     return lessons;
+}
+
+bool available()
+{
+    // Avoid parsing every bundled lesson when opening a window.
+    return (Preferences::showStarters() && QDir(":/tutorials").exists()) || !allLessons().empty();
 }
 
 int stepReached(const QString& id)
