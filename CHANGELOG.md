@@ -2,6 +2,10 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.30.1
+
+- Feathered strokes stay in place when you press or release the mouse on the stage
+
 ## 0.30.0
 
 - Spot cameras, masks, guides, effects, color art, review notes, sound tracks and frame labels by their icons in the timeline. Hover over a layer name to see its role
