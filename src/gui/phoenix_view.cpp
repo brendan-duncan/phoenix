@@ -11510,11 +11510,8 @@ void PhoenixView::drawToolOverlay(QPainter& painter)
             if (!bounds.isValid())
                 continue;
 
-            // Drawing objects, groups, symbols and the rest get a thin box with
-            // no grips: grips belong to the free transform tool.
-            QPen outline(color, 1.0 * scale);
-            outline.setCosmetic(false);
-            painter.setPen(outline);
+            // Keep the box one device pixel wide even inside a scaled symbol.
+            painter.setPen(QPen(color, 0.0));
             painter.setBrush(Qt::NoBrush);
             painter.drawRect(bounds);
         }
