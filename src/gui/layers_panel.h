@@ -23,6 +23,7 @@ struct LayerRow
     const fla::Timeline* timeline = nullptr;
     int layerIndex = -1;
     const fla::Layer* layer = nullptr;
+    int height = 0;
 };
 
 /// The layer list beside the timeline: a header

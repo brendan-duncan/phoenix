@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../data/fla_document.h"
+#include "../edit/frame_sound.h"
 #include "layers_panel.h"
 
 #include <QWidget>
@@ -121,8 +122,12 @@ public:
     /// context, at a size.
     using ThumbnailProvider = std::function<QImage(const fla::Layer*, int frame, QSize size, bool inContext)>;
     void setThumbnailProvider(ThumbnailProvider provider) { _thumbnails = std::move(provider); }
-    /// Forgets the thumbnails drawn, after an edit.
-    void clearThumbnails() { _thumbnailCache.clear(); }
+    /// An edit may have replaced the frames under the thumbnails or the drag.
+    void invalidateFrames()
+    {
+        _thumbnailCache.clear();
+        _envelopeDrag = {};
+    }
 
     /// Where the grid finds a frame's sound and the point in it the frame
     /// starts from, to draw its waveform along the span.
@@ -145,6 +150,8 @@ signals:
     void keyframeMoveRequested(const fla::Layer* layer, int from, int to);
     /// A library sound was dropped on a frame.
     void soundDropped(const fla::Layer* layer, int frame, const QString& name);
+    void editEnvelopeRequested(fla::Frame* frame);
+    void envelopeMoved(fla::Frame* frame, const std::vector<fla::frame_sound::EnvelopePoint>& points);
 
     /// The selected block of frames was dragged: frames \a first to \a last
     /// of each source layer go to frame \a to of its target, copied with
@@ -164,6 +171,7 @@ protected:
     void contextMenuEvent(QContextMenuEvent* event) override;
 
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseDoubleClickEvent(QMouseEvent* event) override;
 
     void mouseMoveEvent(QMouseEvent* event) override;
 
@@ -187,8 +195,25 @@ private:
     bool _isDragging = false;
     const fla::Timeline* _timeline = nullptr;
     std::vector<LayerRow> _rows;
+    // The last entry is the bottom of the last visible row.
+    std::vector<int> _rowTops;
+    QRect rowRect(int row, int x, int width, int last = -1) const;
 
     SoundProvider _soundProvider;
+    struct EnvelopeDrag
+    {
+        fla::Frame* frame = nullptr;
+        int row = -1;
+        int channel = 0;
+        size_t index = 0;
+        size_t in = 0, end = 0;
+        std::vector<fla::frame_sound::EnvelopePoint> points;
+        QPointF press;
+        fla::frame_sound::EnvelopePoint original;
+    };
+    EnvelopeDrag _envelopeDrag;
+    bool grabEnvelope(int row, const QPointF& at);
+    void dragEnvelope(const QPointF& at);
 
     bool _onionSkin = false;
     int _onionBefore = 2;

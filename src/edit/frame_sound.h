@@ -55,11 +55,25 @@ struct EnvelopePoint
     size_t mark = 0;
     int left = 32768;
     int right = 32768;
+    int level(int channel) const { return channel == 0 ? left : right; }
+    void setLevel(int channel, int value, bool linked)
+    {
+        if (linked || channel == 0)
+            left = value;
+        if (linked || channel == 1)
+            right = value;
+    }
     bool operator==(const EnvelopePoint& other) const
     {
         return mark == other.mark && left == other.left && right == other.right;
     }
 };
+
+/// Interpolate even when the surrounding handles are off screen.
+int envelopeLevel(const std::vector<EnvelopePoint>& points, int channel, size_t sample);
+
+/// Map an offset from the sound key to a position in the source file.
+size_t sampleAtFrame(size_t in, double offset, double frameRate);
 
 /// The keyframe's envelope as Edit Envelope shows it: its SoundEnvelope's
 /// points in order; none for a sound at full volume throughout.

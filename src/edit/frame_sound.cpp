@@ -7,6 +7,7 @@
 #include "../data/layer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 
 namespace fla {
@@ -179,6 +180,30 @@ void write(const Settings& settings, size_t sampleCount,
     }
 }
 
+size_t sampleAtFrame(size_t in, double offset, double frameRate)
+{
+    return in + static_cast<size_t>(std::round(std::max(0.0, offset) * 44100.0 / (frameRate > 0 ? frameRate : 24.0)));
+}
+
+int envelopeLevel(const std::vector<EnvelopePoint>& points, int channel, size_t sample)
+{
+    if (points.empty())
+        return 32768;
+    if (sample <= points.front().mark)
+        return points.front().level(channel);
+    for (size_t i = 1; i < points.size(); ++i)
+    {
+        const auto& a = points[i - 1];
+        const auto& b = points[i];
+        if (sample <= b.mark)
+        {
+            const double t = static_cast<double>(sample - a.mark) / (b.mark - a.mark);
+            return static_cast<int>(std::lround(a.level(channel) + (b.level(channel) - a.level(channel)) * t));
+        }
+    }
+    return points.back().level(channel);
+}
+
 std::vector<EnvelopePoint> envelope(const Frame& frame)
 {
     std::vector<EnvelopePoint> points;
@@ -257,7 +282,7 @@ bool splitAudio(Layer& layer, int frame, double frameRate)
         return false;
     size_t in = 0, out = 0;
     trim(*first, in, out);
-    const size_t at = in + static_cast<size_t>((frame - first->index) * 44100.0 / frameRate + 0.5);
+    const size_t at = sampleAtFrame(in, frame - first->index, frameRate);
     if (out > 0 && at >= out)
         return false;
     // The sound's attributes and envelope as they are, before the cut.

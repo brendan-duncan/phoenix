@@ -493,6 +493,7 @@ private slots:
 
     /// Edit Envelope for a keyframe's sound, as one undo step.
     void editEnvelope(fla::Frame* frame);
+    void applyEnvelope(fla::Frame* frame, const std::vector<fla::frame_sound::EnvelopePoint>& points, size_t in, size_t out);
     /// Modify > Timeline > Split Audio: the stream sound on the current
     /// layer cut at the playhead.
     void splitAudio();

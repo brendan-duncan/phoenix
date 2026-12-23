@@ -780,7 +780,6 @@ LayersPanel::LayersPanel(QWidget *parent)
     _treeWidget->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     _treeWidget->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     _treeWidget->setIndentation(15);
-    _treeWidget->setUniformRowHeights(true);
     _treeWidget->setColumnCount(ColumnCount);
     _treeWidget->header()->setStretchLastSection(false);
     _treeWidget->header()->setSectionResizeMode(NameColumn, QHeaderView::Stretch);
@@ -1009,7 +1008,7 @@ std::vector<LayerRow> LayersPanel::visibleRows() const
         {
             const fla::Timeline* timeline = timelines[timelineIndex];
             if (layerIndex >= 0 && layerIndex < static_cast<int>(timeline->layers.size()))
-                rows.push_back({timeline, layerIndex, timeline->layers[layerIndex]});
+                rows.push_back({timeline, layerIndex, timeline->layers[layerIndex], item->sizeHint(0).height()});
         }
         if (!item->isExpanded())
             return;
@@ -1436,14 +1435,16 @@ void LayersPanel::refresh()
             }
 
             QTreeWidgetItem* item = new QTreeWidgetItem();
-            // The same row height as the timeline grid's, so the rows line up.
-            item->setSizeHint(0, QSize(100, _rowHeight));
+            const LayerRole role = _built[row++].role;
+            const int height = _rowHeight + (role == LayerRole::Sound ? 10 : 0);
+            // No icon or default delegate may raise a short row above its lane.
+            for (int column = 0; column < ColumnCount; ++column)
+                item->setSizeHint(column, QSize(column == NameColumn ? 100 : 20, height));
             item->setFlags(item->flags() | Qt::ItemIsEditable);
 
             layerIndexMap.push_back(item);
 
             item->setText(NameColumn, layerName);
-            const LayerRole role = _built[row++].role;
             const bool folder = role == LayerRole::Folder;
             QStringList description;
             if (!folder)

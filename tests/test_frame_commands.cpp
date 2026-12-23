@@ -120,6 +120,23 @@ TEST(a_frame_sound_is_written_as_animate_keeps_it)
     CHECK(frame.extraAttributes.size() == 1);
 }
 
+TEST(sound_envelope_timeline_and_channels)
+{
+    using namespace fla::frame_sound;
+    // A key on frame 13 of a 36-frame animation, trimmed by 0.1 s.
+    CHECK(sampleAtFrame(4410, 36 - 12, 24) == 48510);
+    CHECK(sampleAtFrame(4410, 1, 24) == 6248);
+    CHECK(sampleAtFrame(4410, 0.5, 24) == 5329);
+    std::vector<EnvelopePoint> points{{0, 0, 32768}, {88200, 32768, 0}};
+    CHECK(envelopeLevel(points, 0, 22050) == 8192);
+    CHECK(envelopeLevel(points, 1, 22050) == 24576);
+    CHECK(envelopeLevel(points, 1, 88201) == 0);
+    points[0].setLevel(1, 500, true);
+    CHECK(points[0].left == 500 && points[0].right == 500);
+    points[0].setLevel(0, 100, false);
+    CHECK(points[0].left == 100 && points[0].right == 500);
+}
+
 TEST(sound_envelopes_and_split_audio)
 {
     fla::Layer layer(nullptr);

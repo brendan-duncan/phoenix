@@ -35,23 +35,24 @@ constexpr int kRulerHeight = 25;
 #include <QSignalBlocker>
 #include <QContextMenuEvent>
 #include <QIcon>
+#include <QIconEngine>
+#include <QToolTip>
 #include <QPixmap>
 #include <QImage>
 #include <QWheelEvent>
 #include <cstdlib>
+#include <utility>
+#include <optional>
 
 #include "theme.h"
 
-enum class TransportIcon { First, Prev, Play, Stop, Next };
+enum class TransportIcon { First, Prev, Play, Stop, Next, Onion, Loop };
 
 /// Columns drawn past the last frame, room to add frames into.
 static const int kSpareColumns = 10;
 
-static QIcon onionIcon(int size)
+static void onionIcon(QPainter& icon)
 {
-    QPixmap pixmap(size, size);
-    pixmap.fill(Qt::transparent);
-    QPainter icon(&pixmap);
     icon.setRenderHint(QPainter::Antialiasing, true);
     const QColor ink = theme::color("icon");
     icon.setPen(QPen(ink, 1.4));
@@ -59,14 +60,10 @@ static QIcon onionIcon(int size)
     icon.drawRoundedRect(QRectF(3.5, 5.5, 9, 11), 1.5, 1.5);
     icon.setBrush(QColor(ink.red(), ink.green(), ink.blue(), 140));
     icon.drawRoundedRect(QRectF(9.5, 5.5, 9, 11), 1.5, 1.5);
-    return QIcon(pixmap);
 }
 
-static QIcon loopIcon(int size)
+static void loopIcon(QPainter& icon)
 {
-    QPixmap pixmap(size, size);
-    pixmap.fill(Qt::transparent);
-    QPainter icon(&pixmap);
     icon.setRenderHint(QPainter::Antialiasing, true);
     const QColor ink = theme::color("icon");
     icon.setPen(QPen(ink, 1.6));
@@ -78,67 +75,80 @@ static QIcon loopIcon(int size)
     icon.setPen(Qt::NoPen);
     icon.drawPolygon(QPolygonF({QPointF(17.5, 6.0), QPointF(17.5, 11.0), QPointF(13.5, 8.5)}));
     icon.drawPolygon(QPolygonF({QPointF(4.5, 16.0), QPointF(4.5, 11.0), QPointF(8.5, 13.5)}));
-    return QIcon(pixmap);
 }
 
-static QIcon makeTransportIcon(TransportIcon icon, int size = 24)
+// Render at the screen's native resolution. Snap straight edges to physical
+// pixels and antialias only the sloping sides of each triangle.
+class TransportEngine final : public QIconEngine
 {
-    QImage img(size, size, QImage::Format_ARGB32);
-    img.fill(0);
-    QPainter p(&img);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setRenderHint(QPainter::SmoothPixmapTransform);
-    p.setPen(Qt::NoPen);
-    p.setBrush(theme::color("icon"));
+public:
+    explicit TransportEngine(TransportIcon kind) : _kind(kind) {}
+    QIconEngine* clone() const override { return new TransportEngine(_kind); }
 
-    const float pad = size * 0.2f;
-    const float h = size - 2 * pad;
-    const float w = h * 0.6f;
-    const float cx = size / 2.0f;
-    const float cy = size / 2.0f;
-    const float barWidth = size * 0.12f;  // narrow vertical bar
-
-    auto leftTriangle = [&](float centerX, float centerY) {
-        QPolygonF tri;
-        tri << QPointF(centerX + w/2, centerY - h/2)
-            << QPointF(centerX + w/2, centerY + h/2)
-            << QPointF(centerX - w/2, centerY);
-        p.drawPolygon(tri);
-    };
-    auto rightTriangle = [&](float centerX, float centerY) {
-        QPolygonF tri;
-        tri << QPointF(centerX - w/2, centerY - h/2)
-            << QPointF(centerX - w/2, centerY + h/2)
-            << QPointF(centerX + w/2, centerY);
-        p.drawPolygon(tri);
-    };
-    auto narrowRect = [&](float left, float top, float width, float height) {
-        p.drawRoundedRect(QRectF(left, top, width, height), 1, 1);
-    };
-
-    switch (icon)
+    void paint(QPainter* painter, const QRect& rect, QIcon::Mode, QIcon::State) override
     {
-    case TransportIcon::First:
-        leftTriangle(cx - w - 0.5f, cy);
-        leftTriangle(cx, cy);
-        break;
-    case TransportIcon::Prev:
-        leftTriangle(cx - w/2 - barWidth/2 - 1, cy);
-        narrowRect(cx - barWidth/2, cy - h/2, barWidth, h);
-        break;
-    case TransportIcon::Play:
-        rightTriangle(cx + 1, cy);
-        break;
-    case TransportIcon::Stop:
-        p.drawRoundedRect(QRectF(pad, pad, size - 2*pad, size - 2*pad), 2, 2);
-        break;
-    case TransportIcon::Next:
-        narrowRect(cx - barWidth/2, cy - h/2, barWidth, h);
-        rightTriangle(cx + w/2 + barWidth/2 + 1, cy);
-        break;
+        painter->save();
+        painter->translate(rect.topLeft());
+        const int size = std::min(rect.width(), rect.height());
+        const auto px = [size](int n) { return qRound(n * size / 22.0); };
+        const QColor ink = theme::color("icon");
+        painter->setPen(Qt::NoPen);
+        painter->setBrush(ink);
+        painter->setRenderHint(QPainter::Antialiasing);
+        const auto triangle = [&](int base, int tip) {
+            painter->drawPolygon(QPolygonF{{double(px(base)), double(px(4))}, {double(px(tip)), size / 2.0},
+                {double(px(base)), double(px(18))}});
+        };
+        switch (_kind)
+        {
+        case TransportIcon::Onion:
+        case TransportIcon::Loop:
+            painter->scale(size / 22.0, size / 22.0);
+            if (_kind == TransportIcon::Onion)
+                onionIcon(*painter);
+            else
+                loopIcon(*painter);
+            break;
+        case TransportIcon::First:
+            triangle(11, 3);
+            triangle(20, 12);
+            break;
+        case TransportIcon::Prev:
+            triangle(13, 3);
+            painter->fillRect(px(15), px(4), px(18) - px(15), px(18) - px(4), ink);
+            break;
+        case TransportIcon::Play:
+            triangle(6, 18);
+            break;
+        case TransportIcon::Stop:
+            painter->fillRect(px(5), px(5), px(17) - px(5), px(17) - px(5), ink);
+            break;
+        case TransportIcon::Next:
+            painter->fillRect(px(4), px(4), px(7) - px(4), px(18) - px(4), ink);
+            triangle(9, 19);
+            break;
+        }
+        painter->restore();
     }
-    p.end();
-    return QIcon(QPixmap::fromImage(img));
+
+    QPixmap scaledPixmap(const QSize& size, QIcon::Mode mode, QIcon::State state, qreal scale) override
+    {
+        QPixmap image(size * scale);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        paint(&painter, image.rect(), mode, state);
+        painter.end();
+        image.setDevicePixelRatio(scale);
+        return image;
+    }
+
+private:
+    TransportIcon _kind;
+};
+
+static QIcon makeTransportIcon(TransportIcon kind)
+{
+    return QIcon(new TransportEngine(kind));
 }
 
 TimelinesPanel::TimelinesPanel(Player* player, QWidget *parent)
@@ -150,9 +160,10 @@ TimelinesPanel::TimelinesPanel(Player* player, QWidget *parent)
     QVBoxLayout* layout = new QVBoxLayout(this);
     layout->setContentsMargins(0, 0, 0, 0);
 
+    layout->setSpacing(0);
+
     _header = new QWidget(this);
     _header->setAutoFillBackground(true);
-    _header->setFixedHeight(50);
     _header->setFixedHeight(25);
     QHBoxLayout* headerLayout = new QHBoxLayout(_header);
     headerLayout->setContentsMargins(0, 0, 0, 0);
@@ -164,13 +175,13 @@ TimelinesPanel::TimelinesPanel(Player* player, QWidget *parent)
     _scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     layout->addWidget(_scrollArea);
 
-    // Transport icons: drawn white on transparent (no font/symbol coloring)
+    // Transport buttons share a transparent background.
     const QString styleTransport =
         "QPushButton { background-color: transparent; border: none; }"
         "QPushButton:hover { background-color: rgba(128,128,128,0.2); border-radius: 4px; }"
         "QPushButton:pressed { background-color: rgba(128,128,128,0.35); border-radius: 4px; }";
     _transportStyle = styleTransport;
-    const int btnSize = 28;
+    const int btnSize = 25;
     const int iconSize = 22;
 
     // Frame, rate and time at the left of the timeline footer.
@@ -344,11 +355,11 @@ void TimelinesPanel::applyTheme()
     {
         const QVariant kind = button->property("transport");
         if (kind.isValid())
-            button->setIcon(makeTransportIcon(static_cast<TransportIcon>(kind.toInt()), 22));
+            button->setIcon(makeTransportIcon(static_cast<TransportIcon>(kind.toInt())));
     }
-    _playButton->setIcon(makeTransportIcon(_playTimer->isActive() ? TransportIcon::Stop : TransportIcon::Play, 22));
-    _onionButton->setIcon(onionIcon(22));
-    _loopButton->setIcon(loopIcon(22));
+    _playButton->setIcon(makeTransportIcon(_playTimer->isActive() ? TransportIcon::Stop : TransportIcon::Play));
+    _onionButton->setIcon(makeTransportIcon(TransportIcon::Onion));
+    _loopButton->setIcon(makeTransportIcon(TransportIcon::Loop));
     const QColor accent = theme::color("playhead");
     const QString checked = QString("QPushButton:checked { background-color: rgba(%1,%2,%3,0.45); border-radius: 4px; }")
                                 .arg(accent.red()).arg(accent.green()).arg(accent.blue());
@@ -407,7 +418,7 @@ int TimelinesPanel::rowsViewportHeight() const
 
 void TimelinesPanel::refreshFrames()
 {
-    _gridContainer->clearThumbnails();
+    _gridContainer->invalidateFrames();
     _gridContainer->updateSize();
     _gridContainer->update();
     updateStatus();
@@ -415,7 +426,15 @@ void TimelinesPanel::refreshFrames()
 
 void TimelineGrid::setRows(const std::vector<LayerRow>& rows)
 {
+    _envelopeDrag = {};
     _rows = rows;
+    _rowTops = {kRulerHeight};
+    for (auto& row : _rows)
+    {
+        if (row.height <= 0)
+            row.height = _view.rowHeight;
+        _rowTops.push_back(_rowTops.back() + row.height);
+    }
     updateSize();
     update();
 }
@@ -484,7 +503,7 @@ void TimelinesPanel::stopPlaying()
     if (!_isPlaying)
         return;
     _playTimer->stop();
-    _playButton->setIcon(makeTransportIcon(TransportIcon::Play, 22));
+    _playButton->setIcon(makeTransportIcon(TransportIcon::Play));
     _isPlaying = false;
     if (_player)
         _player->setPlaying(false);
@@ -530,7 +549,7 @@ void TimelinesPanel::onPlayStop()
     // Ticks a few times a frame; which frame shows is worked out from the
     // clock.
     _playTimer->start(std::max(1, static_cast<int>(1000.0 / frameRate() / 2.0)));
-    _playButton->setIcon(makeTransportIcon(TransportIcon::Stop, 22));
+    _playButton->setIcon(makeTransportIcon(TransportIcon::Stop));
     _isPlaying = true;
     _player->setPlaying(true);
 }
@@ -793,14 +812,13 @@ void TimelineGrid::updateSize()
         return;
     }
 
-    const int layerRowHeight = _view.rowHeight;
     const int headerHeight = kRulerHeight;
 
-    const int numRows = static_cast<int>(_rows.size());
+    const int rowsBottom = _rowTops.empty() ? headerHeight : _rowTops.back();
 
     int maxFrames = frameCount() + kSpareColumns;
     int totalWidth = headerHeight + maxFrames * (cellStride() + 1);
-    int totalHeight = headerHeight + numRows * layerRowHeight + _bottomPadding;
+    int totalHeight = rowsBottom + _bottomPadding;
 
     setMinimumSize(totalWidth, totalHeight);
 }
@@ -849,8 +867,16 @@ int TimelineGrid::rowAt(int y) const
     // The pinned ruler covers the rows scrolled under it.
     if (y < rulerTop() + headerHeight)
         return -1;
-    const int row = (y - headerHeight) / _view.rowHeight;
-    return row < static_cast<int>(_rows.size()) ? row : -1;
+    const auto next = std::upper_bound(_rowTops.begin(), _rowTops.end(), y);
+    return next == _rowTops.end() ? -1 : static_cast<int>(next - _rowTops.begin()) - 1;
+}
+
+QRect TimelineGrid::rowRect(int row, int x, int width, int last) const
+{
+    last = std::max(row, last);
+    if (row < 0 || last >= static_cast<int>(_rows.size()))
+        return {};
+    return QRect(x, _rowTops[row], width, _rowTops[last + 1] - _rowTops[row] - 1);
 }
 
 QRect TimelineGrid::cellsRect(const QString& layer, int first, int last, bool ruler) const
@@ -865,7 +891,7 @@ QRect TimelineGrid::cellsRect(const QString& layer, int first, int last, bool ru
     {
         const fla::Layer* shown = _rows[row].layer;
         if (layer.isEmpty() || (shown && QString::fromStdString(shown->name) == layer))
-            return QRect(x, kRulerHeight + static_cast<int>(row) * _view.rowHeight, width, _view.rowHeight);
+            return rowRect(static_cast<int>(row), x, width).adjusted(0, 0, 0, 1);
     }
     return QRect();
 }
@@ -1041,6 +1067,148 @@ void TimelineGrid::clearSelection()
     update();
 }
 
+namespace {
+
+using fla::frame_sound::EnvelopePoint;
+
+// Both the waveform and its editable overlay start at the source trim,
+// with one cell of horizontal space per animation frame.
+struct TrackEnvelope
+{
+    QRect area;
+    size_t in, end;
+    double perPixel;
+
+    TrackEnvelope(QRect span, const fla::Frame& frame, size_t length, double fps, int stride)
+        : area(span.adjusted(0, 4, 0, -4))
+        , perPixel(PcmBuffer::kRate / (fps > 0 ? fps : 24.0) / stride)
+    {
+        size_t out;
+        fla::frame_sound::trim(frame, in, out);
+        end = std::min({length, out ? out : length,
+            fla::frame_sound::sampleAtFrame(in, std::max(1, frame.duration), fps)});
+    }
+
+    QPointF position(size_t mark, int level) const
+    {
+        const double x = area.left() + (mark - in) / perPixel;
+        return {std::min(x, double(area.right())), area.bottom() - (area.height() - 1) * (level / 32768.0)};
+    }
+
+    QPointF handle(const EnvelopePoint& point, int channel) const
+    {
+        QPointF at = position(point.mark, point.level(channel));
+        const int pad = std::min(4, (area.width() - 1) / 2);
+        at.setX(std::clamp(at.x(), double(area.left() + pad), double(area.right() - pad)));
+        return at;
+    }
+
+    void draw(QPainter& painter, const std::vector<EnvelopePoint>& points) const
+    {
+        if (points.empty() || end <= in)
+            return;
+        const bool stereo = std::any_of(points.begin(), points.end(), [](const auto& p) { return p.left != p.right; });
+        painter.save();
+        for (int channel = 0; channel < (stereo ? 2 : 1); ++channel)
+        {
+            const QColor color = channel == 0 ? QColor("#a63408") : QColor("#006457");
+            QPainterPath line(position(in, fla::frame_sound::envelopeLevel(points, channel, in)));
+            for (const auto& p : points)
+                if (p.mark > in && p.mark < end)
+                    line.lineTo(position(p.mark, p.level(channel)));
+            line.lineTo(position(end, fla::frame_sound::envelopeLevel(points, channel, end)));
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(QColor(255, 255, 255, 210), 3.5));
+            painter.drawPath(line);
+            painter.setPen(QPen(color, 1.7));
+            painter.drawPath(line);
+            painter.setBrush(Qt::white);
+            for (const auto& p : points)
+                if (p.mark >= in && p.mark <= end)
+                    painter.drawEllipse(handle(p, channel), 2.8, 2.8);
+        }
+        painter.restore();
+    }
+};
+
+} // namespace
+
+bool TimelineGrid::grabEnvelope(int row, const QPointF& at)
+{
+    const fla::Layer* layer = _rows[row].layer;
+    if (!layer || layer->isLocked() || !_soundProvider || !_flaDocument || !_flaDocument->document)
+        return false;
+    const int index = frameAt(int(at.x()));
+    for (fla::Frame* frame : layer->frames)
+    {
+        if (!frame || frame->index > index || frame->index + frame->duration <= index || frame->extraChildren.empty())
+            continue;
+        auto points = fla::frame_sound::envelope(*frame);
+        size_t in = 0;
+        const auto sound = points.empty() ? nullptr : _soundProvider(frame, in);
+        if (!sound)
+            return false;
+        const QRect span = rowRect(row, frame->index * cellStride(), frame->duration * cellStride() - 1);
+        const TrackEnvelope track(span, *frame, sound->frames(), _flaDocument->document->frameRate, cellStride());
+        double nearest = 5.0;
+        for (size_t i = 0; i < points.size(); ++i)
+        {
+            if (points[i].mark < track.in || points[i].mark > track.end)
+                continue;
+            for (int channel : {0, 1})
+            {
+                const double distance = QLineF(at, track.handle(points[i], channel)).length();
+                if (distance < nearest)
+                {
+                    nearest = distance;
+                    _envelopeDrag = {frame, row, channel, i, track.in, track.end, points, at, points[i]};
+                }
+            }
+        }
+        return _envelopeDrag.frame != nullptr;
+    }
+    return false;
+}
+
+void TimelineGrid::dragEnvelope(const QPointF& at)
+{
+    auto& drag = _envelopeDrag;
+    const int stride = cellStride();
+    const QRect span = rowRect(drag.row, drag.frame->index * stride, drag.frame->duration * stride - 1);
+    const double fps = _flaDocument->document->frameRate;
+    const TrackEnvelope track(span, *drag.frame, drag.end, fps, stride);
+    const size_t low = drag.index ? std::max(drag.in, drag.points[drag.index - 1].mark) : drag.in;
+    const size_t high = drag.index + 1 < drag.points.size() ? std::min(drag.end, drag.points[drag.index + 1].mark) : drag.end;
+    auto& point = drag.points[drag.index];
+    const double offset = (at.x() - span.left()) / stride;
+    point.mark = std::abs(at.x() - drag.press.x()) < 2.0 ? drag.original.mark :
+        std::clamp(fla::frame_sound::sampleAtFrame(drag.in, offset, fps), low, high);
+    const double gain = std::clamp((track.area.bottom() - at.y()) / (track.area.height() - 1), 0.0, 1.0);
+    const int level = std::abs(at.y() - drag.press.y()) < 2.0 ? drag.original.level(drag.channel) : qRound(gain * 32768);
+    point.setLevel(drag.channel, level, drag.original.left == drag.original.right);
+    const double position = (point.mark - drag.in) / track.perPixel / stride;
+    const int frame = drag.frame->index + std::min(int(position) + 1, drag.frame->duration);
+    QToolTip::showText(mapToGlobal(at.toPoint()), QString("Frame %1   ·   Volume %2%").arg(frame).arg(qRound(level * 100.0 / 32768)), this);
+    update(span);
+}
+
+void TimelineGrid::mouseDoubleClickEvent(QMouseEvent* event)
+{
+    const int row = rowAt(event->pos().y());
+    if (row >= 0 && event->button() == Qt::LeftButton && _rows[row].layer && !_rows[row].layer->isLocked())
+    {
+        const int index = frameAt(event->pos().x());
+        for (auto* frame : _rows[row].layer->frames)
+            if (frame && frame->index <= index && index < frame->index + frame->duration &&
+                !fla::frame_sound::read(*frame).name.empty())
+            {
+                emit editEnvelopeRequested(frame);
+                return;
+            }
+    }
+    QWidget::mouseDoubleClickEvent(event);
+}
+
 void TimelineGrid::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() != Qt::LeftButton && event->button() != Qt::RightButton)
@@ -1094,6 +1262,9 @@ void TimelineGrid::mousePressEvent(QMouseEvent* event)
     // The row under the press is a layer, which becomes current. Rows are
     // the layers list's, lane for lane.
     emit layerPressed(_rows[row].timeline, _rows[row].layerIndex);
+
+    if (event->button() == Qt::LeftButton && event->modifiers() == Qt::NoModifier && grabEnvelope(row, event->position()))
+        return;
 
     // A right-click inside the selection keeps it for the menu.
     const FrameSelection current = selection();
@@ -1187,6 +1358,11 @@ void TimelineGrid::mousePressEvent(QMouseEvent* event)
 
 void TimelineGrid::mouseMoveEvent(QMouseEvent* event)
 {
+    if (_envelopeDrag.frame)
+    {
+        dragEnvelope(event->position());
+        return;
+    }
     if (_draggingOnion && _player)
     {
         const int at = std::max(0, frameAt(event->pos().x()));
@@ -1228,7 +1404,8 @@ void TimelineGrid::mouseMoveEvent(QMouseEvent* event)
         const int first = std::min(_anchorFrame, _focusFrame);
         const int frames = std::max(frameAt(event->pos().x()) - _blockFrame, -first);
         const int lastRow = static_cast<int>(_rows.size()) - 1;
-        const int under = std::max(0, std::min(lastRow, (event->pos().y() - kRulerHeight) / _view.rowHeight));
+        const int hit = rowAt(std::max(event->pos().y(), rulerTop() + kRulerHeight));
+        const int under = hit < 0 ? lastRow : hit;
         const int rows = std::max(-top, std::min(lastRow - bottom, under - _blockRow));
         if (frames != _blockFrames || rows != _blockRows)
         {
@@ -1264,6 +1441,15 @@ void TimelineGrid::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton)
     {
+        if (_envelopeDrag.frame)
+        {
+            QToolTip::hideText();
+            const EnvelopeDrag drag = std::exchange(_envelopeDrag, {});
+            if (drag.points != fla::frame_sound::envelope(*drag.frame))
+                emit envelopeMoved(drag.frame, drag.points);
+            update();
+            return;
+        }
         _isDragging = false;
         _draggingLoop = 0;
         if (_draggingOnion)
@@ -1348,8 +1534,6 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
         return;
 
     const int frameWidth = _view.frameWidth;
-    const int frameHeight = _view.rowHeight - 1;
-    const int layerRowHeight = _view.rowHeight;
     const int headerHeight = kRulerHeight;
     const int margin = 1;
     const int cellStride = frameWidth + margin;
@@ -1376,17 +1560,24 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
     painter.fillRect(event->rect(), background);
 
     // The cells go on across the whole panel, past the frames in use.
-    const int maxFrames = std::max(frameCount() + kSpareColumns, width() / cellStride + 1);
-    int y = headerHeight;
+    const int firstColumn = std::max(0, event->rect().left() / cellStride);
+    const int maxFrames = event->rect().right() / cellStride + 1;
+    QColor divider = mark, tick = mark;
+    divider.setAlpha(32);
+    tick.setAlpha(100);
 
     painter.setRenderHint(QPainter::Antialiasing, true);
 
-    for (const LayerRow& rowEntry : _rows)
+    for (size_t row = 0; row < _rows.size(); ++row)
     {
-        const fla::Layer* layer = rowEntry.layer;
+        const int y = _rowTops[row];
+        const int frameHeight = _rows[row].height - 1;
+        if (y > event->rect().bottom() || y + frameHeight < event->rect().top())
+            continue;
+        const fla::Layer* layer = _rows[row].layer;
         {
             // The empty cells, with every fifth column picked out.
-            for (int i = 0; i < maxFrames; ++i)
+            for (int i = firstColumn; i < maxFrames; ++i)
             {
                 const QRect cell(i * cellStride, y, frameWidth, frameHeight);
                 painter.fillRect(cell, (i + 1) % 5 == 0 ? cellLight : cellDark);
@@ -1394,7 +1585,6 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
 
             if (layer->layerType == fla::Layer::Type::Folder)
             {
-                y += layerRowHeight;
                 continue;
             }
 
@@ -1408,6 +1598,8 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
                 const int x1 = (frame->index + duration) * cellStride - margin;
                 const QRect span(x0, y, x1 - x0, frameHeight);
 
+                if (!span.intersects(event->rect()))
+                    continue;
                 const bool hasContent = !frame->elements.empty();
                 QColor spanColor = hasContent ? staticSpan : emptySpan;
                 const bool motionObject = frame->otherTweenType == "motion object";
@@ -1426,10 +1618,12 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
                 // frame starts it.
                 size_t soundIn = 0;
                 std::shared_ptr<const PcmBuffer> sound = _soundProvider ? _soundProvider(frame, soundIn) : nullptr;
+                const double fps = _flaDocument->document->frameRate;
+                std::optional<TrackEnvelope> track;
                 if (sound && sound->frames() > soundIn)
                 {
-                    const double fps = _flaDocument->document->frameRate > 0.0 ? _flaDocument->document->frameRate : 24.0;
-                    const double perPixel = PcmBuffer::kRate / fps / cellStride;
+                    track.emplace(span, *frame, sound->frames(), fps, cellStride);
+                    const double perPixel = track->perPixel;
                     const int left = std::max(x0, event->rect().left());
                     const int right = std::min(x1, event->rect().right() + 1);
                     const double half = frameHeight / 2.0 - 2.0;
@@ -1439,9 +1633,9 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
                     for (int px = left; px < right; ++px)
                     {
                         const size_t from = soundIn + static_cast<size_t>((px - x0) * perPixel);
-                        if (from >= sound->frames())
+                        if (from >= track->end)
                             break;
-                        const size_t to = std::min(sound->frames(), soundIn + static_cast<size_t>((px - x0 + 1) * perPixel));
+                        const size_t to = std::min(track->end, soundIn + static_cast<size_t>((px - x0 + 1) * perPixel));
                         // The loudest sample in the column, looking at no
                         // more than about 64 of them.
                         const size_t step = std::max<size_t>(1, (to - from) / 64);
@@ -1470,6 +1664,15 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
                         painter.drawImage(QPoint(room.left(), room.top() + (room.height() - thumbnail.height()) / 2), thumbnail);
                         painter.restore();
                     }
+                }
+
+                // Keep frame boundaries visible over thumbnails and waveforms.
+                const int lastColumn = std::min(maxFrames, frame->index + duration - 1);
+                for (int col = std::max(firstColumn, frame->index); col < lastColumn; ++col)
+                {
+                    const int x = (col + 1) * cellStride - 1;
+                    painter.fillRect(x, y, 1, frameHeight, divider);
+                    painter.fillRect(x, y, 1, (col + 1) % 5 == 0 ? 6 : 4, tick);
                 }
 
                 // The keyframe dot: filled when the frame holds something,
@@ -1595,9 +1798,15 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
                     painter.setBrush(Qt::NoBrush);
                     painter.drawRect(QRectF(x1 - frameWidth / 2.0 - 2.5, midY - 4.0, 5.0, 8.0));
                 }
-            }
 
-            y += layerRowHeight;
+                if (track)
+                {
+                    if (frame == _envelopeDrag.frame)
+                        track->draw(painter, _envelopeDrag.points);
+                    else
+                        track->draw(painter, fla::frame_sound::envelope(*frame));
+                }
+            }
         }
     }
 
@@ -1610,8 +1819,7 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
         const int bottom = std::min(std::max(_anchorRow, _focusRow), static_cast<int>(_rows.size()) - 1);
         const int first = std::min(_anchorFrame, _focusFrame);
         const int last = std::max(_anchorFrame, _focusFrame);
-        const QRect block(first * cellStride, headerHeight + top * layerRowHeight,
-            (last - first + 1) * cellStride - margin, (bottom - top) * layerRowHeight + frameHeight);
+        const QRect block = rowRect(top, first * cellStride, (last - first + 1) * cellStride - margin, bottom);
         painter.setRenderHint(QPainter::Antialiasing, false);
         painter.fillRect(block, faded(110));
         painter.setPen(QPen(playheadColor, 1.0));
@@ -1624,7 +1832,7 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
     {
         if (cell.first >= static_cast<int>(_rows.size()))
             continue;
-        const QRect box(cell.second * cellStride, headerHeight + cell.first * layerRowHeight, frameWidth, frameHeight);
+        const QRect box = rowRect(cell.first, cell.second * cellStride, frameWidth);
         painter.fillRect(box, faded(110));
         painter.setPen(QPen(playheadColor, 1.0));
         painter.setBrush(Qt::NoBrush);
@@ -1638,8 +1846,7 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
         const int bottom = std::max(_anchorRow, _focusRow) + _blockRows;
         const int first = std::min(_anchorFrame, _focusFrame) + _blockFrames;
         const int last = std::max(_anchorFrame, _focusFrame) + _blockFrames;
-        const QRect ghost(first * cellStride, headerHeight + top * layerRowHeight,
-            (last - first + 1) * cellStride - margin, (bottom - top) * layerRowHeight + frameHeight);
+        const QRect ghost = rowRect(top, first * cellStride, (last - first + 1) * cellStride - margin, bottom);
         painter.setRenderHint(QPainter::Antialiasing, false);
         painter.setPen(QPen(playheadColor, 2.0));
         painter.setBrush(Qt::NoBrush);
@@ -1649,8 +1856,7 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
     // A span being stretched shows its new length.
     if (_resizingSpan)
     {
-        const QRect ghost(_resizeKeyframe * cellStride, headerHeight + _resizeRow * layerRowHeight,
-            _resizeDuration * cellStride - margin, frameHeight);
+        const QRect ghost = rowRect(_resizeRow, _resizeKeyframe * cellStride, _resizeDuration * cellStride - margin);
         painter.setRenderHint(QPainter::Antialiasing, false);
         painter.setPen(QPen(playheadColor, 2.0));
         painter.setBrush(Qt::NoBrush);
@@ -1660,7 +1866,7 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
     // A keyframe being dragged shows where it would land.
     if (_movingKeyframe && _moveTo != _moveFrom)
     {
-        const QRect ghost(_moveTo * cellStride, headerHeight + _moveRow * layerRowHeight, frameWidth, frameHeight);
+        const QRect ghost = rowRect(_moveRow, _moveTo * cellStride, frameWidth);
         painter.setRenderHint(QPainter::Antialiasing, false);
         painter.setPen(QPen(playheadColor, 2.0));
         painter.setBrush(Qt::NoBrush);
@@ -1713,7 +1919,7 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
             if (candidate * cellStride >= 28)
                 break;
         }
-        for (int i = 0; i < maxFrames; ++i)
+        for (int i = std::max(0, firstColumn - 12); i < maxFrames; ++i)
         {
             const int number = i + 1;
             const int x = i * cellStride;

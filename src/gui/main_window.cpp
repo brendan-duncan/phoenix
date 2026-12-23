@@ -3646,6 +3646,14 @@ void MainWindow::setupUI()
     _timelineView->setSoundProvider([this](const fla::Frame* frame, size_t& in) {
         return _timelineAudio->soundOf(frame, &in);
     });
+    TimelineGrid* grid = _timelineView->timelines()->grid();
+    connect(grid, &TimelineGrid::editEnvelopeRequested, this, &MainWindow::editEnvelope);
+    connect(grid, &TimelineGrid::envelopeMoved, this,
+        [this](fla::Frame* frame, const std::vector<fla::frame_sound::EnvelopePoint>& points) {
+            size_t in, out;
+            fla::frame_sound::trim(*frame, in, out);
+            applyEnvelope(frame, points, in, out);
+        });
     // Behaviors that follow sound hear the soundtrack of the scene they are
     // in, from the window that has its document open.
     s_hearing.push_back(this);
@@ -16832,8 +16840,10 @@ void MainWindow::editEnvelope(fla::Frame* frame)
     }
     size_t in = 0, out = 0;
     fla::frame_sound::trim(*frame, in, out);
-    EnvelopeDialog* dialog =
-        new EnvelopeDialog(sound, _flaDocument->document->frameRate, fla::frame_sound::envelope(*frame), in, out, this);
+    const int animationEnd = _timelineView->timelines()->grid()->frameCount();
+    const int streamEnd = settings.sync == "stream" ? frame->index + std::max(1, frame->duration) : 0;
+    auto* dialog = new EnvelopeDialog(sound, _flaDocument->document->frameRate, fla::frame_sound::envelope(*frame),
+        in, out, frame->index, animationEnd, streamEnd, this);
     const fla::FLADocument* asked = _flaDocument;
     modal::open(dialog, [this, asked, dialog, frame](int result) {
         if (result != QDialog::Accepted || _flaDocument != asked)
@@ -16842,25 +16852,31 @@ void MainWindow::editEnvelope(fla::Frame* frame)
                 _propertiesPanel->refresh();
             return;
         }
-        using Attributes = std::vector<std::pair<std::string, std::string>>;
-        Attributes attributes = frame->extraAttributes;
-        std::vector<std::string> children = frame->extraChildren;
-        fla::frame_sound::setEnvelope(dialog->editor()->points, dialog->editor()->in, dialog->editor()->out, attributes, children);
-        if (attributes != frame->extraAttributes || children != frame->extraChildren)
-        {
-            auto* command = new fla::CompoundCommand("Edit Envelope");
-            command->addCommand(fla::CommandPtr(new fla::SetPropertyCommand<Attributes>(
-                frame->extraAttributes, frame->extraAttributes, attributes, "Edit Envelope")));
-            command->addCommand(fla::CommandPtr(new fla::SetPropertyCommand<std::vector<std::string>>(
-                frame->extraChildren, frame->extraChildren, children, "Edit Envelope")));
-            _editContext.commandStack().push(fla::CommandPtr(command));
-            _editContext.commandStack().breakMergeChain();
-        }
-        if (_timelineView)
-            _timelineView->refreshFrames();
-        if (_propertiesPanel)
-            _propertiesPanel->refresh();
+        applyEnvelope(frame, dialog->editor()->points, dialog->editor()->in, dialog->editor()->out);
     });
+}
+
+void MainWindow::applyEnvelope(fla::Frame* frame, const std::vector<fla::frame_sound::EnvelopePoint>& points,
+    size_t in, size_t out)
+{
+    using Attributes = std::vector<std::pair<std::string, std::string>>;
+    Attributes attributes = frame->extraAttributes;
+    std::vector<std::string> children = frame->extraChildren;
+    fla::frame_sound::setEnvelope(points, in, out, attributes, children);
+    if (attributes != frame->extraAttributes || children != frame->extraChildren)
+    {
+        auto* command = new fla::CompoundCommand("Edit Envelope");
+        command->addCommand(fla::CommandPtr(new fla::SetPropertyCommand<Attributes>(
+            frame->extraAttributes, frame->extraAttributes, attributes, "Edit Envelope")));
+        command->addCommand(fla::CommandPtr(new fla::SetPropertyCommand<std::vector<std::string>>(
+            frame->extraChildren, frame->extraChildren, children, "Edit Envelope")));
+        _editContext.commandStack().push(fla::CommandPtr(command));
+        _editContext.commandStack().breakMergeChain();
+    }
+    if (_timelineView)
+        _timelineView->refreshFrames();
+    if (_propertiesPanel)
+        _propertiesPanel->refresh();
 }
 
 void MainWindow::splitAudio()

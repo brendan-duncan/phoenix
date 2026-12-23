@@ -88,13 +88,19 @@
 
 <h3 id="edit-envelope">Edit Envelope</h3>
 
-<p>Click <strong>Edit...</strong> beside the Effect, or choose Custom, to shape the sound's volume. The waveform shows in two lanes, the left channel over the right, each with its volume as a line from silent at the bottom to full at the top:</p>
+<p>On the timeline, a sound layer gets extra height for its waveform. When a sound has a volume envelope, drag a round handle up or down to change the volume, or sideways to move the fade. Matching levels move together. Where they differ, the orange line shows the left channel and the green line shows the right. Release to commit one undoable edit.</p>
+
+<p>Double-click the sound span or click <strong>Edit...</strong> beside Effect for finer control. The editor shows the left channel above the right. The top of each lane is full volume and the bottom is silence.</p>
+
+<p><strong>Fade out with the animation.</strong> Choose <strong>Fit Animation</strong>. The blue strip starts at the sound's keyframe and ends at the end of the animation. The frame ruler accounts for the sound's trim. If a Stream span ends earlier, an amber line marks that cut. Place a point at full volume where the fade should begin and a second at the bottom at the end of the animation or the earlier cut. Points snap to these edges. Hold <kbd>Alt</kbd> to position them freely.</p>
 
 <ul>
-  <li>Click a lane to add a point there, up to eight. Drag a point to move it along the sound and to set that channel's volume. The volume runs in straight lines between points.</li>
+  <li>Click a lane to add a point, up to eight. The volume runs in straight lines between points. <strong>Sync L/R</strong> is on by default and changes both levels at the point you edit. Turn it off for independent levels. Both channels always share the point's time.</li>
+  <li><strong>Copy L to R</strong> replaces every right-channel level with the corresponding left level. <strong>Copy R to L</strong> does the reverse. Turning sync on leaves existing differences intact.</li>
   <li>Drag a point well out of its lane to take it away.</li>
   <li>Drag the green and red bars on the ruler between the lanes to trim where the sound starts and stops. A trimmed sound plays only the part between them, and repeats and loops play that part again.</li>
-  <li><strong>Zoom In</strong> and <strong>Zoom Out</strong> to work closely; <strong>Frames</strong> measures the ruler in frames instead of seconds; <strong>Play</strong> and <strong>Stop</strong> preview the sound as the frame will play it; <strong>Clear</strong> sets full volume throughout, untrimmed.</li>
+  <li>Use <strong>Zoom In</strong> and the horizontal scrollbar for close work. <strong>Fit Sound</strong> shows the whole file. Turn <strong>Frames</strong> off to read source seconds.</li>
+  <li><strong>Play</strong> and <strong>Stop</strong> preview the trimmed sound with its envelope. <strong>Clear</strong> restores full volume and removes the trim.</li>
 </ul>
 
 <p>Picking one of the ready-made effects after editing replaces your envelope with that effect's. The envelope and trim are one step to undo, and are saved the way FLA files keep them, so other apps that read FLA files hear the same thing.</p>
