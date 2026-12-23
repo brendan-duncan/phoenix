@@ -341,7 +341,7 @@ bool SelectionTool::mouseDoubleClick(PhoenixView& view, QMouseEvent* event, cons
     // Double-clicking a symbol instance edits the symbol in place; a group,
     // the group.
     if (hit.element->elementType() == fla::Element::Type::SymbolInstance)
-        return view.enterSymbol(static_cast<fla::SymbolInstance*>(hit.element));
+        return view.enterSymbol(static_cast<fla::SymbolInstance*>(hit.element), &hit.elementToDocument);
     if (hit.element->elementType() == fla::Element::Type::Group)
         return view.enterGroup(static_cast<fla::Group*>(hit.element));
 

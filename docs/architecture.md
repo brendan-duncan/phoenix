@@ -443,8 +443,11 @@ handles:
 - **Edit scopes.** `_scope` is a stack of `EditScope`. Each level is a symbol entered in place
   (`enterSymbol`), a symbol edited on its own from the library (`editSymbol`, with no `instance`),
   or a group edited in place (`enterGroup`, which takes the group apart and puts it back as one
-  undo step). `scopeTimeline()` is the timeline the tools work on. `exitScope`/`exitToDepth` leave
-  scopes.
+  undo step). Entering an instance saves its displayed transform and the parent playhead,
+  then opens the symbol at the frame it was showing. Each dimmed parent draws at its saved
+  frame and skips the instance entered there, so the editable artwork appears only once.
+  `scopeTimeline()` is the timeline the tools work on. `exitScope`/`exitToDepth` leave scopes
+  and restore the enclosing playhead.
 - **Hit testing.** `hitTest(documentPos, tolerance)` returns a `HitResult` with the element, its
   frame, the part hit (fill, stroke, anchor) and `elementToDocument`.
 - **Tools.** `Tool` ([src/gui/tool.h](../src/gui/tool.h)) is a plain interface with mouse and key

@@ -291,7 +291,7 @@ public:
     /// space becomes the symbol's, the rest of the document draws dimmed
     /// behind it, and the timeline panel follows. Editing a symbol changes
     /// every instance of it, since they all draw the same timeline.
-    bool enterSymbol(fla::SymbolInstance* instance);
+    bool enterSymbol(fla::SymbolInstance* instance, const QTransform* hitPlacement = nullptr);
 
     /// Edits a group in place, as double-clicking it does: its
     /// members are drawn on and picked as artwork of their own, everything
@@ -1040,6 +1040,10 @@ private:
         fla::SymbolInstance* instance = nullptr;
         fla::Timeline* timeline = nullptr;
         const fla::Symbol* symbol = nullptr;
+        /// Freeze the enclosing timeline and the displayed placement on entry.
+        /// Scrubbing the child must not move its surroundings.
+        QTransform toDocument;
+        int parentFrame = 0;
         /// A group edited in place: its frame, where its members are while it
         /// is; what else the frame held, out of reach; the command that took
         /// the group apart; and the group's own attributes, for the group it
@@ -1051,6 +1055,8 @@ private:
         std::vector<std::pair<std::string, std::string>> groupAttributes;
     };
     std::vector<EditScope> _scope;
+    /// Set only while painting the dimmed parent of this instance.
+    const EditScope* _editBackdrop = nullptr;
 
     /// Maps the scope's own space to the document: the instance transforms
     /// of every level, innermost first.

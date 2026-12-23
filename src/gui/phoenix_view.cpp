@@ -2549,32 +2549,35 @@ void PhoenixView::drawStageContents(QPainter& painter, const fla::Document* docu
     }
     else
     {
-        // Edit in place: everything outside the symbol being edited fades
-        // back, and the symbol draws over it at full strength in its own
-        // space, which is where the tools now work. A symbol edited from the
-        // library is shown on its own. A group being edited fades the rest
-        // of its timeline too, and draws over it.
-        const bool inGroup = _scope.back().group != nullptr;
-        int symbolLevel = -1;
-        for (size_t i = 0; i < _scope.size(); ++i)
+        // Paint each enclosing timeline once, leaving a hole for the instance
+        // entered at that level. Other uses of the same symbol stay visible.
+        const fla::Timeline* parent = nullptr;
+        for (const EditScope& level : _scope)
         {
-            if (!_scope[i].group)
-                symbolLevel = static_cast<int>(i);
-        }
-        if (symbolLevel < 0 || _scope.front().instance)
-        {
-            painter.setOpacity(0.3);
-            drawDocument(painter, document);
-            painter.setOpacity(1.0);
+            if (level.group)
+                continue;
+            if (level.instance)
+            {
+                QScopedValueRollback<const EditScope*> backdrop(_editBackdrop, &level);
+                painter.save();
+                painter.setOpacity(0.3);
+                if (parent)
+                    drawTimeline(painter, parent);
+                else
+                    drawDocument(painter, document);
+                painter.restore();
+            }
+            painter.setTransform(level.toDocument * rootFull, false);
+            parent = level.timeline;
         }
 
-        painter.setTransform(scopeToDocument() * rootFull, false);
-        if (symbolLevel >= 0 && _scope[static_cast<size_t>(symbolLevel)].timeline)
-        {
-            painter.setOpacity(inGroup ? 0.3 : 1.0);
-            drawTimeline(painter, _scope[static_cast<size_t>(symbolLevel)].timeline, fla::LoopType::PlayOnce, 0);
-            painter.setOpacity(1.0);
-        }
+        const bool inGroup = _scope.back().group != nullptr;
+        painter.setOpacity(inGroup ? 0.3 : 1.0);
+        if (parent)
+            drawTimeline(painter, parent);
+        else
+            drawDocument(painter, document);
+        painter.setOpacity(1.0);
         if (inGroup && _scope.back().frame)
         {
             for (const fla::Element* element : _scope.back().frame->elements)
@@ -2706,6 +2709,8 @@ int PhoenixView::shownFrame() const
         return _sampleFrame;
     if (_frameOverride >= 0)
         return _frameOverride;
+    if (_editBackdrop)
+        return _editBackdrop->parentFrame;
     return _player ? _player->currentFrame() : 0;
 }
 
@@ -5616,6 +5621,8 @@ void PhoenixView::drawFrame(QPainter& painter, const fla::Frame* frame, const fl
     for (const size_t at : drawOrder)
     {
         const fla::Element* element = frame->elements[at];
+        if (_editBackdrop && _frameDepth == 1 && element == _editBackdrop->instance)
+            continue;
         nextElementIndex = static_cast<int>(at);
         if (element->visible)
         {
@@ -12112,25 +12119,10 @@ QTransform PhoenixView::documentToWidget() const
 
 QTransform PhoenixView::scopeToDocument() const
 {
-    QTransform transform;
-    for (const EditScope& level : _scope)
-    {
-        // A group's members are in the space it is in.
-        if (level.group)
-            continue;
-        if (!level.instance)
-        {
-            // A symbol edited on its own sits with its registration point at
-            // the stage's center.
-            const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
-            transform = document ? QTransform::fromTranslate(document->width / 2.0, document->height / 2.0) * transform
-                : transform;
-            continue;
-        }
-        const fla::Transform& t = level.instance->transform;
-        transform = QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty) * transform;
-    }
-    return transform;
+    for (auto level = _scope.rbegin(); level != _scope.rend(); ++level)
+        if (!level->group)
+            return level->toDocument;
+    return QTransform();
 }
 
 std::vector<const fla::Timeline*> PhoenixView::editableTimelines() const
@@ -12191,7 +12183,7 @@ QString PhoenixView::scopeName(int depth) const
     return QString::fromStdString(instance ? instance->libraryItemName : std::string());
 }
 
-bool PhoenixView::enterSymbol(fla::SymbolInstance* instance)
+bool PhoenixView::enterSymbol(fla::SymbolInstance* instance, const QTransform* hitPlacement)
 {
     if (!instance || !instance->symbol || instance->symbol->timelines.empty())
         return false;
@@ -12201,7 +12193,23 @@ bool PhoenixView::enterSymbol(fla::SymbolInstance* instance)
     if (_selection)
         _selection->clear();
 
-    _scope.push_back({instance, instance->symbol->timelines.front(), instance->symbol});
+    // A double-click identifies the exact displayed copy. Menu and script
+    // entry resolve the same placement from the current tween and layer.
+    QTransform placement;
+    if (hitPlacement)
+        placement = *hitPlacement;
+    else
+    {
+        const fla::Transform t = drawnTransformOf(instance);
+        const QTransform placed(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty);
+        placement = cornerPinTransform(instance) * placed * threeDTransform(instance, placed) * layerPlacementOf(instance);
+    }
+    const fla::Frame* frame = owningFrame(instance);
+    const int childFrame = frame ? symbolFrameShown(*instance, *frame) : 0;
+    _scope.push_back({instance, instance->symbol->timelines.front(), instance->symbol,
+        placement * scopeToDocument(), shownFrame()});
+    if (_player)
+        _player->setCurrentFrame(childFrame);
     clearCaches();
     emit scopeChanged();
     update();
@@ -12216,7 +12224,10 @@ bool PhoenixView::editSymbol(const fla::Symbol* symbol)
     flushPendingMerge();
     if (_selection)
         _selection->clear();
-    _scope.push_back({nullptr, symbol->timelines.front(), symbol});
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    const QTransform center = document ? QTransform::fromTranslate(document->width / 2.0, document->height / 2.0)
+        : QTransform();
+    _scope.push_back({nullptr, symbol->timelines.front(), symbol, center});
     clearCaches();
     emit scopeChanged();
     update();
@@ -12938,7 +12949,10 @@ bool PhoenixView::exitScope()
         return true;
     }
     fla::SymbolInstance* instance = _scope.back().instance;
+    const int parentFrame = _scope.back().parentFrame;
     _scope.pop_back();
+    if (instance && _player)
+        _player->setCurrentFrame(parentFrame);
     clearCaches();
 
     if (_selection)
