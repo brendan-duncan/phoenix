@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Coming from Harmony · Phoenix User Guide</title>
-<meta name="description" content="Where to find the tools Harmony users reach for in Phoenix.">
+<title>Coming from Toon Boom Harmony · Phoenix User Guide</title>
+<meta name="description" content="Find Phoenix tools for rigging, compositing and animation if you use Toon Boom Harmony.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Phoenix">
-<meta property="og:title" content="Coming from Harmony · Phoenix User Guide">
-<meta property="og:description" content="Where to find the tools Harmony users reach for in Phoenix.">
+<meta property="og:title" content="Coming from Toon Boom Harmony · Phoenix User Guide">
+<meta property="og:description" content="Find Phoenix tools for rigging, compositing and animation if you use Toon Boom Harmony.">
 <meta property="og:url" content="https://phoenixanimate.com/harmony.html">
 <meta property="og:image" content="https://phoenixanimate.com/assets/shots/hero.webp">
 <meta property="og:image:type" content="image/webp">
@@ -28,8 +28,8 @@
 <article class="content">
 
 <p class="eyebrow">Reference</p>
-<h1>Coming from Harmony</h1>
-<p class="lead">Most of what you use every day in Harmony has a counterpart in Phoenix. This table says where to find it.</p>
+<h1>Coming from Toon Boom Harmony</h1>
+<p class="lead">Use this table to find similar tools in Phoenix. The workflows differ, and Phoenix does not open or save Harmony scene files.</p>
 
 <table>
   <thead><tr><th>In Harmony</th><th>In Phoenix</th></tr></thead>
@@ -50,7 +50,7 @@
     <tr><td>Bones and kinematic chains</td><td><a href="bones.html">Bone tool</a> (<kbd>M</kbd>), for armatures of symbols and boned shapes</td></tr>
     <tr><td>Brush presets and textured brushes</td><td><a href="drawing-tools.html#brush-properties-and-presets">Brush Properties and Presets</a> on the Tool tab of the Properties panel</td></tr>
     <tr><td>Repaint Brush</td><td>A brush in <a href="drawing-tools.html#brush-modes">Repaint</a> mode</td></tr>
-    <tr><td>Storyboard Pro animatic</td><td><a href="pipeline.html#start-from-the-animatic">File &gt; Import &gt; Import Animatic</a> (EDL or Final Cut XML)</td></tr>
+    <tr><td>Animatic exported from Toon Boom Storyboard Pro</td><td><a href="pipeline.html#start-from-the-animatic">File &gt; Import &gt; Import Animatic</a> (EDL or Final Cut XML)</td></tr>
     <tr><td>Cutters and inverted cutters</td><td>Track mattes: right-click a layer &gt; Track Matte (alpha, luma and inverted)</td></tr>
     <tr><td>Color correction, blur and tone nodes over a scene</td><td>Adjustment layers: right-click a layer &gt; Adjustment Layer, effects in Window &gt; Behaviors</td></tr>
     <tr><td>Particle systems</td><td>The Particles behavior, Window &gt; Behaviors</td></tr>
@@ -74,7 +74,7 @@
 
 <h2 id="node-graph">The node graph</h2>
 
-<p>Phoenix's <a href="node-graph.html">Node Graph</a> composites a timeline's layers much as Harmony's node view composites a scene, with a few differences:</p>
+<p>If you use the Node view in Harmony, open the <a href="node-graph.html">Node Graph</a> in Phoenix to composite layers from a timeline.</p>
 
 <ul>
   <li><strong>Layers come first.</strong> A timeline stacks its layers as usual until you create a graph for it, and the graph can be turned off again. In a graph, a <strong>Layer</strong> node takes one layer (or a folder) out of the stack, and <strong>Other Layers</strong> brings in all the rest, so a layer added later still shows.</li>
@@ -83,7 +83,7 @@
   <li><strong>What you see.</strong> Each node shows a picture of its result, and its eye shows that node on the stage, as a Display node would.</li>
 </ul>
 
-<p>Phoenix saves Phoenix documents (<code>.phx</code>), FLA files and XFL folders rather than Harmony scenes. What only Phoenix draws (deformers, effect layers, palettes) is kept in the file for Phoenix, and the rest opens anywhere FLA files do.</p>
+<p>Save your work as a Phoenix document (<code>.phx</code>). For exchange with other tools, check the <a href="documents.html#working-with-fla-files">FLA and XFL compatibility notes</a>. Other editors may ignore Phoenix features such as deformers, effect layers and linked palettes.</p>
 
 </article>
 </main>

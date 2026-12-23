@@ -1,12 +1,12 @@
 # Building Phoenix
 
-Phoenix is a C++17 app built with CMake and Qt 6. The first configure downloads what it needs, so a compiler, CMake, Git and Python are enough to start.
+Phoenix is a C++20 app built with CMake and Qt 6. The first configure downloads what it needs, so a compiler, CMake, Git and Python are enough to start.
 
 ## What you need
 
 | | Windows | macOS | Linux |
 |---|---|---|---|
-| Compiler | Visual Studio 2022 or newer, with "Desktop development with C++" | Xcode or the Command Line Tools (`xcode-select --install`) | GCC or Clang with C++17 |
+| Compiler | Visual Studio 2022 or newer, with "Desktop development with C++" | Xcode or the Command Line Tools (`xcode-select --install`) | GCC or Clang with C++20 |
 | Also | CMake 3.16 or newer, Git, Python 3 | the same | the same, plus the packages below |
 
 On Debian or Ubuntu, Qt needs:
@@ -40,7 +40,7 @@ Each of these is pinned to a version or commit, and checked against a hash where
   3. a trimmed Qt already unpacked in `third_party/qt`
   4. on Windows, the newest `C:/Qt/6.*/msvc*_64`
 
-  Failing all of those, it downloads a trimmed Qt (about 45 MB) from this repository's `qt-6.12.0` release into `third_party/qt`.
+  Failing all of those, it downloads a trimmed Qt (about 45 MB) from the [`qt-6.12.0` release](https://github.com/brendan-duncan/phoenix_release/releases/tag/qt-6.12.0) into `third_party/qt`.
 - **ffmpeg**, the program Phoenix encodes and reads video with. It ships beside Phoenix rather than being linked in. It is downloaded into `third_party/ffmpeg`.
 - **libas3**, the ActionScript compiler and virtual machine. If a checkout sits beside this one (`../libas3`), that one is built as it stands; otherwise the pinned commit is fetched.
 - **QuickJS** for JSFL scripts, **Velopack** for installing and updating, and the **WebView2 SDK** on Windows.
@@ -147,7 +147,7 @@ python tools/web/deploy_web.py --build # build and publish both editions
 
 Releases are built by the Release workflow (`.github/workflows/release.yml`) when a `v*` tag is pushed. It builds on each platform with `-DPHOENIX_FFMPEG_REQUIRED=ON`, runs the tests, and packs installers with Velopack's `vpk` tool, which must be the version pinned in `cmake/PhoenixVelopack.cmake`. The version comes from `project(Phoenix VERSION ...)` in `CMakeLists.txt`; `tools/sync_docs_version.py` copies it into the guide.
 
-This repository is private. Releases, and the Qt and ffmpeg archives that builds download, are published in the public [brendan-duncan/phoenix_release](https://github.com/brendan-duncan/phoenix_release) repository. The workflows publish there with the `PHOENIX_RELEASE_TOKEN` secret, a fine-grained token with Contents read and write on that repository. Standard Phoenix checks `https://phoenixanimate.com/updates/`. Studio uses Velopack's GitHub source directly because the website's update redirects expect `Phoenix-` package names. The site links to both editions through `https://phoenixanimate.com/download/`.
+The [brendan-duncan/phoenix_release](https://github.com/brendan-duncan/phoenix_release) repository hosts Phoenix releases and the Qt and ffmpeg archives that builds download. The workflows publish there with the `PHOENIX_RELEASE_TOKEN` secret, a fine-grained token with Contents read and write on that repository. Standard Phoenix checks `https://phoenixanimate.com/updates/`. Studio uses Velopack's GitHub source directly because the website's update redirects expect `Phoenix-` package names. The site links to both editions through `https://phoenixanimate.com/download/`.
 
 The Release workflow packages both editions for Windows x64, macOS on Apple silicon and Linux x64. For each platform it packages Phoenix first, then rebuilds with `PHOENIX_BUNDLE_STARTERS=OFF` and packages Studio using the same signing setup. Manual runs with publishing off keep separate artifacts for the two editions. Published Studio installers, archives and AppImages go on the same GitHub release under `PhoenixStudio-` filenames. Studio has a separate update feed for each platform (`win-x64-studio`, `osx-arm64-studio`, `linux-x64-studio`). The workflow stages the current full package and any delta in `studio/updates/` and uploads them before the feed. Velopack uses the channel recorded in the installation. Both editions reject updates whose package ID belongs to the other edition.
 

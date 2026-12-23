@@ -29,10 +29,9 @@
 
 <p class="eyebrow">Developers</p>
 <h1>The FLA and XFL format</h1>
-<p class="lead">What Phoenix knows about the format Adobe Animate (and Flash Professional CS5
-and later) saves, learned from reading real files and making Phoenix's reader
-and writer agree with them. Adobe has never published a specification, so
-everything here is observation. Where a point rests on one sample, or was
+<p class="lead">These notes describe FLA and XFL files saved by Adobe Animate and
+Adobe Flash Professional CS5 and later. They reflect observations from
+sample files and work on Phoenix's reader and writer. Where a point rests on one sample, or was
 written from memory and not yet checked against a file, it says so.</p>
 
 <p>Units throughout: a <strong>twip</strong> is 1/20 of a pixel. Phoenix's model holds pixels
@@ -96,18 +95,14 @@ Readers that use the stated offset and entry count are fine. The quirk shows up
 in files from Flash CS5 through Animate 24, but not in every file a given
 version saves. Phoenix's reader uses the offset and count and is unaffected.</p>
 
-<h3>What Phoenix writes differently (to check)</h3>
-
-<p>These are differences between Phoenix's output and Animate's that have not yet
-been tested against Animate opening the file:</p>
+<h3 id="what-phoenix-writes-differently-to-check">What Phoenix writes</h3>
 
 <ul>
-<li>The <code>.xfl</code> marker contains <code>PROJECT_XFL</code>; every Animate marker in the corpus
-  contains <code>PROXY-CS5</code></li>
-<li>A Phoenix <code>.fla</code> has no <code>mimetype</code>, <code>META-INF</code>, <code>PublishSettings.xml</code> or
-  <code>MobileSettings.xml</code> unless the document came from a file that had them</li>
-<li>A document made in Phoenix says <code>xflVersion="2.971"</code> and
-  <code>creatorInfo="Phoenix"</code>; Animate 24 writes <code>xflVersion="23.0"</code></li>
+<li>The <code>.xfl</code> marker contains <code>PROXY-CS5</code>.</li>
+<li>Phoenix preserves existing <code>mimetype</code> and <code>META-INF/metadata.xml</code> entries.
+  If missing, it adds the XFL media type and an empty metadata file.</li>
+<li>The default <code>xflVersion</code> is <code>23.0</code>. Phoenix keeps the
+  document's version if one is already set.</li>
 </ul>
 
 <h2>2. DOMDocument.xml</h2>
@@ -880,8 +875,6 @@ they're followed:</p>
 <h2>11. Open questions</h2>
 
 <ul>
-<li>Does Animate accept Phoenix's <code>.xfl</code> marker text and a package with no
-  <code>mimetype</code>? (section 1)</li>
 <li>What does <code>S</code> in an <code>edges</code> string mean? (section 6)</li>
 <li>The guides attribute format (section 4)</li>
 <li>The spelling of the reverse loop options (section 5)</li>

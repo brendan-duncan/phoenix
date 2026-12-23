@@ -153,7 +153,7 @@
 
 <p>To start new documents from one you have set up (a stage size, a layer structure, a character), choose <span class="menu-path">File &rsaquo; Save as Template...</span> and give it a name. <span class="menu-path">File &rsaquo; New from Template...</span> then opens an untitled copy of it, so the template itself is never changed.</p>
 
-<p>A document that uses Phoenix's own features, such as textured brushes, linked palettes or effect layers, keeps them when saved as FLA or XFL: Phoenix writes them in a form it reads back. Other FLA editors show the document without them and drop them if they save it, so Phoenix lists them and asks before such a save. <strong>Don't ask again for this document</strong> skips the question until Phoenix closes.</p>
+<p>A document that uses Phoenix's own features, such as textured brushes, linked palettes or effect layers, keeps them when saved as FLA or XFL: Phoenix writes them in a form it reads back. Other FLA editors may ignore these features or discard them when saving, so Phoenix lists them and asks before such a save. <strong>Don't ask again for this document</strong> skips the question until Phoenix closes.</p>
 
 <p>Saves are safe: Phoenix writes an FLA or Phoenix document to a temporary file and only replaces the original once the new file is complete, so a crash or full disk in the middle of a save cannot damage your file.</p>
 
@@ -167,20 +167,20 @@
     <tr><td>Phoenix document (<code>.phx</code>)</td><td>Yes</td><td>Yes</td><td class="wrap">The default for new documents. See below.</td></tr>
     <tr><td>FLA file (<code>.fla</code>)</td><td>Yes</td><td>Yes</td><td class="wrap">The zipped FLA format, from CS5 to the current version.</td></tr>
     <tr><td>XFL folder</td><td>Yes</td><td>Yes</td><td class="wrap">The uncompressed form of an FLA. Open its <code>.xfl</code> file or its <code>DOMDocument.xml</code>.</td></tr>
-    <tr><td>Binary FLA (<code>.fla</code>)</td><td>Yes</td><td>As FLA, XFL or PHX</td><td class="wrap">The format before CS5: versions MX&nbsp;2004, 8, CS3 and CS4, converted when opened. See below.</td></tr>
+    <tr><td>Binary FLA (<code>.fla</code>)</td><td>Yes</td><td>As FLA, XFL or PHX</td><td class="wrap">Flash&nbsp;5 through CS4. Phoenix converts these files when you open them. See below.</td></tr>
     <tr><td>SWF movie (<code>.swf</code>)</td><td>Yes</td><td>As FLA, XFL or PHX; <a href="export.html#swf">exported</a></td><td class="wrap">A published movie brought back as a document, for when the FLA is lost. See below.</td></tr>
   </tbody>
 </table>
 
-<h3>Working with FLA files</h3>
+<h3 id="working-with-fla-files">Working with FLA files</h3>
 
-<p>Phoenix is built to round-trip FLA files. When you open an FLA and save it again, Phoenix keeps everything it found, including settings and data it does not use itself, such as scripts, so the saved file opens elsewhere as it did before. TLF text in older files opens as classic text you can edit; see <a href="text.html">Text</a>.</p>
+<p>Phoenix reads and writes FLA files and XFL folders used by Adobe Animate. It preserves many settings and scripts even when you cannot edit them in Phoenix. Some content changes during import. For example, TLF text becomes editable classic text. See <a href="text.html">Text</a>.</p>
 
-<p>Some things Phoenix can do have no place in an FLA. If saving as FLA or XFL would leave something out, Phoenix tells you what before it writes, so nothing is lost silently.</p>
+<p>Keep the original and use <strong>Save As</strong> to make a copy. Phoenix warns about known limitations when saving, but it may miss unsupported content. Check the copy in the other editor, especially if you use <a href="animate.html#not-in-phoenix-yet">3D transforms, brush strokes or rigged artwork</a>.</p>
 
 <div class="callout">
   <span class="label">Binary FLA files</span>
-  <p>FLA files saved before CS5 use a binary format that Phoenix converts when it opens them. Versions MX&nbsp;2004, 8 and CS3 open in full, with their layers, classic and shape tweens, symbols, bitmaps (on the stage too), static text and sounds. CS4 files can open with parts missing: drawing objects in them cannot be read yet. When part of a file cannot be read, Phoenix opens the rest and lists what is missing. An embedded video keeps only the name of the file it came from. Files older than MX&nbsp;2004 do not open.</p>
+  <p>Phoenix imports binary FLA files from Flash&nbsp;5 through CS4. Support varies by version and by feature. For example, Phoenix can retain an embedded video's source path without recovering the video itself. Check any warnings when opening a file and compare the imported artwork and playback with the original.</p>
   <p>Phoenix saves only the current format, which the old versions cannot open, so <strong>Save</strong> on a converted file asks first: <strong>Save As...</strong> to keep the original, or <strong>Replace</strong>.</p>
 </div>
 
@@ -205,7 +205,7 @@
 
 <h3>The Phoenix format</h3>
 
-<p>Phoenix documents (<code>.phx</code>) are Phoenix's own format. They hold everything an FLA can, so you can always export a <code>.phx</code> back to the same FLA, and they leave room for features FLA cannot store.</p>
+<p>Phoenix documents (<code>.phx</code>) store Phoenix-specific features alongside imported artwork, timelines and media. Keep a <code>.phx</code> master and export a separate FLA when sharing with another editor.</p>
 
 <ul>
   <li><strong>Fast.</strong> A <code>.phx</code> typically opens several times faster than the same FLA.</li>
@@ -227,8 +227,8 @@
   <thead><tr><th>Kind</th><th>Formats</th></tr></thead>
   <tbody>
     <tr><td>Images</td><td>PNG, JPEG, GIF, BMP, and numbered image sequences</td></tr>
-    <tr><td>Layered images</td><td>Photoshop (PSD and PSB), a layer for each Photoshop layer</td></tr>
-    <tr><td>Vector artwork</td><td>SVG, Illustrator (AI), EPS and PostScript, PDF, with editable paths, gradients and text</td></tr>
+    <tr><td>Layered images</td><td>Adobe Photoshop files (PSD and PSB), one layer per source layer</td></tr>
+    <tr><td>Vector artwork</td><td>SVG, Adobe Illustrator files (AI), EPS and PostScript, PDF, with editable paths, gradients and text</td></tr>
     <tr><td>Documents and movies</td><td>FLA, XFL, SWF</td></tr>
     <tr><td>Sound</td><td>WAV, AIFF, MP3, FLAC, Ogg</td></tr>
     <tr><td>Video (reference)</td><td>MP4, MOV, M4V, AVI, MKV, WebM, FLV, WMV, MPEG</td></tr>

@@ -29,10 +29,9 @@
 
 <p class="eyebrow">Developers</p>
 <h1>The Phoenix document format</h1>
-<p class="lead">Phoenix's own file format. FLA and XFL remain Phoenix's formats for
-exchanging files with Animate; <code>.phx</code> is what Phoenix saves by default. Its
-job is to hold everything Phoenix can do, including what Animate cannot
-store, and to keep holding it as Phoenix grows.</p>
+<p class="lead">Phoenix saves new projects in its native <code>.phx</code> format by default.
+Use FLA or XFL to exchange files with Adobe Animate. Keep a <code>.phx</code> copy
+to preserve Phoenix-specific features.</p>
 
 <p>The schema of the document model is <a href="phoenix_format.proto"><code>phoenix_format.proto</code></a>. This page
 describes the container, the encoding rules and the compatibility rules
@@ -41,10 +40,10 @@ around it.</p>
 <h2>Goals</h2>
 
 <ol>
-<li><strong>Nothing lost.</strong> Everything Phoenix reads from an FLA survives
-   FLA → PHX → FLA: the modeled document, plus every attribute, element and
-   package file Phoenix keeps without modeling. A <code>.phx</code> saved from an FLA
-   can always be exported back to the same FLA.</li>
+<li><strong>FLA exchange.</strong> The format stores the document model alongside
+   extra attributes, elements and package files retained during import.
+   Phoenix uses these when exporting back to FLA. See the
+   <a href="documents.html#working-with-fla-files">compatibility notes</a>.</li>
 <li><strong>Phoenix's own features.</strong> Variable width strokes, textured and bitmap
    brushes, linked palettes, reference video, review notes and whatever comes
    next are stored natively, not squeezed into XFL.</li>

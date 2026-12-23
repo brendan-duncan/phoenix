@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Coming from Animate · Phoenix User Guide</title>
-<meta name="description" content="A guide for Adobe Animate users: what carries over, the keys that differ, what Phoenix adds, and what is still to come.">
+<title>Coming from Adobe Animate · Phoenix User Guide</title>
+<meta name="description" content="Find familiar tools and shortcuts in Phoenix and check what carries over when exchanging FLA and XFL files with Adobe Animate.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Phoenix">
-<meta property="og:title" content="Coming from Animate · Phoenix User Guide">
-<meta property="og:description" content="A guide for Adobe Animate users: what carries over, the keys that differ, what Phoenix adds, and what is still to come.">
+<meta property="og:title" content="Coming from Adobe Animate · Phoenix User Guide">
+<meta property="og:description" content="Find familiar tools and shortcuts in Phoenix and check what carries over when exchanging FLA and XFL files with Adobe Animate.">
 <meta property="og:url" content="https://phoenixanimate.com/animate.html">
 <meta property="og:image" content="https://phoenixanimate.com/assets/shots/hero.webp">
 <meta property="og:image:type" content="image/webp">
@@ -28,26 +28,26 @@
 <article class="content">
 
 <p class="eyebrow">Reference</p>
-<h1>Coming from Animate</h1>
-<p class="lead">If you know Adobe Animate or Flash, you already know most of Phoenix. This page covers the differences, so you can get straight to work.</p>
+<h1>Coming from Adobe Animate</h1>
+<p class="lead">If you use Adobe Animate or Adobe Flash Professional, start here to find familiar tools in Phoenix and check how your files will transfer.</p>
 
 <h2>What carries over</h2>
 
 <ul>
-  <li><strong>Your files.</strong> Phoenix opens FLA and XFL files, and binary FLA files from Flash&nbsp;5 to CS4 (scripts written in normal mode come in as the ActionScript they stand for), and saves FLA files that Animate opens again. TLF text opens as classic text, as Animate converts it. Data Phoenix does not use itself is kept as it was. Publish settings are read and written by Phoenix's own <a href="export.html#publish">Publish</a>, and the settings it does not use are kept.</li>
-  <li><strong>The drawing model.</strong> Merge and object drawing, primitives, groups, and how strokes and fills interact all behave as you expect.</li>
-  <li><strong>The timeline.</strong> Layers, folders, keyframes, classic, shape and motion tweens, eases, masks, guides and motion guides, and layer parenting. Motion tweens play their 3D rotation and Z position in perspective, and the ease the Motion Editor gives each property. The camera layer plays its pan, zoom, rotation and color effect, and layers attached to the camera stay put; Phoenix's <a href="stage.html#the-camera">Camera tool</a> moves it. In Layer Properties, <strong>Follow parent's</strong> Scale, Skew and Flip can each be turned off for a child layer; see <a href="timeline.html#layer-parenting">Layer parenting</a>.</li>
+  <li><strong>Your files.</strong> Phoenix reads and writes FLA files and XFL folders. It imports older binary FLA files from Flash&nbsp;5 through CS4 and converts TLF text to classic text. Keep your original, save a copy and check it in the editor you plan to use. See <a href="documents.html#working-with-fla-files">Working with FLA files</a> and the <a href="#not-in-phoenix-yet">compatibility limits</a> below.</li>
+  <li><strong>The drawing model.</strong> You can use merge drawing, object drawing, primitives and groups, and edit strokes and fills separately.</li>
+  <li><strong>The timeline.</strong> Work with layers, folders, keyframes, tweens, masks and motion guides. The <a href="stage.html#the-camera">Camera tool</a> controls pan, zoom, rotation and color effects. For linked layers, you can adjust which transforms a child inherits in <a href="timeline.html#layer-parenting">Layer Properties</a>.</li>
   <li><strong>Symbols.</strong> Graphics, movie clips and buttons, editing in place, looping options, color effects, blend modes and filters. 9-slice scaling draws on the stage and in exports, also on rotated or skewed instances and those with color effects, filters or blend modes.</li>
-  <li><strong>Your muscle memory.</strong> Tool keys, F5 to F8, the frame and arrange shortcuts, and the modifier keys while drawing are the same.</li>
+  <li><strong>Shortcuts.</strong> Use F5 to insert a frame, F6 to insert a keyframe, F7 to insert a blank keyframe and F8 to convert a selection to a symbol.</li>
 </ul>
 
 <h2>Keys</h2>
 
-<p>Phoenix's keys are Animate's standard Windows keys: <kbd>B</kbd> for the Brush and <kbd>Shift</kbd>+<kbd>B</kbd> for the Nib Brush (Animate's Classic Brush), <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> to <kbd>8</kbd> for Modify &rsaquo; Align, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> for bold text, <kbd>F1</kbd> for help, and so on. Backspace clears the selection on the stage, as Animate's Edit &rsaquo; Clear does.</p>
+<p>On Windows, press <kbd>B</kbd> for the Brush or <kbd>Shift</kbd>+<kbd>B</kbd> for the Nib Brush, the counterpart to the Classic Brush in Animate. Use <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>1</kbd> through <kbd>8</kbd> for the alignment commands, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd> for bold text and <kbd>F1</kbd> for help. Backspace clears the selection on the stage.</p>
 
-<p>Commands Animate does not have get keys Animate leaves free: Light Table (<kbd>Shift</kbd>+<kbd>L</kbd>), Onion Skin (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>), Previous and Next Keyframe (<kbd>Alt</kbd>+<kbd>,</kbd> and <kbd>Alt</kbd>+<kbd>.</kbd>), Loop Playback (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>), Repeat (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>), the Outliner (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>) and the Asset Warp tool (<kbd>Shift</kbd>+<kbd>W</kbd>).</p>
+<p>The <strong>Phoenix Defaults</strong> set also includes shortcuts for Light Table (<kbd>Shift</kbd>+<kbd>L</kbd>), Onion Skin (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd>), Previous and Next Keyframe (<kbd>Alt</kbd>+<kbd>,</kbd> and <kbd>Alt</kbd>+<kbd>.</kbd>), Loop Playback (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>), Repeat (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd>), the Outliner (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>O</kbd>) and the Asset Warp tool (<kbd>Shift</kbd>+<kbd>W</kbd>).</p>
 
-<p>To use Animate's keys exactly, choose the <strong>Animate Standard</strong> set in <a href="preferences.html#keyboard-shortcuts">Edit &rsaquo; Keyboard Shortcuts</a>. <strong>Import</strong> there also reads a shortcut set saved from Animate, matching each command by its menu and name, and lists any commands Phoenix does not have.</p>
+<p>To use Phoenix's shortcut preset for Animate users, choose <strong>Animate Standard</strong> in <a href="preferences.html#keyboard-shortcuts">Edit &rsaquo; Keyboard Shortcuts</a>. <strong>Import</strong> there also reads a shortcut set saved from Animate, matching each command by its menu and name, and lists any commands Phoenix does not have.</p>
 
 <h2>Where things are</h2>
 
@@ -55,7 +55,7 @@
   <thead><tr><th>Looking for</th><th>In Phoenix</th></tr></thead>
   <tbody>
     <tr><td>Document Settings</td><td class="wrap"><span class="menu-path">Modify &rsaquo; Document</span> (<kbd>Ctrl</kbd>+<kbd>J</kbd>), or the <strong>Doc</strong> tab of the Properties panel</td></tr>
-    <tr><td>Properties panel tabs</td><td class="wrap">Tool, Object, Frame and Doc, as in recent Animate</td></tr>
+    <tr><td>Properties panel tabs</td><td class="wrap">Tool, Object, Frame and Doc</td></tr>
     <tr><td>Library</td><td class="wrap">A tab beside Properties, or <span class="menu-path">Window &rsaquo; Library</span> (<kbd>Ctrl</kbd>+<kbd>L</kbd>)</td></tr>
     <tr><td>Fluid Brush, Classic Brush</td><td class="wrap">The <strong>Brush</strong> and the <strong>Nib Brush</strong></td></tr>
     <tr><td>Show Frame</td><td class="wrap"><span class="menu-path">View &rsaquo; Magnification &rsaquo; Fit in Window</span> (<kbd>Ctrl</kbd>+<kbd>2</kbd>)</td></tr>
@@ -70,44 +70,44 @@
 <h2>What works differently</h2>
 
 <ul>
-  <li><strong>Native format.</strong> New documents save as <code>.phx</code>, which opens much faster. Use <span class="menu-path">Save As</span> to write an FLA whenever you need one, or choose FLA files or XFL folders under <span class="menu-path">File &rsaquo; Default Save Format</span>.</li>
+  <li><strong>Native format.</strong> New documents default to <code>.phx</code>. Use <span class="menu-path">Save As</span> to write an FLA whenever you need one, or choose FLA files or XFL folders under <span class="menu-path">File &rsaquo; Default Save Format</span>.</li>
   <li><strong>Movie clips on the stage</strong> show their first frame while you edit and scrub; their animation plays while the document plays and in exports.</li>
   <li><strong>Scripts run in Test Movie.</strong> ActionScript is saved with the file. <span class="menu-path">Control &rsaquo; Test Movie</span> runs ActionScript 1 and 2, frame scripts and button handlers alike, ActionScript 3 frame scripts and class files with their listeners, and an HTML5 Canvas document's JavaScript with CreateJS's timelines, events, Ticker and Tween (<a href="actionscript.html#canvas">HTML5 Canvas JavaScript</a>). Playback on the stage and exports follow only the simple calls in frame scripts (<code>stop()</code>, <code>play()</code> and the gotos), with <span class="menu-path">Control &rsaquo; Enable Simple Frame Actions</span> on. See <a href="frames.html#frame-scripts">Frame scripts</a>.</li>
 </ul>
 
-<h2>What Phoenix adds</h2>
+<h2 id="what-phoenix-adds">Tools to try in Phoenix</h2>
 
 <dl class="defs">
   <dt>Ink Brush</dt><dd>A brush with a stabilizer for steady lines, an adjustable pressure response and tilt that broadens the line, for clean inking.</dd>
   <dt>Time Scrub tool</dt><dd>Drag across the stage to move through time.</dd>
   <dt>Outliner</dt><dd>The whole document as a tree, down to individual paths.</dd>
-  <dt>Phoenix documents</dt><dd>A faster, more robust file format with room to grow. See <a href="documents.html#the-phoenix-format">The Phoenix format</a>.</dd>
+  <dt>Phoenix documents</dt><dd>Use the native format to keep Phoenix-specific features editable. See <a href="documents.html#the-phoenix-format">The Phoenix format</a>.</dd>
   <dt>Crash recovery</dt><dd>Regular recovery copies, offered back after a crash.</dd>
   <dt>Reference video</dt><dd>Import video straight onto a guide layer to animate over.</dd>
-  <dt>Shareable eases and presets</dt><dd>Export custom eases as JSON, and import Animate's motion presets.</dd>
+  <dt>Shareable eases and presets</dt><dd>Export custom eases as JSON and import motion presets you saved in Animate.</dd>
   <dt>Rigging</dt><dd>An X-sheet, pegs, master controllers, curve, envelope and corner pin deformers, and function curves for any layer property. See <a href="rigging.html">Rigs and motion</a>.</dd>
-  <dt>Bone controls</dt><dd>Lock a foot in place while you pose the rest, make a bone reach for a point or another bone, keep a bone's angle as the bones above it turn, and squash and stretch bones. They bake into ordinary poses that Animate plays. See <a href="bones.html#lock">Bones and inverse kinematics</a>.</dd>
+  <dt>Bone controls</dt><dd>Lock a foot in place while you pose the rest, make a bone reach for a point or another bone, keep a bone's angle as the bones above it turn, and squash and stretch bones. Phoenix records the motion as poses for playback. See <a href="bones.html#lock">Bones and inverse kinematics</a>.</dd>
   <dt>Ink and paint</dt><dd>Line and color art on separate layers, linked palettes that recolor a whole document, and tone, highlight and glow layers. See <a href="ink-and-paint.html">Ink, paint and palettes</a>.</dd>
   <dt>Compositing output</dt><dd>Line, color and matte passes, multi-layer EXR, and ProRes video. See <a href="export.html#compositing-passes">Compositing passes</a>.</dd>
   <dt>Render queue</dt><dd>Renders lined up and run in the background while you work. See <a href="export.html#render-queue">Render queue</a>.</dd>
   <dt>Studio pipeline</dt><dd>Split an episode into shots, link rigs to master files and update every shot, and leave review notes on frames. See <a href="pipeline.html">Shots, assets and review</a>.</dd>
   <dt>Command-line rendering</dt><dd>Render, convert, check and repair, compare versions and process whole folders without opening a window. See <a href="command-line.html">Command line</a> and <a href="version-control.html">Version control</a>.</dd>
-  <dt>Motion graphics</dt><dd>Behaviors that move instances with no keyframes (wiggle, pulse, loop, jiggle, follow), rings, grids and crowds of copies, particles, shape operators such as Trim Paths, letter-by-letter text animation, track mattes, adjustment layers and templates. All bake to keyframes, and Export FLA for Other Apps writes a copy Animate plays the same way. See <a href="motion-graphics.html">Motion graphics</a>.</dd>
+  <dt>Motion graphics</dt><dd>Behaviors that move instances with no keyframes (wiggle, pulse, loop, jiggle, follow), rings, grids and crowds of copies, particles, shape operators such as Trim Paths, letter-by-letter text animation, track mattes, adjustment layers and templates. Use <strong>Export FLA for Other Apps</strong> to convert supported effects into keyframes, filters or bitmaps. See <a href="motion-graphics.html">Motion graphics</a>.</dd>
   <dt>Python and AI assistants</dt><dd>Scripts in Python as well as JSFL, and AI assistants such as Claude that can read and change your document. See <a href="scripting.html">Scripting</a> and <a href="ai-assistants.html">AI assistants</a>.</dd>
   <dt>Free and open source</dt><dd>On Windows, macOS and Linux.</dd>
 </dl>
 
-<h2>Not in Phoenix yet</h2>
+<h2 id="not-in-phoenix-yet">Compatibility limits</h2>
 
-<p>These Animate features are not available yet. Files that use them still open, and the data is kept when you save.</p>
+<p>Some features can look different or lose data when you move a file between editors. Check these areas before replacing a project file.</p>
 
 <ul>
-  <li>3D rotation and translation made with Phoenix's own tools are kept as Phoenix's settings: Animate shows such clips flat. A clip Animate turned in 3D outside a motion tween shows without its perspective, and Phoenix's Motion Editor does not edit a tween's 3D rotation and Z, though they play. Of the Motion Editor's eases, Spring, the waves and Random play without their ease.</li>
-  <li>Rendered images of an Asset Warp puppet. Armatures, boned shapes and warps play, bone springs swing them, and the Asset Warp tool turns artwork into a new puppet; Animate also stores rendered images of a puppet, which Phoenix does not make, so check a puppet made in Phoenix in Animate before relying on it there.</li>
-  <li>Animate's own bone spring motion. Armatures with springs and joint limits from Animate open and play as Animate saved them, and Phoenix saves its springs and limits the way Animate reads them, but once you pose a sprung armature or change its spring in Phoenix, the swing is worked out with Phoenix's spring, which trails and settles a little differently from Animate's.</li>
-  <li>Animate's built-in brush library does not come with Phoenix. To paint with its brushes in Phoenix, save a document in Animate with strokes drawn with the brushes you want (each stroke brings its brush into the file), then in Phoenix open <span class="menu-path">Window &rsaquo; Brush Library</span> and click <strong>Import Brushes from Document...</strong> to add them to your own brush library, filed by name. Strokes drawn with Animate's art and pattern brushes open, draw, export and save in Phoenix, and their brush options can be changed in Custom Stroke Style. Phoenix's own brushes made from graphic symbols show as plain lines in Animate.</li>
-  <li>In Test Movie: HTML5 Canvas scripts' <code>createjs.DOMElement</code>, drawing over a cache (<code>updateCache("source-over")</code>) and drawing to a canvas's context; ActionScript 3's loading of other SWF movies, video, the microphone and camera, sockets, and the DataGrid, TileList, ScrollPane, UILoader and ProgressBar components. ActionScript 1, 2 and 3 and HTML5 Canvas JavaScript otherwise run in Test Movie. See <a href="actionscript.html">ActionScript and Test Movie</a>.</li>
-  <li>Publishing HTML5 Canvas documents as web pages, and publishing to AIR or projectors. Canvas documents open, play their JavaScript in Test Movie and save with their publish settings kept; <span class="menu-path">File &rsaquo; Publish</span> does not write their HTML and JavaScript yet. Published SWF movies carry their ActionScript, compiled, with their clips, buttons and instance names: ActionScript 1 and 2, and ActionScript 3 with its class files and the components it uses.</li>
+  <li><strong>3D and easing.</strong> Clips rotated in 3D in Phoenix may appear flat in Animate. Phoenix plays 3D rotation and Z position in imported motion tweens, but its Motion Editor cannot edit those properties. Outside a tween, imported 3D clips may lose perspective. Spring, wave and Random eases play without easing.</li>
+  <li><strong>Asset Warp.</strong> Phoenix saves puppet data without the extra rendered images that Animate can store. Check the puppet in Animate before sharing the file.</li>
+  <li><strong>Bone springs.</strong> Phoenix reads saved poses and joint limits. If you change a spring or pose the armature, Phoenix recalculates the motion. The swing and settling time may differ from what you see in Animate.</li>
+  <li><strong>Brushes.</strong> Phoenix can read art and pattern brush strokes in FLA files. Adobe's brush library is separate. To reuse brushes you created or have permission to use, choose <strong>Import Brushes from Document...</strong> in <span class="menu-path">Window &rsaquo; Brush Library</span>. Brushes made from graphic symbols in Phoenix may appear as plain lines in Animate.</li>
+  <li><strong>Test Movie.</strong> Unsupported features include HTML5 Canvas scripts' <code>createjs.DOMElement</code>, drawing over a cache (<code>updateCache("source-over")</code>) and drawing to a canvas's context. In ActionScript 3, limitations include loading other SWF movies, video, the microphone and camera, sockets, and the DataGrid, TileList, ScrollPane, UILoader and ProgressBar components. For supported scripts, see <a href="actionscript.html">ActionScript and Test Movie</a>.</li>
+  <li><strong>Publishing.</strong> Phoenix can open HTML5 Canvas documents and run supported JavaScript in Test Movie. It cannot yet publish those projects as HTML and JavaScript, or publish to Adobe AIR or standalone projectors. See <a href="export.html#publish">Publish</a> for supported formats.</li>
 </ul>
 
 </article>

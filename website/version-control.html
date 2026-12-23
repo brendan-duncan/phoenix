@@ -42,8 +42,8 @@ Phoenix batch episode/ --convert xfl --out episode_xfl/</code></pre>
 
 <div class="callout">
   <span class="label">Phoenix's own features</span>
-  <p>An XFL folder keeps everything a Phoenix document does, Phoenix's own features included: textured and art brushes, linked palettes, effect layers, the multiplane camera, deformers, review notes and the rest are written into the folder in a form Phoenix reads back, and Phoenix's tests check that each one comes back. What a <code>.phx</code> adds is speed with very large documents, not anything the folder lacks.</p>
-  <p>The one risk is another FLA editor: it shows the artwork without those features and leaves them out if it saves the folder. Keep the folder edited in Phoenix, and Phoenix warns before saving a document that uses them as FLA or XFL.</p>
+  <p>Phoenix writes extra data into XFL folders for features such as textured and art brushes, linked palettes, effect layers, the multiplane camera, deformers and review notes. Phoenix reads these settings back when you reopen the folder.</p>
+  <p>Other editors may ignore these settings or discard them on save. Before sharing an XFL folder, commit your changes so you can compare versions and restore missing data.</p>
 </div>
 
 <h2>Git LFS for the media</h2>

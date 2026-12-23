@@ -105,8 +105,8 @@ const NAV = [
   { group: "Reference", pages: [
     { href: "shortcuts.html", title: "Keyboard shortcuts" },
     { href: "preferences.html", title: "Settings and preferences" },
-    { href: "animate.html", title: "Coming from Animate" },
-    { href: "harmony.html", title: "Coming from Harmony" },
+    { href: "animate.html", title: "Coming from Adobe Animate" },
+    { href: "harmony.html", title: "Coming from Toon Boom Harmony" },
     { href: "changelog.html", title: "What's new" },
   ] },
   { group: "Developers", pages: [
@@ -258,7 +258,7 @@ function buildFooter(content) {
     //`<a href="${CONTACT.mastodon}" rel="me">${ICONS.mastodon}<span>Mastodon</span></a>` +
     `</p>` +
     `<p class="ai-disclosure">AI was used in the development of Phoenix: its code, tests and documentation were written with the help of AI coding assistants, including Claude.</p>` +
-    `<p class="copyright">Copyright &copy; 2026 Brendan Duncan. All rights reserved. <a href="privacy.html">Privacy</a></p>`;
+    `<p class="copyright">Copyright &copy; 2026 Brendan Duncan. All rights reserved. <a href="index.html#trademarks">Trademarks</a> <a href="privacy.html">Privacy</a></p>`;
   content.append(footer);
 }
 

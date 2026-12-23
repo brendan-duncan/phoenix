@@ -777,7 +777,3 @@ They write scratch output under the system temp directory (`phoenix_roundtrip`,
 - **`S` style numbers**: one per path; a mid-path change is lost on read.
 - **Folder documents** list only top-level files; package files in subfolders survive
   only when something names them.
-- **Website drift**: [website/fla-format.html](../website/fla-format.html) says Phoenix
-  writes `PROJECT_XFL` in the marker, omits `mimetype` and `META-INF` for new
-  documents, and writes `xflVersion="2.971"`. The code writes `PROXY-CS5`, adds both
-  files, and defaults `xflVersion` to `23.0`.

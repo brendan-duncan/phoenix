@@ -6,7 +6,7 @@ the stage are built, the command line, the tests, and the conventions the code f
 section describes the general shape and points to the files. The details are in the sibling notes
 listed in [README.md](README.md).
 
-Phoenix is a C++17 / Qt 6 application. The file formats it reads and writes natively are FLA (the
+Phoenix is a C++20 / Qt 6 application. The file formats it reads and writes natively are FLA (the
 zipped XFL package), the XFL folder, the old binary FLA (read only), and its own `.phx` format.
 Building is covered in [building.md](building.md).
 
@@ -624,7 +624,7 @@ code, and fix the matching note in `docs/` in the same commit ([README.md](READM
   `other…`. Flags that make a save write back what the file had are named `keep…`
   (`keepMatrix`, `keepColor`).
 
-**Language and dependencies.** C++17. MSVC builds with `/utf-8` and `/Zc:__cplusplus`, so source
+**Language and dependencies.** C++20. MSVC builds with `/utf-8` and `/Zc:__cplusplus`, so source
 files may contain UTF-8 characters such as `°` and `×` in strings. Core code uses the standard
 library, tinyxml2 and zlib, never Qt. GUI code uses Qt freely.
 
