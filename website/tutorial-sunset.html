@@ -68,8 +68,6 @@
   .swap img + img { position: absolute; inset: 0; visibility: hidden }
   figure:has(.other:checked) .swap img + img { visibility: visible }
   .caption { font-size: .78rem; line-height: 1.55; margin: 12px 0 0 }
-  .guides { display: none; position: absolute; inset: 0; width: 100%; height: 100% }
-  figure:has(#perspective:checked) .guides { display: block }
   nav { display: grid; grid-template-columns: repeat(6,1fr); margin: 30px 0 0; background: var(--ink) }
   nav a { color: var(--paper); text-decoration: none; text-align: center; padding: 15px 0 }
   nav a:hover, nav a:focus-visible { background: var(--gold); color: var(--ink) }
@@ -90,19 +88,32 @@
   .palette span::before { content: ""; display: block; background: var(--c); height: 34px; border: var(--rule); margin-bottom: 4px }
   .palette small { display: block; font: .87rem "Segoe UI", sans-serif }
   .diagram { margin-top: 14px; border: var(--rule); background: #ffefc8 }
-  .train { position: relative; aspect-ratio: 4/1; background: radial-gradient(#20142e30 .85px, transparent 1px) 0 0/6px 6px }
-  /* Enlarge the same 360 × 90 area of both transparent stage exports. */
-  .train img { position: absolute; width: 355.556%; top: -356%; left: -116.1% }
-  figure:has(#ink:not(:checked)) .ink, figure:has(#color:not(:checked)) .color { visibility: hidden }
-  .train + .switches { margin: 14px 0 24px }
-  .detail { position: relative; overflow: hidden; aspect-ratio: 1.62; background: var(--ink); border: 3px solid var(--ink) }
-  .detail img { width: 300%; transform: translate(-4%,-25%) }
   details { margin: 1.3rem 0 0; border: var(--rule); padding: 14px 16px }
   summary { cursor: pointer }
   details[open] summary { margin-bottom: 14px }
   table { border-collapse: collapse; width: 100%; font-size: .96rem; margin-top: 20px }
   td, th { padding: .4rem .25rem; text-align: left; border-bottom: 1px solid #20142e50 }
   td:last-child { font-family: var(--mono); text-align: right }
+  .lesson { display: block }
+  .lesson .heading { margin-bottom: 14px }
+  .goal { max-width: 46em }
+  .lesson .palette { margin: 0 0 26px; display: flex; flex-wrap: wrap; gap: 12px 14px }
+  .lesson .palette span { width: 8.6em }
+  .lesson .palette small { line-height: 1.3 }
+  .steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: 30px 26px; grid-template-columns: repeat(3, 1fr); align-items: start }
+  .steps.cols-2 { grid-template-columns: 1fr 1fr }
+  .steps.cols-1 { grid-template-columns: 1fr }
+  .steps li { counter-increment: step; min-width: 0 }
+  .steps img { border: var(--rule) }
+  .steps h3 { margin: 12px 0 4px; font-size: 1.08rem; line-height: 1.3 }
+  .steps h3::before { content: counter(step); display: inline-block; min-width: 1.6em; margin-right: .5em; padding: .08em 0; text-align: center; font-family: var(--mono); background: var(--gold); border: var(--rule) }
+  .steps p { margin: 0 }
+  .lesson .hint { margin-top: 26px }
+  .lesson .diagram { max-width: 640px }
+  .tables { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; align-items: start }
+  .tables table { margin: 0 }
+  .tables caption { text-align: left; font-weight: 700 }
+  .tables td { font-family: var(--mono); font-size: .86rem }
   .finish { background: var(--ink); color: var(--paper); padding: 26px 32px }
   .finish strong { color: var(--gold) }
   @media (max-width: 1100px) {
@@ -111,6 +122,7 @@
     .bar { align-items: start }
     nav { font-size: .78rem }
   }
+  @media (max-width: 1000px) { .steps, .tables { grid-template-columns: 1fr 1fr } }
   @media (max-width: 820px) {
     body { font-size: 16px }
     .intro, section { grid-template-columns: 1fr; gap: 24px; padding: 30px 0 }
@@ -126,6 +138,7 @@
     header { gap: 6px }
     .finish { padding: 20px }
   }
+  @media (max-width: 620px) { .steps, .steps.cols-2, .tables { grid-template-columns: 1fr } }
   @media (max-width: 420px) {
     .brand svg { display: none }
     .link { font-size: .7rem }
@@ -135,11 +148,11 @@
   @media print {
     body { font-size: 10pt; print-color-adjust: exact }
     header .link, nav, .switches, footer { display: none }
-    .intro, section { grid-template-columns: 1fr 1fr; gap: 5%; padding: 16pt 0; break-inside: avoid }
+    .intro, section { grid-template-columns: 1fr 1fr; gap: 5%; padding: 16pt 0 }
+    .steps li, .intro { break-inside: avoid }
     h1 { font-size: 36pt }
     h2 { font-size: 21pt }
     .hero { break-inside: avoid }
-    .train img { visibility: visible !important }
   }
 </style>
 </head>
@@ -172,145 +185,408 @@
     </figcaption>
   </figure>
   <nav aria-label="Lesson steps">
-    <a href="#sky"><span>01</span>Sky</a><a href="#bridge"><span>02</span>Viaduct</a>
-    <a href="#train"><span>03</span>Ink &amp; paint</a><a href="#walls"><span>04</span>Buildings</a>
-    <a href="#shade"><span>05</span>Shadows</a><a href="#print"><span>06</span>Print</a>
+    <a href="#sky"><span>01</span>Sky</a>
+    <a href="#sun"><span>02</span>Sun</a>
+    <a href="#towers"><span>03</span>Towers</a>
+    <a href="#haze"><span>04</span>Haze</a>
+    <a href="#bridge"><span>05</span>Viaduct</a>
+    <a href="#train"><span>06</span>Train</a>
+    <a href="#walls"><span>07</span>Walls</a>
+    <a href="#windows"><span>08</span>Windows</a>
+    <a href="#balconies"><span>09</span>Balconies</a>
+    <a href="#street"><span>10</span>Street</a>
+    <a href="#shade"><span>11</span>Shading</a>
+    <a href="#print"><span>12</span>Print</a>
   </nav>
   <div class="intro">
-    <p><strong>Start from scratch</strong> in Phoenix with <b>File › New</b>. Use <b>Modify › Document</b> to set the size above. The whole picture is drawn on frame 1. Each step adds new layers above the earlier ones, using <b>Insert › Timeline › Layer</b>.</p>
-    <p><strong>Follow along in the <a href="assets/tutorials/sunset/sunset-over-the-viaduct.phx" download>finished file</a>.</strong> Save a copy, then use the eye column in the Timeline to hide every layer above <b>Salt air</b>. Show each layer again as you reach it in the tutorial.</p>
+    <p><strong>Start from scratch</strong> in Phoenix with <b>File › New</b>. Use <b>Modify › Document</b> to set the size above. The whole picture is drawn on frame 1. Put each new layer above the earlier ones, using <b>Insert › Timeline › Layer</b>.</p>
+    <p><strong>Follow along in the <a href="assets/tutorials/sunset/sunset-over-the-viaduct.phx" download>finished file</a>.</strong> Save a copy, then use the eye column in the Timeline to hide every layer except <b>Amber sky</b>. Show each layer again as you reach it in the tutorial.</p>
   </div>
-  <section id="sky" aria-labelledby="sky-title">
-    <div>
-      <div class="heading"><span class="num">01</span><h2 id="sky-title">Paint the sky</h2></div>
-      <p>Name the first layer <b>Amber sky</b>. Draw an amber rectangle with no stroke that covers the whole stage. Select <b>Brush</b> (<kbd>B</kbd>), enable <b>Bitmap brush</b> in Properties and open <b>Brush Properties and Presets</b>. Pick <b>Newsprint Wash</b>.</p>
-      <p>Set a rose fill at about 38% opacity and a brush size near 160 px. Paint across the upper left of the sky, angling your strokes up toward the right. Leave the lower part of the sky amber.</p>
-      <p>Add a layer called <b>Sun and distant roofs</b>. Use the Oval tool to draw a cream circle 304 px across, centered at (694, 235). In front of its lower edge, draw a row of peach towers. Make them different heights, and between 20 and 60 px wide.</p>
-      <p>Add a layer called <b>Salt air</b> for the haze. Brush pale yellow over the roofs at low opacity, keeping their outlines visible. Then turn <b>Bitmap brush</b> off, because the next steps use vector shapes.</p>
+  <section id="sky" class="lesson" aria-labelledby="sky-title">
+    <div class="heading"><span class="num">01</span><h2 id="sky-title">Paint the sky</h2></div>
+    <p class="goal">The sky is a flat amber background with rose-colored paint brushed over the top left.</p>
+    <div class="palette">
+      <span style="--c:#FFDE80">#FFDE80<small>Background</small></span>
+      <span style="--c:#F34B70">#F34B70<small>Wash</small></span>
+      <span style="--c:#F25268">#F25268<small>Streaks</small></span>
     </div>
-    <figure>
-      <div class="panel"><img src="assets/tutorials/sunset/sky.webp" width="1280" height="560" alt="Pink wash across an amber sky, a cream sun and a row of thin towers fading in the haze."></div>
-      <p class="caption">The sun is the brightest part of the sky, just right of center.</p>
-      <div class="palette">
-        <span style="--c:#ffde80">#FFDE80<small>Amber</small></span>
-        <span style="--c:#f34b70">#F34B70<small>Wash</small></span>
-        <span style="--c:#fff9c9">#FFF9C9<small>Sun</small></span>
-        <span style="--c:#f7a56a">#F7A56A<small>Towers</small></span>
-      </div>
-    </figure>
+    <ol class="steps cols-2">
+      <li>
+        <img src="assets/tutorials/sunset/step-sky-1.webp" width="900" height="394" loading="lazy" alt="A plain amber stage.">
+        <h3>Fill the background</h3>
+        <p>Name the first layer <b>Amber sky</b>. Draw a rectangle that covers the whole stage, with an amber fill and no stroke.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-sky-2.webp" width="900" height="394" loading="lazy" alt="Textured rose paint across the top of the sky, with an arrow rising to the right.">
+        <h3>Set up the wash</h3>
+        <p>Select <b>Brush</b> (<kbd>B</kbd>) and turn on <b>Bitmap brush</b> in Properties. Open <b>Brush Properties and Presets</b> and pick <b>Newsprint Wash</b>. Use the rose wash color at 38% opacity and a brush size of 160 px. Paint long strokes that rise to the right, like the arrow.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-sky-3.webp" width="900" height="394" loading="lazy" alt="Rose paint fills the top left of the sky and fades into amber.">
+        <h3>Build up the color</h3>
+        <p>Paint six strokes in all, starting at the top and moving each one about 40 px lower. The color gets stronger where they overlap. Leave the lower part of the sky amber.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-sky-4.webp" width="900" height="394" loading="lazy" alt="Thin, chalky streaks added across the sky.">
+        <h3>Add thin streaks</h3>
+        <p>Switch to the <b>Chalk</b> preset and the streak color, still at 38% opacity. Scatter about 17 strokes over the sky, following the same angle. Vary the brush size between 8 and 35 px, and press lightly at both ends if you’re using a pen.</p>
+      </li>
+    </ol>
   </section>
-  <section id="bridge" aria-labelledby="bridge-title">
-    <div>
-      <div class="heading"><span class="num">02</span><h2 id="bridge-title">Draw the arches</h2></div>
-      <p>Add a layer called <b>Elevated railway</b>. Choose the Pen tool with a 3 px dark stroke and a brick-red fill, <code>#C14B65</code>. Click at (155, 356) to start the top edge, then click again 98 px to the right and 7 px lower. Draw the right side straight down until it’s just past the bottom of the stage.</p>
-      <p>Click 11 px to the left to make the base of the right pier. Go straight up to where the arch starts to curve. Place the top of the arch 49 px above that point, halfway between the piers, and drag sideways to make a smooth curve. Draw the left pier to match, then click your first point to close the shape.</p>
-      <p>Select the finished arch, group it and duplicate it. Move the copy 97 px right and 7 px down so the edges overlap slightly. Repeat until you have ten arches. Draw an 8 px dark line along the top for the rail, then add a 2 px gold highlight.</p>
-      <p class="hint">Don’t fill in the openings. You should be able to see the distant roofs through the arches.</p>
+
+  <section id="sun" class="lesson" aria-labelledby="sun-title">
+    <div class="heading"><span class="num">02</span><h2 id="sun-title">Add the sun</h2></div>
+    <p class="goal">The sun is one circle with no outline.</p>
+    <div class="palette">
+      <span style="--c:#FFF9C9">#FFF9C9<small>Sun</small></span>
     </div>
-    <figure>
-      <div class="panel"><img src="assets/tutorials/sunset/bridge.webp" width="1280" height="560" alt="Ten brick arches carry a rail on a shallow downward slope to the right."></div>
-      <svg class="diagram" viewBox="0 0 540 179" role="img" aria-label="Arch construction. Each arch section is 98 pixels wide, with 11 pixel piers and an opening 76 pixels wide. The arch rises 49 pixels.">
-        <g stroke="#20142e" stroke-width="2" fill="none">
-          <path d="M46 168V30l136 10v128h-15v-21a53 68 0 0 0-106 0v21Z" fill="#c14b65"/>
-          <path d="M182 168V40l136 10v118h-15v-11a53 68 0 0 0-106 0v11" fill="#c14b65" opacity=".55"/>
-          <path d="M46 23V10m0 7h136m0-7v19m-95 50h54m-98 68h124" stroke-dasharray="3 3"/>
-          <path d="M114 79v68M110 84l4-5 4 5m-8 58 4 5 4-5M182 34l39-15h93M318 50h24"/>
-          <circle cx="114" cy="79" r="4" fill="#ffda53"/>
-        </g>
-        <g fill="#20142e" font-family="Consolas, monospace" font-size="15" font-weight="bold">
-          <rect x="87" y="5" width="54" height="20" fill="#ffefc8"/>
-          <text x="92" y="21">98 px</text><text x="121" y="121">49</text>
-          <text x="322" y="23">7 px drop</text><text x="351" y="55">Repeat →</text>
-          <text x="351" y="101">Opening  76 px</text><text x="351" y="126">Pier     11 px</text>
-        </g>
-      </svg>
-      <figcaption class="caption">Measurements for one arch. The next one starts at its right edge.</figcaption>
-    </figure>
+    <ol class="steps cols-1">
+      <li>
+        <img src="assets/tutorials/sunset/step-sun.webp" width="1200" height="525" loading="lazy" alt="A cream circle over the sky, marked 304 pixels wide and centered at 694, 235.">
+        <h3>Draw the circle</h3>
+        <p>Add a layer called <b>Sun and distant roofs</b>. Turn on <b>Object Drawing</b> (<kbd>J</kbd>) so each shape you draw stays separate from the others. With the Oval tool, hold <kbd>Shift</kbd> and draw a cream circle 304 px across with no stroke. Center it at (694, 235), just right of the middle.</p>
+      </li>
+    </ol>
   </section>
-  <section id="train" aria-labelledby="train-title">
-    <div>
-      <div class="heading"><span class="num">03</span><h2 id="train-title">Ink and color the train</h2></div>
-      <p>Add a layer called <b>Train Ink</b>. Make sure <b>Object Drawing</b> is off (press <kbd>J</kbd> to toggle it). Use the Line tool with a 2 px dark stroke to outline the first car. Start at (438, 337) and draw the roof 102 px across and 7 px down. Draw the right end 36 px straight down, follow the rail back to the left, and close the shape.</p>
-      <p>Outline six windows inside the car, each about 12 × 15 px, with 4 px between them. Place each window 1 px lower than the last to follow the slope. Copy the whole car twice, moving each copy 108 px right and 8 px down. Don’t group the lines.</p>
-      <p>With <b>Train Ink</b> selected, choose <b>Insert › Color Art Layer</b>. Phoenix moves any existing fills into <b>Train Ink Color</b> directly below and keeps the outlines above. Leave both layers visible.</p>
-      <p>On <b>Train Ink Color</b>, use the <b>Paint Bucket</b> inside a car, below the windows. Fill the body rose. Click inside each window, using one mint window for every two gold ones.</p>
-      <p class="hint"><b>Check both layers.</b> Hide the color layer, and you should see only the train’s outlines. If the Paint Bucket won’t fill a window, look for a gap in its outline on the ink layer. Don’t rename <b>Train Ink</b>, because the color layer uses that name to find the outlines.</p>
+
+  <section id="towers" class="lesson" aria-labelledby="towers-title">
+    <div class="heading"><span class="num">03</span><h2 id="towers-title">Draw the distant towers</h2></div>
+    <p class="goal">The skyline is one simple tower repeated many times in three colors. Each tower has a yellow highlight, and most have an antenna. Stay on the <b>Sun and distant roofs</b> layer.</p>
+    <div class="palette">
+      <span style="--c:#EA7770">#EA7770<small>Coral</small></span>
+      <span style="--c:#F7A56A">#F7A56A<small>Peach</small></span>
+      <span style="--c:#DF6573">#DF6573<small>Pink</small></span>
+      <span style="--c:#84345C">#84345C<small>Outline</small></span>
+      <span style="--c:#FFCF76">#FFCF76<small>Highlight</small></span>
+      <span style="--c:#4A2154">#4A2154<small>Antenna</small></span>
     </div>
-    <figure>
-      <div class="panel train">
-        <img class="color" src="assets/tutorials/sunset/color.webp" alt="The train’s separate rose, gold and mint fills.">
-        <img class="ink" src="assets/tutorials/sunset/ink.webp" alt="The train’s separate outlines, with three closed car bodies and eighteen closed windows.">
-      </div>
-      <div class="switches" role="group" aria-label="Show train layers">
-        <label><input type="checkbox" id="ink" checked>Train Ink</label>
-        <label><input type="checkbox" id="color" checked>Train Ink Color</label>
-      </div>
-      <div class="panel"><img src="assets/tutorials/sunset/train.webp" width="1280" height="560" alt="The painted train on the rail, below the sun."></div>
-      <p class="caption">Use the checkboxes to show or hide each layer in the close-up. The full picture always shows both.</p>
-      <div class="palette">
-        <span style="--c:#180f29">#180F29<small>Ink</small></span>
-        <span style="--c:#ea3c62">#EA3C62<small>Body</small></span>
-        <span style="--c:#ffda53">#FFDA53<small>Gold</small></span>
-        <span style="--c:#7effdc">#7EFFDC<small>Mint</small></span>
-      </div>
-    </figure>
+    <ol class="steps cols-3">
+      <li>
+        <img src="assets/tutorials/sunset/step-tower-1.webp" width="900" height="600" loading="lazy" alt="One pink tower in front of the sun, with its four corner coordinates.">
+        <h3>Draw one tower</h3>
+        <p>Use the Pen tool with a 1 px outline to draw a four-sided tower. The roof slopes up slightly, and the whole tower leans to the right as it goes down. Fill it with one of the three tower colors.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-tower-2.webp" width="900" height="600" loading="lazy" alt="The same tower with a narrow yellow strip down its left edge.">
+        <h3>Add the highlight</h3>
+        <p>Down the left edge, draw a yellow strip 6 px wide with no stroke. Match the lean of the tower and stop about 40 px above the bottom.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-tower-3.webp" width="900" height="600" loading="lazy" alt="The same tower with a thin dark antenna on its roof.">
+        <h3>Add the antenna</h3>
+        <p>Draw a dark line with the Line tool, about 1.5 px thick and 27 px tall. Start it on the roof near the left edge.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-tower-4.webp" width="900" height="506" loading="lazy" alt="Overlapping coral, peach and pink towers with highlights and antennas.">
+        <h3>Repeat it to the right</h3>
+        <p>Draw more towers from left to right, starting each one about 21 px along so it overlaps the last. Make them 18 to 60 px wide with roofs at different heights, and keep all the bases at y 490. Mix the three colors, and leave the antenna off every third tower.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-tower-5.webp" width="900" height="506" loading="lazy" alt="The row of towers crosses the lower edge of the sun.">
+        <h3>Cover the bottom of the sun</h3>
+        <p>Keep going until the towers pass in front of the sun. Finish each tower, with its highlight and antenna, before you start the next.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-towers.webp" width="900" height="394" loading="lazy" alt="The full skyline of 38 towers below the sun.">
+        <h3>Check the skyline</h3>
+        <p>The finished skyline has 38 towers. Yours doesn’t need to match it exactly.</p>
+      </li>
+    </ol>
   </section>
-  <section id="walls" aria-labelledby="walls-title">
-    <div>
-      <div class="heading"><span class="num">04</span><h2 id="walls-title">Draw the buildings</h2></div>
-      <p>Add a layer called <b>West balconies</b> for the buildings on the left. Choose <b>View › Drawing Guides › Add › 1-Point Perspective</b>. Drag the vanishing point to about (640, 330). In Properties, enable <b>Perspective grid</b> and <b>Snap to drawing guides</b>. Use the Pencil to sketch the rooflines.</p>
-      <p>Start with the peach building nearest the train. Use the Pen to connect (315, 124), (405, 181), (467, 580) and (275, 594), then close the shape. Draw six rows of three windows. Angle the windowsills toward the vanishing point, and place the windows closer together as the wall gets farther away.</p>
-      <p>Draw a wider rose building in front of it, with four windows on each floor. In front of that, add a dark plum building with two windows on each floor. Then add a layer called <b>East balconies</b> and draw the right side of the street as a mirror image, using teal instead of rose. To mirror a corner, subtract its x coordinate from 1280 and keep the same y.</p>
-      <p>Give each window a dark frame with two panes of glass inside, and color about one window in three as if its lights are on. Add a thin gold ledge above each window and a balcony railing on every other floor. Hide the guides to check how the buildings look.</p>
+
+  <section id="haze" class="lesson" aria-labelledby="haze-title">
+    <div class="heading"><span class="num">04</span><h2 id="haze-title">Add the haze</h2></div>
+    <p class="goal">A light wash of yellow over the towers makes them look farther away.</p>
+    <div class="palette">
+      <span style="--c:#FFEE86">#FFEE86<small>Haze</small></span>
     </div>
-    <figure>
-      <div class="panel">
-        <img src="assets/tutorials/sunset/facades.webp" width="1280" height="560" alt="Three overlapping apartment façades on each side frame the open sun and train.">
-        <svg class="guides" viewBox="0 0 1280 560" role="img" aria-label="Construction lines for roughing in the buildings converge at x 640, y 330.">
-          <rect width="1280" height="560" fill="#20142e" opacity=".35"/>
-          <path d="M0 330H1280" stroke="white" stroke-width="3" stroke-dasharray="15 10"/>
-          <path d="M120 0 640 330 1160 0M0 75 640 330 1280 75M0 190 640 330 1280 190M0 482 640 330 1280 482" fill="none" stroke="#7effdc" stroke-width="5"/>
-          <circle cx="640" cy="330" r="13" fill="#ffda53" stroke="#20142e" stroke-width="5"/>
-          <path d="M640 235V317" stroke="#20142e" stroke-width="4"/>
-          <rect x="524" y="170" width="232" height="66" fill="#20142e"/>
-          <text x="640" y="215" text-anchor="middle" font-family="Consolas, monospace" font-size="39" fill="#fff8e9">640, 330</text>
-        </svg>
-      </div>
-      <div class="bar">
-        <span class="switches"><label><input type="checkbox" id="perspective">Perspective guide</label></span>
-        <span class="caption">Make sure the buildings don’t cover the train.</span>
-      </div>
-      <div class="palette">
-        <span style="--c:#f37b58">#F37B58<small>Far wall</small></span>
-        <span style="--c:#ea3c62">#EA3C62<small>West</small></span>
-        <span style="--c:#46b3ae">#46B3AE<small>East</small></span>
-        <span style="--c:#8c315b">#8C315B<small>Near wall</small></span>
-      </div>
-      <details>
-        <summary>Coordinates for the three left walls</summary>
-        <p>The points for each wall start at the top left and go clockwise. Some of them are outside the stage, so you’ll need to zoom out to reach them.</p>
-        <p><b>Peach</b> &nbsp; (315, 124) → (405, 181) → (467, 580) → (275, 594)</p>
-        <p><b>Rose</b> &nbsp; (73, −75) → (312, 78) → (342, 600) → (−55, 588)</p>
-        <p><b>Plum</b> &nbsp; (−70, −97) → (159, 26) → (152, 610) → (−90, 611)</p>
-      </details>
-    </figure>
+    <ol class="steps cols-2">
+      <li>
+        <img src="assets/tutorials/sunset/step-haze-1.webp" width="900" height="394" loading="lazy" alt="An arrow showing one brush stroke across the skyline from left to right.">
+        <h3>Brush across the towers</h3>
+        <p>Add a layer called <b>Salt air</b>. Turn on <b>Bitmap brush</b>, pick <b>Newsprint Wash</b> again and set the size to 130 px. Use the haze color at 68% opacity and paint one stroke along the arrow.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-haze-2.webp" width="900" height="394" loading="lazy" alt="The skyline with patches of pale yellow haze over it.">
+        <h3>Check the result</h3>
+        <p>The middle of the towers should look paler, with the outlines still showing. Turn <b>Bitmap brush</b> off when you’re done.</p>
+      </li>
+    </ol>
   </section>
-  <section id="shade" aria-labelledby="shade-title">
-    <div>
-      <div class="heading"><span class="num">05</span><h2 id="shade-title">Shade the walls</h2></div>
-      <p>Add a layer called <b>Hatching</b> above both building layers. Use the Line tool to draw short diagonal lines in the shadows between the windows, with a 2 px plum stroke at 60% opacity. Stop each line before it reaches a window frame. Space the lines 12 px apart down the wall. Slant them the other way on the right side of the street.</p>
-      <p>Add a layer called <b>Screen Tone</b> and choose the <b>Ink Brush</b> with <b>Bitmap brush</b> off. In <b>Brush Properties and Presets</b>, pick the <b>Screen Tone</b> preset. Set the brush size to 68 px and use a semi-transparent rose color. Paint one stroke down each peach wall, keeping it off the sky and the train.</p>
+
+  <section id="bridge" class="lesson" aria-labelledby="bridge-title">
+    <div class="heading"><span class="num">05</span><h2 id="bridge-title">Build the viaduct</h2></div>
+    <p class="goal">Draw one arch, copy it nine times, then add the rail.</p>
+    <div class="palette">
+      <span style="--c:#C14B65">#C14B65<small>Brick</small></span>
+      <span style="--c:#180F29">#180F29<small>Outline and rail</small></span>
+      <span style="--c:#4A2154">#4A2154<small>Shadow band</small></span>
+      <span style="--c:#FFDA53">#FFDA53<small>Rail highlight</small></span>
     </div>
-    <figure>
-      <div class="detail">
-        <img src="assets/tutorials/sunset/final.webp" alt="Close-up of the finished picture. Short hatch marks sit between the windows on the plum wall.">
+    <ol class="steps cols-3">
+      <li>
+        <img src="assets/tutorials/sunset/step-viaduct-1.webp" width="900" height="600" loading="lazy" alt="One brick arch with its top corners and the top of the opening marked.">
+        <h3>Draw one arch</h3>
+        <p>Add a layer called <b>Elevated railway</b>. Use the Pen tool with a 3 px dark stroke and a brick fill. Draw the top edge between the two marked corners, then take both sides down past the bottom of the stage. Each pier is 11 px wide. The inside edge curves over the marked top of the arch.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-viaduct-2.webp" width="900" height="600" loading="lazy" alt="The arch with a purple band near the top.">
+        <h3>Add the shadow band</h3>
+        <p>Draw a purple strip across the brick with no stroke. Start 13 px below the top edge, make it about 7 px tall and follow the same slope.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-viaduct-3.webp" width="900" height="600" loading="lazy" alt="Two arches side by side.">
+        <h3>Copy it</h3>
+        <p>Select the arch and its band, group them and duplicate the group. Move the copy 97 px right and 7 px down, so the outlines overlap.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-viaduct-4.webp" width="900" height="394" loading="lazy" alt="Ten arches cross the picture, sloping gently down to the right.">
+        <h3>Make ten arches</h3>
+        <p>Keep duplicating until you have ten. Leave the openings empty so the towers show through.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-viaduct-5.webp" width="900" height="600" loading="lazy" alt="A thick dark rail along the top of the arches.">
+        <h3>Lay the rail</h3>
+        <p>Draw a dark line 8 px thick along the top, from (110, 348) to (1160, 422).</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-viaduct-6.webp" width="900" height="600" loading="lazy" alt="A thin gold line along the top of the rail.">
+        <h3>Highlight the rail</h3>
+        <p>Draw a gold line 2 px thick along the top edge of the rail, from (110, 346) to (1160, 420).</p>
+      </li>
+    </ol>
+    <details>
+      <summary>All the arch measurements</summary>
+    <svg class="diagram" viewBox="0 0 540 179" role="img" aria-label="Arch construction. Each arch section is 98 pixels wide, with 11 pixel piers and an opening 76 pixels wide. The arch rises 49 pixels.">
+      <g stroke="#20142e" stroke-width="2" fill="none">
+        <path d="M46 168V30l136 10v128h-15v-21a53 68 0 0 0-106 0v21Z" fill="#c14b65"/>
+        <path d="M182 168V40l136 10v118h-15v-11a53 68 0 0 0-106 0v11" fill="#c14b65" opacity=".55"/>
+        <path d="M46 23V10m0 7h136m0-7v19m-95 50h54m-98 68h124" stroke-dasharray="3 3"/>
+        <path d="M114 79v68M110 84l4-5 4 5m-8 58 4 5 4-5M182 34l39-15h93M318 50h24"/>
+        <circle cx="114" cy="79" r="4" fill="#ffda53"/>
+      </g>
+      <g fill="#20142e" font-family="Consolas, monospace" font-size="15" font-weight="bold">
+        <rect x="87" y="5" width="54" height="20" fill="#ffefc8"/>
+        <text x="92" y="21">98 px</text><text x="121" y="121">49</text>
+        <text x="322" y="23">7 px drop</text><text x="351" y="55">Repeat →</text>
+        <text x="351" y="101">Opening  76 px</text><text x="351" y="126">Pier     11 px</text>
+      </g>
+    </svg>
+    </details>
+  </section>
+
+  <section id="train" class="lesson" aria-labelledby="train-title">
+    <div class="heading"><span class="num">06</span><h2 id="train-title">Ink and color the train</h2></div>
+    <p class="goal">The outlines and the colors go on two separate layers, so you can change one without touching the other.</p>
+    <div class="palette">
+      <span style="--c:#180F29">#180F29<small>Ink</small></span>
+      <span style="--c:#EA3C62">#EA3C62<small>Body</small></span>
+      <span style="--c:#FFDA53">#FFDA53<small>Gold window</small></span>
+      <span style="--c:#7EFFDC">#7EFFDC<small>Mint window</small></span>
+    </div>
+    <ol class="steps cols-3">
+      <li>
+        <img src="assets/tutorials/sunset/step-train-1.webp" width="900" height="450" loading="lazy" alt="The outline of one train car with three corners marked.">
+        <h3>Outline one car</h3>
+        <p>Add a layer called <b>Train Ink</b> and turn <b>Object Drawing</b> off (<kbd>J</kbd>). Use the Line tool with a 2 px stroke to join the marked corners, then follow the rail back to the left and close the shape.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-train-2.webp" width="900" height="450" loading="lazy" alt="Six window outlines inside the car.">
+        <h3>Outline the windows</h3>
+        <p>Draw six windows inside the car, each about 12 × 15 px, with 4 px between them. Place each one 1 px lower than the last to follow the slope.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-train-3.webp" width="900" height="450" loading="lazy" alt="Outlines of three cars on the rail.">
+        <h3>Copy the car</h3>
+        <p>Select the whole car and copy it twice, moving each copy 108 px right and 8 px down. Don’t group the lines, because the next steps need them.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-train-4.webp" width="900" height="450" loading="lazy" alt="Three red cars with their windows still outlined.">
+        <h3>Fill the cars</h3>
+        <p>With <b>Train Ink</b> selected, choose <b>Insert › Color Art Layer</b>. Phoenix adds a layer called <b>Train Ink Color</b> below the outlines. On that layer, use the <b>Paint Bucket</b> to fill each car with the body color.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-train-5.webp" width="900" height="450" loading="lazy" alt="Three red cars with mint and gold windows.">
+        <h3>Fill the windows</h3>
+        <p>Fill the first and fourth window of each car with mint, and the rest with gold.</p>
+      </li>
+    </ol>
+    <p class="hint">If the Paint Bucket won’t fill a window, look for a gap in its outline on <b>Train Ink</b>. Don’t rename that layer, because the color layer uses its name to find the outlines.</p>
+  </section>
+
+  <section id="walls" class="lesson" aria-labelledby="walls-title">
+    <div class="heading"><span class="num">07</span><h2 id="walls-title">Draw the first wall</h2></div>
+    <p class="goal">Start with the peach building beside the train. The other buildings use the same steps.</p>
+    <div class="palette">
+      <span style="--c:#F37B58">#F37B58<small>Wall</small></span>
+      <span style="--c:#221531">#221531<small>Outline</small></span>
+      <span style="--c:#803B5B">#803B5B<small>Shadow</small></span>
+      <span style="--c:#FFDE76">#FFDE76<small>Light trim</small></span>
+    </div>
+    <ol class="steps cols-3">
+      <li>
+        <img src="assets/tutorials/sunset/step-wall-1.webp" width="900" height="900" loading="lazy" alt="Perspective lines meeting at 640, 330, above the train.">
+        <h3>Set up a perspective guide</h3>
+        <p>Add a layer called <b>West balconies</b> and turn <b>Object Drawing</b> back on. Choose <b>View › Drawing Guides › Add › 1-Point Perspective</b> and drag the vanishing point to (640, 330). In Properties, turn on <b>Perspective grid</b>. Use it to judge the slope of the rooflines.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-wall-2.webp" width="900" height="900" loading="lazy" alt="A tall peach wall with its four corners marked.">
+        <h3>Draw the wall</h3>
+        <p>Join the four marked corners with the Pen tool. Use a 3 px dark stroke and the wall color. The bottom corners are just below the stage.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-wall-3.webp" width="900" height="900" loading="lazy" alt="The wall with a dark left edge and a yellow right edge.">
+        <h3>Shade the edges</h3>
+        <p>Draw a narrow shadow strip down the left edge and a thinner strip of light trim down the right edge. Neither has a stroke.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-wall-4.webp" width="900" height="900" loading="lazy" alt="Six dark bands divide the wall into floors.">
+        <h3>Mark the floors</h3>
+        <p>Draw six shadow bands across the wall, one for the top of each floor. Slope each band down to the right. The upper ones are steeper and closer together.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-wall-5.webp" width="900" height="900" loading="lazy" alt="Yellow ledges with dark outlines along each band.">
+        <h3>Add the ledges</h3>
+        <p>Draw a thin strip of light trim along the top of each band, with a dark outline about 1.5 px thick. Let it stick out slightly past both sides of the wall.</p>
+      </li>
+    </ol>
+    <details>
+      <summary>Coordinates for the three left buildings</summary>
+      <p>The corners of each wall start at the top left and go clockwise. Some of them are outside the stage, so you’ll need to zoom out to reach them.</p>
+      <p><b>Peach</b> &nbsp; (315, 124) → (405, 181) → (467, 580) → (275, 594)</p>
+      <p><b>Rose</b> &nbsp; (73, −75) → (312, 78) → (342, 600) → (−55, 588)</p>
+      <p><b>Plum</b> &nbsp; (−70, −97) → (159, 26) → (152, 610) → (−90, 611)</p>
+      <p>Each floor starts with a ledge that runs between these two points. Floor 1 is at the top.</p>
+      <div class="tables">
+        <table><caption>Peach</caption><thead><tr><th>Floor</th><th>Left</th><th>Right</th></tr></thead><tbody><tr><td>1</td><td>(315, 124)</td><td>(405, 181)</td></tr><tr><td>2</td><td>(312, 160)</td><td>(411, 217)</td></tr><tr><td>3</td><td>(308, 205)</td><td>(417, 260)</td></tr><tr><td>4</td><td>(303, 263)</td><td>(426, 313)</td></tr><tr><td>5</td><td>(297, 338)</td><td>(436, 380)</td></tr><tr><td>6</td><td>(288, 442)</td><td>(449, 466)</td></tr></tbody></table>
+        <table><caption>Rose</caption><thead><tr><th>Floor</th><th>Left</th><th>Right</th></tr></thead><tbody><tr><td>1</td><td>(73, −75)</td><td>(312, 78)</td></tr><tr><td>2</td><td>(60, −6)</td><td>(316, 140)</td></tr><tr><td>3</td><td>(44, 74)</td><td>(320, 209)</td></tr><tr><td>4</td><td>(26, 169)</td><td>(324, 288)</td></tr><tr><td>5</td><td>(4, 281)</td><td>(329, 377)</td></tr><tr><td>6</td><td>(−22, 418)</td><td>(335, 480)</td></tr></tbody></table>
+        <table><caption>Plum</caption><thead><tr><th>Floor</th><th>Left</th><th>Right</th></tr></thead><tbody><tr><td>1</td><td>(−70, −97)</td><td>(159, 26)</td></tr><tr><td>2</td><td>(−75, 74)</td><td>(157, 168)</td></tr><tr><td>3</td><td>(−80, 248)</td><td>(156, 312)</td></tr><tr><td>4</td><td>(−85, 427)</td><td>(154, 460)</td></tr></tbody></table>
       </div>
-      <p class="caption">A close-up of the left side. The hatching stays between the windows.</p>
-    </figure>
+    </details>
+  </section>
+
+  <section id="windows" class="lesson" aria-labelledby="windows-title">
+    <div class="heading"><span class="num">08</span><h2 id="windows-title">Add the windows</h2></div>
+    <p class="goal">Each window has four parts. Finish one, then copy it.</p>
+    <div class="palette">
+      <span style="--c:#803B5B">#803B5B<small>Shadow, unlit glass</small></span>
+      <span style="--c:#221531">#221531<small>Frame</small></span>
+      <span style="--c:#FFDE76">#FFDE76<small>Lit glass, trim</small></span>
+    </div>
+    <ol class="steps cols-3">
+      <li>
+        <img src="assets/tutorials/sunset/step-window-1.webp" width="900" height="600" loading="lazy" alt="A close-up of a dark shape on the wall between two ledges.">
+        <h3>Draw the shadow</h3>
+        <p>On the third floor down, draw a four-sided shadow for the window with no stroke. Its sides follow the wall, and its top and bottom slope with the ledges.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-window-2.webp" width="900" height="600" loading="lazy" alt="A dark window frame over the shadow.">
+        <h3>Draw the frame</h3>
+        <p>Draw a slightly smaller dark shape on top, moved up and to the right so the shadow shows on the left and below. In this window, its corners are (320, 221), (345, 233), (345, 267) and (318, 255).</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-window-3.webp" width="900" height="600" loading="lazy" alt="Two yellow panes inside the frame.">
+        <h3>Add two panes</h3>
+        <p>Draw two tall panes inside the frame with no stroke, leaving a dark bar between them. Use the lit color for windows with their lights on, and the shadow color for the rest.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-window-4.webp" width="900" height="600" loading="lazy" alt="A yellow strip across the top of the window.">
+        <h3>Add the trim</h3>
+        <p>Draw a thin strip of light trim across the top of the frame, a little wider than the frame, with a 1 px dark outline.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-window-5.webp" width="900" height="900" loading="lazy" alt="Six floors of three windows, some lit and some dark.">
+        <h3>Fill the wall</h3>
+        <p>Copy the window until each floor has three. Use <b>Free Transform</b> in <b>Distort</b> mode to drag the corners of each copy to fit its floor. Light some of the windows and leave the others dark.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section id="balconies" class="lesson" aria-labelledby="balconies-title">
+    <div class="heading"><span class="num">09</span><h2 id="balconies-title">Add the balconies</h2></div>
+    <p class="goal">Balconies go on every other floor: the second, fourth and sixth from the top.</p>
+    <div class="palette">
+      <span style="--c:#803B5B">#803B5B<small>Balcony</small></span>
+      <span style="--c:#FFDE76">#FFDE76<small>Rail</small></span>
+      <span style="--c:#221531">#221531<small>Outline and posts</small></span>
+    </div>
+    <ol class="steps cols-3">
+      <li>
+        <img src="assets/tutorials/sunset/step-balcony-1.webp" width="900" height="600" loading="lazy" alt="A dark balcony across the bottom of one floor.">
+        <h3>Draw the balcony</h3>
+        <p>Draw a shadow-colored strip across the bottom of the floor with a 2 px dark outline. Make it slightly wider than the wall.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-balcony-2.webp" width="900" height="600" loading="lazy" alt="A yellow rail above the balcony.">
+        <h3>Add the rail</h3>
+        <p>Draw a thin strip of light trim across the windows, a little above the balcony, with a 1 px dark outline.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-balcony-3.webp" width="900" height="600" loading="lazy" alt="Short dark posts join the rail to the balcony.">
+        <h3>Add the posts</h3>
+        <p>Draw 13 short, dark posts between the rail and the balcony, evenly spaced along the wall. Repeat on the other two floors.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section id="street" class="lesson" aria-labelledby="street-title">
+    <div class="heading"><span class="num">10</span><h2 id="street-title">Finish the street</h2></div>
+    <p class="goal">Build the other walls with the steps you used for the peach building. Their coordinates are at the end of section 7.</p>
+    <div class="palette">
+      <span style="--c:#EA3C62">#EA3C62<small>Rose wall</small></span>
+      <span style="--c:#46B3AE">#46B3AE<small>Teal wall</small></span>
+      <span style="--c:#3F2956">#3F2956<small>Rose and teal shadow</small></span>
+      <span style="--c:#8C315B">#8C315B<small>Plum wall</small></span>
+      <span style="--c:#4A2154">#4A2154<small>Plum shadow</small></span>
+      <span style="--c:#FC775A">#FC775A<small>Plum trim</small></span>
+    </div>
+    <ol class="steps cols-2">
+      <li>
+        <img src="assets/tutorials/sunset/step-street-1.webp" width="700" height="612" loading="lazy" alt="A rose building overlaps the left side of the peach one.">
+        <h3>Add the rose building</h3>
+        <p>Draw the rose wall in front of the peach one. It has six floors with four windows on each, and balconies on the second, fourth and sixth floors. Its shadows are a darker purple.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-street-2.webp" width="700" height="612" loading="lazy" alt="A plum building with orange trim at the left edge.">
+        <h3>Add the plum building</h3>
+        <p>Draw the plum wall in front, at the edge of the stage. It has four floors with two windows on each, and balconies on the second and fourth floors. Use orange for its trim and lit windows.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-street-3.webp" width="700" height="612" loading="lazy" alt="Matching peach, teal and plum buildings on the right.">
+        <h3>Mirror the street</h3>
+        <p>Copy all three buildings to a new layer called <b>East balconies</b>. Flip them horizontally, move them to the right side of the stage and change the rose wall to teal. To check a corner, subtract its left-side x coordinate from 1280. The y stays the same.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-street-4.webp" width="1200" height="525" loading="lazy" alt="The whole street, with the train and sun in the middle.">
+        <h3>Vary the windows</h3>
+        <p>Change which windows are lit, so the two sides don’t look identical. Hide the guides and check that all three train cars are still visible.</p>
+      </li>
+    </ol>
+  </section>
+
+  <section id="shade" class="lesson" aria-labelledby="shade-title">
+    <div class="heading"><span class="num">11</span><h2 id="shade-title">Shade the walls</h2></div>
+    <p class="goal">Hatching darkens the nearest walls, and a dotted brush adds color to the farthest ones.</p>
+    <div class="palette">
+      <span style="--c:#190D2A">#190D2A<small>Hatching</small></span>
+      <span style="--c:#FC3469">#FC3469<small>Screen tone</small></span>
+    </div>
+    <ol class="steps cols-2">
+      <li>
+        <img src="assets/tutorials/sunset/step-shade-1.webp" width="900" height="600" loading="lazy" alt="Short diagonal lines in two columns on the plum wall.">
+        <h3>Draw the hatching</h3>
+        <p>Add a layer called <b>Hatching</b> above the buildings. With the Line tool, draw short diagonal lines on the plum wall, 2 px thick at 60% opacity. Make two columns, from x 34 to 55 and from x 134 to 147, with a line every 12 px. They sit beside the windows without crossing the glass. Mirror them on the right.</p>
+      </li>
+      <li>
+        <img src="assets/tutorials/sunset/step-shade-2.webp" width="900" height="600" loading="lazy" alt="A stroke of pink dots down the peach wall.">
+        <h3>Add the screen tone</h3>
+        <p>Add a layer called <b>Screen Tone</b>. Choose the <b>Ink Brush</b> with <b>Bitmap brush</b> off, and pick the <b>Screen Tone</b> preset. Set the size to 68 px and the color to 59% opacity. Paint one stroke down the peach wall from (328, 168) to (373, 505), then do the same on the right.</p>
+      </li>
+    </ol>
   </section>
   <section id="print" aria-labelledby="print-title">
     <div>
-      <div class="heading"><span class="num">06</span><h2 id="print-title">Add the print effect</h2></div>
+      <div class="heading"><span class="num">12</span><h2 id="print-title">Add the print effect</h2></div>
       <p>Add an empty layer called <b>Newsprint</b> at the top. Right-click its name in the Timeline and enable <b>Adjustment Layer</b>. With that layer active and nothing selected on the stage, open <b>Window › Behaviors</b>. New adjustment layers start with a <b>Blur</b> effect, so select it and click <b>Remove</b>. Then choose <b>Add Effect › Comic Print</b>.</p>
       <p>Use the settings below, then look at the train at 100% zoom. If the dots make its windows hard to see, lower <b>Amount</b> until you can count all six in each car.</p>
       <table aria-label="Comic Print settings">
