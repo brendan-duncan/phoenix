@@ -2,6 +2,15 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.32.0
+
+- See frame boundaries more clearly with subtle timeline ticks, sharper playback controls and taller audio tracks
+- Drag volume envelope points directly on a sound track. In Edit Envelope, line up fades with the animation and scroll through a zoomed waveform
+- Edit stereo channels together by default, or adjust them independently and copy either envelope to the other channel
+- Edit a symbol in place without a ghost image. The surrounding scene stays on its original frame as you scrub the symbol
+- Selection outlines follow rotated and skewed artwork. Registration marks stay small inside scaled symbols
+- [Draw a city at sunset](https://phoenixanimate.com/tutorial-sunset.html) with perspective guides, ink and paint layers and comic print effects
+
 ## 0.30.1
 
 - Feathered strokes stay in place when you press or release the mouse on the stage
