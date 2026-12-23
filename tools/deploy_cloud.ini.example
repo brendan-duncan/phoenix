@@ -1,0 +1,12 @@
+; Copy to deploy_cloud.ini. Use a different SSH identity from the website.
+[server]
+host =
+user =
+key =
+
+[cloud]
+; Set two distinct DNS names under your control, without https://.
+host =
+play_host =
+; Certificate notifications
+email =

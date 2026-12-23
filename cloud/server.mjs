@@ -5,7 +5,7 @@
 //   node server.mjs dev                               run on this PC (cloud/dev-data)
 //   node server.mjs serve                             run in production (settings from the environment)
 //   node server.mjs import [--to HANDLE] FILE ...     add .phx/.fla/.swf/.svg/.eps/.ai files to an account
-//   node server.mjs set-password --handle H --password P
+//   node server.mjs set-password --handle H --password-stdin
 //   node server.mjs make-admin --handle H             make an account an admin
 //   node server.mjs invite [--email E] [--note N] [--days D] [--admin] [--no-send]
 //   node server.mjs fonts                             download the starter font library
@@ -15,7 +15,7 @@
 //   node server.mjs reset                             dev: delete all dev data
 //
 // A server with no accounts makes the admin @phoenix: password "animate" in
-// dev; in production PHOENIX_CLOUD_ADMIN_PASSWORD, or a random one it prints.
+// dev; in production set PHOENIX_CLOUD_ADMIN_PASSWORD before first startup.
 // Commands other than serve read cloud/dev.env and work on the dev data
 // unless PHOENIX_CLOUD_MODE=production is set.
 
@@ -158,10 +158,18 @@ async function importFiles(args) {
 }
 
 async function setPassword(args) {
+  if (args.includes('--password-stdin') && process.stdin.isTTY) {
+    throw new Error('Pipe the password from a private source or use the deploy tool prompt.');
+  }
+  if (toolMode() === 'production' && args.includes('--password')) {
+    throw new Error('Use --password-stdin to keep production passwords out of command logs.');
+  }
   const { config, store } = open();
   await ensureDefaultAdmin(store, config);
   const user = findAccount(store, option(args, '--handle') ?? '');
-  const password = option(args, '--password');
+  const password = args.includes('--password-stdin')
+    ? fs.readFileSync(0, 'utf8').replace(/\r?\n$/, '')
+    : option(args, '--password');
   if (!user) {
     throw new Error('set-password needs --handle of an existing account');
   }

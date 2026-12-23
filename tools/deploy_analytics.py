@@ -1,24 +1,9 @@
 #!/usr/bin/env python3
-"""Copies the site analytics collector to the server that hosts phoenixanimate.com.
+"""Publish the analytics collector using the website deployment identity.
 
   python tools/deploy_analytics.py [--no-restart] [--dry-run]
 
-Uploads analytics/collector/ (server.mjs, lib/, dashboard/, the systemd unit
-and the Apache lines) to /home/admin/phoenix-analytics, then restarts the
-phoenix-analytics service if it is installed. The data/ folder there, which
-holds the database and the location database, is never touched.
-
-The server, its user and the SSH key come from tools/deploy_site.ini, the same
-file tools/deploy_site.py uses. The folder can be changed with an optional
-section:
-
-  [analytics]
-  dir = /home/admin/phoenix-analytics
-
-Restarting is the default: the dashboard page is read from disk per request,
-but the query code only reloads on restart, so an upload without a restart
-serves a new page against old APIs. First-time setup (Node, the location
-database, the password, the systemd unit and Apache) is in analytics/README.md.
+See analytics/README.md for initial setup. The service has separate data storage.
 """
 
 import argparse
@@ -31,22 +16,23 @@ import tarfile
 import time
 from pathlib import Path
 
+import deploy_files
+
 ROOT = Path(__file__).resolve().parents[1]
 COLLECTOR = ROOT / "analytics" / "collector"
 CONFIG = Path(__file__).resolve().with_name("deploy_site.ini")
 SERVICE = "phoenix-analytics"
-DEFAULT_DIR = "/home/admin/phoenix-analytics"
+DEFAULT_DIR = "/opt/phoenix-analytics"
 
 # What goes up from analytics/collector/. Everything else there (data/ from a
 # local run, for one) stays on this machine.
 FILES = ["server.mjs", "phoenix-analytics.service", "apache.conf", "lib", "dashboard"]
-SKIP_NAMES = {".DS_Store", "Thumbs.db", "desktop.ini"}
 
 
 def load_config():
     if not CONFIG.exists():
         sys.exit(f"No {CONFIG}; run tools/deploy_site.py once to write it, then fill in host and key.")
-    parser = configparser.ConfigParser()
+    parser = configparser.ConfigParser(interpolation=None)
     parser.read(CONFIG, encoding="utf-8")
     server = parser["server"] if parser.has_section("server") else {}
     config = {name: server.get(name, "").strip() for name in ("host", "user", "key")}
@@ -57,10 +43,11 @@ def load_config():
         sys.exit(f"No key file at {config['key']}")
     section = parser["analytics"] if parser.has_section("analytics") else {}
     folder = (section.get("dir", "") or DEFAULT_DIR).strip().rstrip("/")
-    # A home folder's subfolder, never the home folder itself or the web root.
+    # Accept explicit legacy home subdirectories during migration.
     parts = folder.split("/")
-    if not folder.startswith("/home/") or len(parts) < 4 or any(p in ("", ".", "..") for p in parts[1:]):
-        sys.exit(f"[analytics] dir should be a folder inside a home folder, not {folder}")
+    if folder != DEFAULT_DIR and (not folder.startswith("/home/") or len(parts) < 4 or
+                                  any(p in ("", ".", "..") for p in parts[1:])):
+        sys.exit(f"Choose {DEFAULT_DIR} or a subdirectory of a home folder.")
     config["dir"] = folder
     return config
 
@@ -68,10 +55,9 @@ def load_config():
 def collector_files():
     for name in FILES:
         path = COLLECTOR / name
+        deploy_files.check_path(path)
         if path.is_dir():
-            for child in sorted(path.rglob("*")):
-                if child.is_file() and child.name not in SKIP_NAMES:
-                    yield child
+            yield from deploy_files.source_files(path, deploy_files.APPLICATION)
         elif path.is_file():
             yield path
         else:
@@ -88,12 +74,12 @@ def make_archive(files):
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as archive:
         for path in files:
-            archive.add(path, arcname=path.relative_to(COLLECTOR).as_posix(), filter=normalize)
+            archive.add(path, arcname=path.relative_to(COLLECTOR).as_posix(), filter=normalize, recursive=False)
     return data.getvalue()
 
 
 def ssh_options(config):
-    return ["-i", config["key"], "-o", "ConnectTimeout=20"]
+    return ["-i", config["key"], "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=20"]
 
 
 def run(cmd):
@@ -129,13 +115,12 @@ def main():
     print(f"Uploading {len(archive) / 1e3:.0f} KB...")
     run(["scp", *ssh_options(config), str(local), f"{target}:{remote_archive}"])
 
-    # lib/ and dashboard/ are replaced whole, so files removed here go away
-    # there too; data/ is left alone.
+    # The private state directory is separate from the application.
     q = shlex.quote
     folder = q(config["dir"])
     steps = [
         "set -e",
-        f"mkdir -p {folder}/data",
+        f"mkdir -p {folder}",
         f"rm -rf {folder}/lib {folder}/dashboard",
         f"tar -xzf {q(remote_archive)} -C {folder}",
         f"rm -f {q(remote_archive)}",

@@ -85,6 +85,7 @@ say "User and folders"
 id -u phoenix-cloud >/dev/null 2>&1 || useradd --system --home-dir "$DATA" --shell /usr/sbin/nologin phoenix-cloud
 install -d -m 755 -o root -g root "$BASE" "$BASE/bin" "$BASE/releases" "$BASE/editors" "$BASE/phoenix-builds"
 install -d -m 750 -o phoenix-cloud -g phoenix-cloud "$DATA" "$DATA/home" "$DATA/backups"
+chmod 700 "$DATA/backups"
 install -m 755 "$HERE/phoenix-cloud-admin" "$BASE/bin/phoenix-cloud-admin"
 ln -sfn "$BASE/bin/phoenix-cloud-admin" /usr/local/bin/phoenix-cloud-admin
 # Until a Phoenix is installed (deploy --phoenix) there is none, and the
@@ -94,8 +95,8 @@ say "Settings ($ENV_FILE)"
 if [ -f "$ENV_FILE" ]; then
   echo "kept as it is"
 else
-  ADMIN_PASSWORD=$(head -c 18 /dev/urandom | base64 | tr -d '/+=' | head -c 20)
-  umask 027
+  ADMIN_PASSWORD=$(node -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("hex"))')
+  umask 077
   cat > "$ENV_FILE" <<EOF
 # Phoenix Cloud's settings (cloud/README.md lists them all). Read by the
 # service at start: sudo phoenix-cloud-admin restart after a change.
@@ -120,14 +121,14 @@ HOME=$DATA/home
 # PHOENIX_CLOUD_SMTP_PORT=587
 # PHOENIX_CLOUD_SMTP_USER=
 # PHOENIX_CLOUD_SMTP_PASSWORD=
-# PHOENIX_CLOUD_MAIL_FROM=Phoenix Cloud <no-reply@phoenixanimate.com>
+# PHOENIX_CLOUD_MAIL_FROM=Phoenix Cloud <no-reply@example.org>
 # PHOENIX_CLOUD_MAIL_REPLY_TO=
 EOF
   umask 022
   chown root:phoenix-cloud "$ENV_FILE"
   chmod 640 "$ENV_FILE"
-  echo "written; the first admin is @phoenix with the password $ADMIN_PASSWORD"
-  echo "(it is also in $ENV_FILE; change it after signing in)"
+  unset ADMIN_PASSWORD
+  echo "Initial administrator credentials saved in $ENV_FILE. See cloud/README.md for first login."
 fi
 
 say "Service"

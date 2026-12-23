@@ -1,0 +1,10 @@
+; Copy to deploy_site.ini and set your own SSH host, account and key path.
+[server]
+host =
+user =
+key =
+dir = /var/www/example.org
+url = https://example.org
+
+[analytics]
+dir = /opt/phoenix-analytics

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copies Phoenix's web editor to phoenixanimate.com/webeditor.
+"""Copies Phoenix's web editor to the configured website.
 
   python tools/web/deploy_web.py
 
@@ -37,9 +37,12 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import deploy_files
+
 CONFIG = ROOT / "tools" / "deploy_site.ini"
 FOLDER = "webeditor"
-SITE_URL = "https://phoenixanimate.com/" + FOLDER + "/"
+
 
 # The editor's folder may have its .htaccess (the headers, and the compressed
 # copies of the program); the modules it uses are enabled with it.
@@ -54,7 +57,7 @@ APACHE_CONF = """\
 def load_config():
     if not CONFIG.exists():
         sys.exit(f"No {CONFIG}: run tools/deploy_site.py once to make it, and fill it in.")
-    parser = configparser.ConfigParser()
+    parser = configparser.ConfigParser(interpolation=None)
     parser.read(CONFIG, encoding="utf-8")
     server = parser["server"] if parser.has_section("server") else {}
     config = {name: server.get(name, "").strip() for name in ("host", "user", "key", "dir")}
@@ -63,9 +66,10 @@ def load_config():
         sys.exit(f"{CONFIG} is missing: {', '.join(missing)}")
     if not Path(config["key"]).is_file():
         sys.exit(f"No key file at {config['key']}")
-    if not config["dir"].startswith("/var/www/") or config["dir"].rstrip("/") == "/var/www":
+    if not config["dir"].startswith("/var/www/") or any(p in ("", ".", "..") for p in config["dir"].rstrip("/").split("/")[3:]) or config["dir"].rstrip("/") == "/var/www":
         sys.exit(f"dir should be a site's folder under /var/www, not {config['dir']}")
     config["dir"] = config["dir"].rstrip("/")
+    config["url"] = server.get("url", "").strip().rstrip("/")
     return config
 
 
@@ -78,13 +82,13 @@ def make_archive(folder):
 
     data = io.BytesIO()
     with tarfile.open(fileobj=data, mode="w:gz") as archive:
-        for path in sorted(folder.iterdir()):
-            archive.add(path, arcname=path.name, filter=normalize)
+        for path in deploy_files.editor_files(folder):
+            archive.add(path, arcname=path.relative_to(folder).as_posix(), filter=normalize, recursive=False)
     return data.getvalue()
 
 
 def ssh_options(config):
-    return ["-i", config["key"], "-o", "ConnectTimeout=20"]
+    return ["-i", config["key"], "-o", "IdentitiesOnly=yes", "-o", "ConnectTimeout=20"]
 
 
 def run(cmd):
@@ -93,10 +97,10 @@ def run(cmd):
         sys.exit(f"Failed ({result.returncode}): {' '.join(cmd[:1])} ...")
 
 
-def missing_headers():
+def missing_headers(site_url):
     """The isolation headers the live page lacks, or None when it cannot be reached."""
     try:
-        request = urllib.request.Request(SITE_URL, method="HEAD")
+        request = urllib.request.Request(site_url, method="HEAD")
         with urllib.request.urlopen(request, timeout=20) as response:
             headers = response.headers
     except OSError:
@@ -125,7 +129,7 @@ def main():
     config = load_config()
     target = f"{config['user']}@{config['host']}"
     site = f"{config['dir']}/{FOLDER}"
-    files = sorted(path.name for path in package.iterdir())
+    files = [path.relative_to(package).as_posix() for path in deploy_files.editor_files(package)]
     print(f"{len(files)} files from {package} -> {target}:{site}")
     if args.dry_run:
         for name in files:
@@ -153,7 +157,7 @@ def main():
         f"if [ -d {q(site)} ]; then mv {q(site)} {q(old)}; fi",
         f"mv {q(remote_stage)} {q(site)}",
         f"rm -rf {q(old)} {q(remote_archive)}",
-        f"echo \"$(ls {q(site)} | wc -l) files in {site}\"",
+        f'echo "$(ls {q(site)} | wc -l) editor files"',
     ]
     if args.configure_apache:
         conf = "/etc/apache2/conf-available/phoenix-webeditor.conf"
@@ -168,15 +172,19 @@ def main():
     run(["ssh", *ssh_options(config), target, "; ".join(steps)])
     local.unlink()
 
-    missing = missing_headers()
+    if not config["url"]:
+        print("Done. Set [server] url to enable the live header check.")
+        return 0
+    site_url = config["url"] + "/" + FOLDER + "/"
+    missing = missing_headers(site_url)
     if missing is None:
-        print(f"Done. Could not reach {SITE_URL} to check its headers.")
+        print(f"Done. Could not reach {site_url} to check its headers.")
     elif missing:
-        print(f"Done, but {SITE_URL} does not send {', '.join(missing)}: the editor will not start.\n"
+        print(f"Done, but {site_url} does not send {', '.join(missing)}: the editor will not start.\n"
               "Run again with --configure-apache to set them in Apache's configuration.")
         return 1
     else:
-        print(f"Done: {SITE_URL}")
+        print(f"Done: {site_url}")
     return 0
 
 

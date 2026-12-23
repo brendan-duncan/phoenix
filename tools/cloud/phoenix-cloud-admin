@@ -186,6 +186,7 @@ case "$command" in
     journalctl -u "$SERVICE" -f
     ;;
   backup)
+    umask 077
     name="cloud-$(stamp).db"
     # VACUUM INTO: a consistent copy while the service runs.
     sudo -u phoenix-cloud node --disable-warning=ExperimentalWarning -e '
@@ -194,7 +195,8 @@ case "$command" in
       new DatabaseSync(process.argv[1]).exec("VACUUM INTO " + q + process.argv[2].replaceAll(q, q + q) + q);
     ' "$DATA/cloud.db" "$DATA/backups/$name"
     gzip -f "$DATA/backups/$name"
-    out="/tmp/$name.gz"
+    chmod 600 "$DATA/backups/$name.gz"
+    out=$(mktemp "/tmp/cloud-XXXXXXXXXX.db.gz")
     cp "$DATA/backups/$name.gz" "$out"
     chown "${SUDO_USER:-root}" "$out"
     chmod 600 "$out"

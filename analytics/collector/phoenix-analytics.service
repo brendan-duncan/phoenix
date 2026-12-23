@@ -1,10 +1,4 @@
-# systemd unit for the Phoenix analytics collector. Install:
-#   sudo cp ~/phoenix-analytics/phoenix-analytics.service /etc/systemd/system/
-#   sudo systemctl daemon-reload && sudo systemctl enable --now phoenix-analytics
-#
-# Resource limits keep a flood (or a bug) from taking Apache or the other
-# services on the host down with it: past MemoryHigh the kernel reclaims hard,
-# past MemoryMax only this service is OOM-killed, and systemd restarts it.
+# Install as described in analytics/README.md.
 
 [Unit]
 Description=Phoenix analytics collector
@@ -12,11 +6,16 @@ After=network.target
 
 [Service]
 Type=simple
-User=admin
-WorkingDirectory=/home/admin/phoenix-analytics
+User=phoenix-analytics
+Group=phoenix-analytics
+UMask=0077
+StateDirectory=phoenix-analytics
+StateDirectoryMode=0700
+WorkingDirectory=/opt/phoenix-analytics
 ExecStart=/usr/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=64 server.mjs
 Environment=NODE_ENV=production
-Environment=ANALYTICS_DATA_DIR=/home/admin/phoenix-analytics/data
+Environment=ANALYTICS_DATA_DIR=/var/lib/phoenix-analytics
+EnvironmentFile=-/etc/phoenix-analytics.env
 Environment=ANALYTICS_PORT=8791
 Restart=always
 RestartSec=5
@@ -27,7 +26,10 @@ Nice=10
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/home/admin/phoenix-analytics/data
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
 
 [Install]
 WantedBy=multi-user.target

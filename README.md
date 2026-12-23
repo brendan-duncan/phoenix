@@ -19,9 +19,15 @@ Download either edition for Windows x64, macOS on Apple silicon, or Linux x64. Y
 
 Phoenix reads and writes FLA files and XFL folders used by Adobe Animate. Older binary FLA files (Adobe Flash CS4 and earlier) are import-only. Some content may change or be lost when saving, so keep the original and review the [known limitations](docs/fla-format.md#known-gaps-and-traps). For projects that use Phoenix-specific features, save a copy in the native [`.phx` format](docs/phx-format.md).
 
+## Self-hosting
+
+[Run Phoenix Cloud](cloud/README.md) locally or on your own server. The [website analytics collector](analytics/README.md) is optional.
+
 ## Contributing
 
 ### Report a bug
+
+For security issues, follow the [private reporting instructions](SECURITY.md).
 
 Choose **Help > Report a Bug** in Phoenix to fill in your version and operating system automatically, or use the [online report form](https://cloud.phoenixanimate.com/report). Include steps to reproduce the problem, what you expected, and what happened.
 

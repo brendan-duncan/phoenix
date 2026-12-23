@@ -3,7 +3,7 @@
 
 import { addCookie, HttpError, parseCookies, serializeCookie } from './http.mjs';
 import { hashToken, newId, newToken, sameSecret } from './ids.mjs';
-import { hashPassword } from './passwords.mjs';
+import { hashPassword, passwordProblem } from './passwords.mjs';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
@@ -146,26 +146,24 @@ export function findAccount(store, handleOrEmail) {
 }
 
 /**
- * On a server with no accounts at all, the admin account @phoenix. In dev
- * its password is "animate"; in production it is PHOENIX_CLOUD_ADMIN_PASSWORD,
- * or a random one printed once, since "animate" is no secret in a public
- * repository and anyone could sign in with it before you.
+ * Create the first account only on an empty store. Never log credentials.
+ * A configured server can drop its bootstrap secret after the first login.
  */
 export async function ensureDefaultAdmin(store, config) {
   if (store.get('SELECT 1 FROM users LIMIT 1')) {
     return null;
   }
-  const given = config.mode === 'dev' ? null : config.adminPassword;
-  const password = config.mode === 'dev' ? DEFAULT_ADMIN.password : (given ?? newToken().slice(0, 16));
+  const password = config.mode === 'dev' ? DEFAULT_ADMIN.password : config.adminPassword;
+  if (config.mode !== 'dev' && passwordProblem(password)) {
+    throw new Error('Set PHOENIX_CLOUD_ADMIN_PASSWORD in the protected environment file before first startup.');
+  }
   const user = createUser(store, {
     name: DEFAULT_ADMIN.name,
     isAdmin: true,
     passwordHash: await hashPassword(password),
-    passwordIsDefault: !given,
+    passwordIsDefault: true,
   });
-  console.log(given
-    ? `[cloud] made the admin account @${DEFAULT_ADMIN.name} with the password in PHOENIX_CLOUD_ADMIN_PASSWORD`
-    : `[cloud] made the admin account @${DEFAULT_ADMIN.name} with the password "${password}"; change it after signing in`);
+  console.log('[cloud] created the first administrator. Change the initial password after signing in.');
   return user;
 }
 

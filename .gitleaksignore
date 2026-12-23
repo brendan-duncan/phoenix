@@ -1,0 +1,3 @@
+# Vendored Zstandard SIMD shifts of data_key (not credentials).
+e7111d5391a36cfaf0f126ef609308add7b33abc:src/third_party/zstd/zstddeclib.c:generic-api-key:12349
+e7111d5391a36cfaf0f126ef609308add7b33abc:src/third_party/zstd/zstddeclib.c:generic-api-key:12398

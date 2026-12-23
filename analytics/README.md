@@ -1,17 +1,13 @@
 # Site analytics (self-hosted collector)
 
-Cookieless page views, guide reading stats and download counts for
-phoenixanimate.com. A small Node service on the web host stores them in SQLite
-and serves a password-protected dashboard. It has no dependencies, uses Node's
-built-in `node:sqlite`, and runs in about 60–100 MB of RAM. No cookie banner is
-needed and nothing goes to a third party. The public statement of what is
-collected is [website/privacy.html](../website/privacy.html); keep it in step with
-this file.
+This optional Node.js collector stores page views, guide reading statistics and
+download counts in SQLite. The dashboard requires a password. Review your
+[privacy notice](../website/privacy.html) and retention settings before enabling collection.
 
 | Path | Role |
 | --- | --- |
 | `phoenix_analytics.js` | Client script. Batches events and sends them with `sendBeacon` to `/a/collect`. |
-| `../website/assets/site.js` | Loads the client (`assets/analytics.js`) after it builds the page, on phoenixanimate.com only. |
+| `../website/assets/site.js` | Loads the client (`assets/analytics.js`) after it builds the page, only on configured hosts. |
 | `../tools/deploy_site.py` | Publishes the client as `assets/analytics.js` with the site, stamped with the commit. |
 | `collector/server.mjs` | The collector: ingest, safeguards, dashboard API, maintenance, CLI. |
 | `collector/lib/` | Storage (`store.mjs`), dashboard queries, validation and rate limits (`ingest.mjs`), UA parsing, geo lookup, auth. |
@@ -21,7 +17,7 @@ this file.
 | `../tools/deploy_analytics.py` | Uploads the collector to the server and restarts it. |
 | `tests/` | Unit tests, a client test in a fake page, and an end-to-end test that runs the real server. |
 
-The client only sends from `phoenixanimate.com` / `www.phoenixanimate.com`.
+The client only sends from hosts in its allowlist.
 `site.js` doesn't even load it anywhere else, so the guide opened from disk
 (`file://`), from a local server or from a mirror sends nothing. Visitors with
 Do Not Track or Global Privacy Control are skipped, and so are automated
@@ -46,91 +42,75 @@ browsers (`navigator.webdriver`). `?notrack` opts a browser out (remembered in
   result count and whether a result was chosen. Mail links record only that a
   mail link was clicked.
 
-Apache's own access logs (`/var/log/apache2/phoenixanimate-access.log`) still
-hold IPs, as for any site; the privacy page says so.
+Your reverse proxy may separately log IP addresses. Configure retention for those logs too.
 
 ## One-time server setup
 
-The collector runs on the same Lightsail host as the site, next to (and
-separate from) the TaosEngine collector: its own folder, port **8791**,
-database and service. Requires **Node 22.13 or newer** on the server (for
-`node:sqlite`); check with `node -v`. Below, `KEY` is the `.pem` path and `IP`
-the static IP, both as in `tools/deploy_site.ini`.
+The collector requires Node.js 22.13 or newer at `/usr/bin/node`. The following
+example uses Linux, systemd and Apache. Choose your own names and SSH identity.
+Keep website deployment access separate from Cloud administration.
 
-1. **Upload the collector (from your PC):**
-   ```powershell
-   python tools/deploy_analytics.py
-   ```
-   This creates `/home/admin/phoenix-analytics/` with `data/` inside. It
-   reports that the service isn't installed yet; that's expected the first time.
-2. **Get the location database** (on the server, `ssh -i KEY admin@IP`; city
-   level: about 85 MB download, 240 MB on disk, ~30 s to build, ~115 MB RAM
-   while building):
-   ```sh
-   cd ~/phoenix-analytics && node --disable-warning=ExperimentalWarning --max-old-space-size=64 server.mjs update-geo
-   ```
-   `update-geo country` builds the small country-only database (~24 MB)
-   instead. To save the download, copying the TaosEngine collector's file works
-   too: `cp ~/taos-analytics/data/geo.db ~/phoenix-analytics/data/`.
-3. **Set the dashboard password** (user `admin`; prompts twice, at least 10 characters):
-   ```sh
-   cd ~/phoenix-analytics && node --disable-warning=ExperimentalWarning server.mjs set-password
-   ```
-4. **Install the service:**
-   ```sh
-   sudo cp ~/phoenix-analytics/phoenix-analytics.service /etc/systemd/system/
-   sudo systemctl daemon-reload && sudo systemctl enable --now phoenix-analytics
-   curl -s http://127.0.0.1:8791/health        # → {"ok":true}
-   ```
-5. **Update Apache.** Back up the :443 vhost, then paste the contents of
-   `collector/apache.conf` inside `<VirtualHost *:443>`, after `DocumentRoot`:
-   ```sh
-   sudo cp /etc/apache2/sites-available/phoenixanimate-le-ssl.conf ~/phoenixanimate-le-ssl.conf.bak
-   sudo a2enmod proxy proxy_http           # already on for TaosEngine; harmless
-   sudo nano /etc/apache2/sites-available/phoenixanimate-le-ssl.conf
-   sudo apache2ctl configtest && sudo systemctl reload apache2
-   curl -s -o /dev/null -w "%{http_code}\n" -X POST https://phoenixanimate.com/a/collect   # → 204
-   curl -s -o /dev/null -w "%{http_code}\n" https://phoenixanimate.com/a/dashboard/        # → 401
-   curl -sI https://phoenixanimate.com/download/Phoenix-win-x64-Setup.exe | grep -i location   # still → GitHub
-   ```
-   The lines to paste:
-   ```apache
-   <Location "/a/">
-       ProxyPass        "http://127.0.0.1:8791/" timeout=10
-       ProxyPassReverse "http://127.0.0.1:8791/"
-       LimitRequestBody 65536
-   </Location>
-   ```
-   They don't conflict with the `/updates/` and `/download/` RewriteRules: those
-   rules are anchored to their own prefixes, so a request for `/a/...` never
-   matches them and goes on to the proxy, and `/updates/` and `/download/` never
-   reach the proxy. Leave the rules as they are. Only a future catch-all
-   RewriteRule would need `RewriteRule ^/a/ - [L]` in front of it. Don't put a
-   folder named `a` in `website/`; the proxy would hide it.
-6. **Deploy the site** so pages load the client:
-   ```powershell
-   python tools/deploy_site.py
-   ```
-7. **Open the dashboard** at <https://phoenixanimate.com/a/dashboard/>, open a
-   guide page in another browser tab, and watch it under **Realtime**.
+1. Copy [deploy_site.ini.example](../tools/deploy_site.ini.example) to
+   `tools/deploy_site.ini`. Enter the SSH connection details, web root and
+   public HTTPS URL. Use a dedicated site publisher with write access to the
+   web root and collector code. Run the following on the server as an
+   administrator, replacing `site-publisher` with that existing account.
 
-A monthly cron job (`crontab -e` as `admin`) keeps the location database current:
-`0 4 2 * * cd /home/admin/phoenix-analytics && /usr/bin/node --disable-warning=ExperimentalWarning --max-old-space-size=64 server.mjs update-geo`.
-(If the TaosEngine collector's cron runs at 04:00 on the 2nd too, put this one at
-04:30.) The running collector notices the new file within an hour.
+   ```sh
+   sudo useradd --system --user-group --no-create-home --home /var/lib/phoenix-analytics --shell /usr/sbin/nologin phoenix-analytics
+   sudo install -d -m 755 -o site-publisher /opt/phoenix-analytics
+   sudo install -d -m 700 -o phoenix-analytics -g phoenix-analytics /var/lib/phoenix-analytics
+   ```
 
-**Updating the collector:** `python tools/deploy_analytics.py` (uploads and
-restarts; `--no-restart` uploads only, `--dry-run` lists the files).
-**Updating the client:** `python tools/deploy_site.py`.
-**Logs:** `journalctl -u phoenix-analytics -n 100`.
-**Backups:** the whole state is `data/analytics.db`. Copy it with
-`sqlite3 data/analytics.db ".backup backup.db"`, or stop the service and copy the file.
-The database schema migrates itself when the service starts.
+2. Run `python tools/deploy_analytics.py --no-restart` from the checkout.
+   On the server, initialize the dashboard password and optional location database
+   as the service user. Keep the data outside the published folders.
+
+   ```sh
+   cd /opt/phoenix-analytics
+   sudo -u phoenix-analytics env ANALYTICS_DATA_DIR=/var/lib/phoenix-analytics node server.mjs set-password
+   sudo -u phoenix-analytics env ANALYTICS_DATA_DIR=/var/lib/phoenix-analytics node server.mjs update-geo
+   ```
+
+3. Put `ANALYTICS_HOSTS=example.org,www.example.org` in a root-owned
+   `/etc/phoenix-analytics.env`, using your own domains. Keep the listener on
+   loopback. Install the [service unit](collector/phoenix-analytics.service)
+   from a trusted checkout after reviewing it.
+
+   ```sh
+   sudo install -m 644 phoenix-analytics.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now phoenix-analytics
+   curl -fsS http://127.0.0.1:8791/health
+   ```
+
+4. Enable Apache's `proxy` and `proxy_http` modules. Add the
+   [proxy configuration](collector/apache.conf) to the HTTPS virtual host,
+   check it with `sudo apache2ctl configtest` and reload Apache. Confirm an
+   unauthenticated request to `https://example.org/a/dashboard/` returns 401.
+5. Change `ANALYTICS_HOSTS` in [site.js](../website/assets/site.js) and
+   `hosts` in [the client](phoenix_analytics.js) to match the collector.
+   Deploy with `python tools/deploy_site.py` and check the dashboard.
+
+For updates, `python tools/deploy_analytics.py --dry-run` lists the upload.
+The default deploy restarts the service. Allow the publisher to restart only
+that unit or use `--no-restart` and have an administrator restart it.
+Run `update-geo` monthly as the service user if you use location reports.
+
+### Existing installations and recovery
+
+Before changing accounts or paths, stop the collector and back up its unit,
+settings and complete data directory. Copy the data (including any SQLite
+sidecars) into the private state directory, set ownership to the service
+account and restrict access to that account. Set `[analytics] dir` in the
+ignored INI to the new **code** directory. Start the service and verify
+health, dashboard authentication and existing statistics. Keep the old copy
+private. If verification fails, stop the service and restore the original unit,
+paths and data before restarting. Keep regular backups outside the web root.
 
 ## Safeguards
 
-Everything is bounded, so a flood costs a little CPU but can't exhaust memory or
-disk, or take down Apache or the other services on the host:
+The collector limits resource use at several stages.
 
 | Layer | Limit | Adjustable in Admin |
 | --- | --- | --- |
@@ -138,7 +118,7 @@ disk, or take down Apache or the other services on the host:
 | Global request rate | 200 requests/s (burst 400); excess gets `429` without the body being read | yes |
 | Request size | 16 KB, at most 30 events per request, 16 properties per event | no |
 | Bots | UA patterns (crawlers, headless, curl, …) are dropped and counted | no |
-| Origin | the payload host and `Origin` header must be phoenixanimate.com or www.phoenixanimate.com | no |
+| Origin | the payload host and `Origin` header must match allowed hosts | no |
 | Per-IP rate | 120 events/min; an IP that keeps hitting the limit is ignored for 15 min | yes |
 | Global event rate | 3000 events/min across all IPs, which bounds a rotating-IP flood | yes |
 | Daily cap | 200,000 stored events per UTC day | yes |
@@ -254,6 +234,5 @@ collector on a random port with a temporary data folder.
 
 Collector environment variables: `ANALYTICS_BIND` (default `127.0.0.1`),
 `ANALYTICS_PORT` (default `8791`), `ANALYTICS_DATA_DIR` (default
-`collector/data`, ignored by git), `ANALYTICS_HOSTS` (default
-`phoenixanimate.com,www.phoenixanimate.com`) and `ANALYTICS_TRUST_PROXY` (`0`
+`collector/data`, ignored by git), `ANALYTICS_HOSTS` (comma-separated hostnames) and `ANALYTICS_TRUST_PROXY` (`0`
 to ignore X-Forwarded-For).

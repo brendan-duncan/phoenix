@@ -7,7 +7,7 @@ service with no dependencies beyond Node itself (22.13 or newer, for
 document bytes, and Phoenix itself, run with no window, to make new
 documents and convert uploads.
 
-It runs on this PC first. Nothing here needs a remote server yet.
+You can run Phoenix Cloud locally or [host your own service](#running-it-on-a-server).
 
 ## Running it locally
 
@@ -16,11 +16,10 @@ python tools/web/build_web.py                # the web editor, once (for Edit an
 node cloud/server.mjs dev                    # http://localhost:8792
 ```
 
-Sign in as **phoenix** with the password **animate**: a server with no
-accounts makes this admin account, and the dashboard asks you to choose
-your own password until you do. That password is only for `dev`; in
-production the first admin's password is `PHOENIX_CLOUD_ADMIN_PASSWORD`,
-or a random one the server prints once when it makes the account. Anyone can register an account; what it is
+For local development only, sign in as **phoenix** with the password
+**animate**. Keep the development server on loopback and use a fresh data
+directory for production. Production requires a private initial password
+when creating the first administrator. Anyone can register an account; what it is
 then (ready, waiting for its email address to be confirmed, or waiting for
 an admin to unlock it, the default) is an admin setting.
 
@@ -61,9 +60,9 @@ with the redirect URIs `http://localhost:8792/api/auth/callback/google` and
 | Command | Does |
 |---|---|
 | `dev` | Runs on this PC. |
-| `serve` | Runs in production; needs `PHOENIX_CLOUD_DATA` and `PHOENIX_CLOUD_URL`. |
+| `serve` | Requires `PHOENIX_CLOUD_DATA`, `PHOENIX_CLOUD_URL` and `PHOENIX_CLOUD_PLAY_URL` in production. |
 | `import [--to NAME] FILE ...` | Adds files to an account (default @phoenix), converted by Phoenix. |
-| `set-password --handle NAME --password P` | Sets an account's password (for when no admin can sign in). |
+| `set-password --handle NAME --password-stdin` | Reads a password from a private pipe. For interactive recovery, use the deployment tool below. |
 | `make-admin --handle NAME` | Makes an account an admin (and unlocks it). |
 | `invite [--email E] [--note N] [--days D] [--admin]` | Prints an invite link: whoever registers from it is let in at once. |
 | `gc` | Deletes stored chunks that no revision uses. |
@@ -82,7 +81,7 @@ From the environment (or `cloud/dev.env`):
 | `PHOENIX_CLOUD_MODE` | `production` for `serve`, `dev` otherwise |
 | `PHOENIX_CLOUD_URL` | `http://localhost:8792`; the address people use (`serve` needs an `https://` one) |
 | `PHOENIX_CLOUD_PLAY_URL` | `http://127.0.0.1:8793`; the play origin (`serve` needs an `https://` one) |
-| `PHOENIX_CLOUD_ADMIN_PASSWORD` | the first admin's password on a new production server; random and printed when unset |
+| `PHOENIX_CLOUD_ADMIN_PASSWORD` | required only when creating the first production account. Setup generates it privately |
 | `PHOENIX_CLOUD_PORT`, `_PLAY_PORT`, `_BIND` | `8792`, port + 1, `127.0.0.1` |
 | `PHOENIX_CLOUD_DATA` | `cloud/dev-data` (required in production) |
 | `PHOENIX_CLOUD_EDITOR` | `build-wasm32/webeditor` |
@@ -391,27 +390,75 @@ Files are kept in the data folder under `bugs/`.
 
 ## Running it on a server
 
-`tools/deploy_cloud.py` sets up a Debian or Ubuntu server and deploys to it;
-the server, the SSH key and the two names (the service's, and the play
-origin's) are in `tools/deploy_cloud.ini`, which the first run writes.
+Use a Debian or Ubuntu server with SSH access and a dedicated Cloud deployment
+identity authorized to administer this installation. Use a different account
+and key for publishing the website. The Cloud installer needs sudo.
 
-- `setup` (once): Node 22, the libraries Phoenix needs, the user
-  `phoenix-cloud`, `/opt/phoenix-cloud` (releases), `/var/lib/phoenix-cloud`
-  (data), `/etc/phoenix-cloud.env` (settings, with a random first admin
-  password), the systemd service `phoenix-cloud` (with a memory ceiling of
-  70% of the server's), a site for Apache or nginx proxying both names to
-  ports 8792 and 8793, and a Let's Encrypt certificate for both.
-- `deploy` runs the tests, sends `cloud/` and Phoenix's templates and
-  tutorials as a new release, and makes it current if the service answers
-  with it (otherwise the release before comes back). `--editor` also sends
-  `build-wasm32/webeditor`; `--phoenix release` (or a path) also sends
-  Phoenix's Linux AppImage, which is unpacked and run with no window for
-  new documents and conversions, then checked (`server.mjs check`).
-- `status`, `logs [-f]`, `restart`, `rollback`, `backup` (a copy of the
-  database, downloaded) and `cli COMMAND` (`server.mjs` there: `fonts`,
-  `check`, `invite`, `set-password`, `make-admin`, `gc`).
+1. Point **two distinct DNS names** at the server, one for the dashboard and
+   one for playback. Allow HTTPS and the HTTP challenge for certificate setup.
+   Keep the Node listeners on loopback.
+2. Copy [deploy_cloud.ini.example](../tools/deploy_cloud.ini.example) to
+   `tools/deploy_cloud.ini`. Fill in the SSH host, user and private key path,
+   the two DNS names without schemes, and a certificate contact address.
+   Store the key outside the checkout. Verify the server's SSH host key
+   through your provider before connecting.
+3. From a trusted checkout, run the following commands. Review the
+   [setup script](../tools/cloud/setup_server.sh) first. It installs Node.js,
+   the service account, systemd unit, proxy configuration and certificate.
 
-On the server, `sudo phoenix-cloud-admin` does the same (`tools/cloud/`).
+   ```sh
+   python tools/deploy_cloud.py setup
+   python tools/deploy_cloud.py deploy
+   python tools/deploy_cloud.py status
+   ```
+
+4. On the server, use a private administrative session to read
+   `PHOENIX_CLOUD_ADMIN_PASSWORD` from `/etc/phoenix-cloud.env`. Avoid
+   screen sharing and terminal logging. Sign in as **phoenix**, change the
+   password, enable two-step sign-in and store recovery codes offline.
+   Remove the initial password from the environment file after confirming
+   the new login. Restart the service to clear the old environment.
+   Existing databases with users start without the initial password.
+5. To enable conversion, add `--phoenix /path/to/Phoenix.AppImage` to
+   `deploy` using a trusted Linux build, or use `--phoenix release` with the
+   GitHub CLI. For browser editing, [build the editor](../docs/building.md#the-web-editor)
+   and add `--editor`. On desktop, set `PHOENIX_CLOUD_URL` to your HTTPS service URL.
+
+### Production checklist
+
+- [ ] Use separate development and production data directories. Protect the
+  environment file (root and service group only) and keep credentials out of Git.
+- [ ] Keep administrator two-step enforcement enabled. Test account recovery
+  and review registration policy before inviting people.
+- [ ] Set up your own OAuth and SMTP credentials if needed. Check both HTTPS
+  origins and verify conversion isolation with `python tools/deploy_cloud.py cli check`.
+- [ ] Review the files you deploy. In Git checkouts, add new source assets
+  to Git first. Tracked edits are included. Keep secrets outside asset trees.
+- [ ] Keep encrypted off-host copies of the database, document storage, fonts
+  and configuration. Test recovery periodically on an isolated machine.
+
+### Backups and updates
+
+`python tools/deploy_cloud.py backup` makes a compressed SQLite snapshot on
+the server and downloads it to the ignored `cloud-backups/` directory.
+This is a manual database backup. Schedule it privately and separately back up
+the data directory, especially `blobs/`, and the protected environment file.
+Avoid running garbage collection while taking a matching copy of the blobs.
+Treat backups as sensitive and restrict local access to the backup owner.
+
+Restore into a fresh, isolated directory with the service stopped. Decompress
+the database into `cloud.db`, restore the matching storage, and check
+`sqlite3 cloud.db 'PRAGMA integrity_check;'` returns `ok`. Restore ownership
+to the service account and verify sign-in and a sample document with external
+email disabled. Keep the original data until verification succeeds.
+
+For updates, `deploy` runs the tests and switches releases after upload.
+Use `status`, `logs`, `restart` and `rollback` for service operations.
+A code rollback does not restore the database. Back up before migrating it.
+
+For password recovery, run `python tools/deploy_cloud.py cli set-password --handle NAME`
+and use the hidden prompts. This requires the updated Cloud server. The tool
+sends the password over SSH on standard input to keep it out of command logs.
 
 ## Running parts on other machines
 

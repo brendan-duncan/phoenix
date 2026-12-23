@@ -125,7 +125,15 @@ describe('the watchdog', () => {
     const converter = new Converter({ ...config, phoenix: process.execPath });
     const dir = fs.mkdtempSync(path.join(server.dir, 'watch-'));
     fs.mkdirSync(path.join(dir, 'settings'));
-    const greedy = 'const a = []; setInterval(() => a.push(Buffer.alloc(10 * 1024 * 1024, 1)), 50);';
+    // Bound the test itself if the host blocks process accounting.
+    const greedy = `
+      const a = [];
+      const allocate = setInterval(() => {
+        a.push(Buffer.alloc(10 * 1024 * 1024, 1));
+        if (a.length === 15) clearInterval(allocate);
+      }, 50);
+      setTimeout(() => process.exit(a.length === 15 ? 1 : 2), 10000);
+    `;
     const started = Date.now();
     const { outOfMemory } = await converter.run(dir, ['-e', greedy]);
     assert.equal(outOfMemory, true);
