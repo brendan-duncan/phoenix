@@ -33,7 +33,9 @@ When submitting a pull request, describe the change and how you tested it. For a
 
 ## AI disclosure
 
-The developers used AI coding assistants, including Claude, to help write Phoenix's code, tests, and documentation.
+The developers used AI coding assistants, including Claude, to help write Phoenix's code, tests, and documentation. Some examples bundled with the Phoenix edition use AI-generated artwork; Phoenix Studio leaves them out.
+
+We respect artists and their work. Phoenix has no built-in AI, and it never sends your artwork anywhere to train AI. If you want help from an AI assistant, you can choose to connect one you run yourself. What it reads is then covered by its provider's terms. See [Your artwork and AI](https://phoenixanimate.com/ai-assistants.html#your-artwork) for details.
 
 ## License
 
