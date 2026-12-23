@@ -117,6 +117,7 @@ const NAV = [
 ];
 
 const ICONS = {
+  github: '<svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5a11.5 11.5 0 0 0-3.6 22.4c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.8.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.1.8 2.2v3.3c0 .3.2.7.8.6A11.5 11.5 0 0 0 12 .5z"/></svg>',
   mail: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg>',
   mastodon: '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21.3 13.9c-.3 1.5-2.6 3.2-5.3 3.5-1.4.2-2.8.3-4.2.3-2.4-.1-4.3-.6-4.3-.6v.7c.3 2.4 2.4 2.6 4.3 2.6 2 .1 3.8-.5 3.8-.5l.1 1.8s-1.4.7-3.9.9c-1.4.1-3.1 0-5.1-.6C2.4 21.3 1.6 16.5 1.5 11.6V7.7C1.5 2.9 4.7 1.4 4.7 1.4 6.3.7 9.1.4 12 .4h.1c2.9 0 5.7.3 7.3 1 0 0 3.2 1.5 3.2 6.3 0 0 0 3.5-1.3 6.2zM17.9 8.1c0-1.2-.3-2.1-.9-2.8-.6-.7-1.5-1-2.5-1-1.2 0-2.1.4-2.6 1.4L11.3 6.6l-.6-.9c-.6-1-1.4-1.4-2.6-1.4-1 0-1.9.3-2.5 1-.6.7-.9 1.6-.9 2.8V14h2.3V8.3c0-1.2.5-1.8 1.5-1.8 1.1 0 1.7.7 1.7 2.2v3.1H12V8.7c0-1.5.6-2.2 1.7-2.2 1 0 1.5.6 1.5 1.8V14h2.3z"/></svg>',
   search: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>',
@@ -128,6 +129,7 @@ const ICONS = {
 // Where people report bugs: a form on Phoenix Cloud, no account needed.
 const REPORT_BUG = "https://cloud.phoenixanimate.com/report";
 const CONTACT = {
+  github: "https://github.com/brendan-duncan/phoenix",
   email: "brendan.duncan@gmail.com",
   mastodon: "https://mastodon.gamedev.place/@brendan",
 };
@@ -245,15 +247,15 @@ function buildPager(content, page) {
   content.append(pager);
 }
 
-// The footer every page ends with: the version, where to report a mistake,
-// how to reach the author, the AI disclosure, the copyright and the privacy
-// statement.
+// Every page ends with the version, bug report and source links, contact
+// details, AI disclosure, copyright and privacy statement.
 function buildFooter(content) {
   const footer = document.createElement("footer");
   footer.className = "site-footer";
   footer.innerHTML =
     `<p>Phoenix ${VERSION} (<a href="changelog.html">what's new</a>). Found a bug, or a mistake in this guide? <a href="${REPORT_BUG}">Report it</a>.</p>` +
     `<p class="contact">` +
+    `<a href="${CONTACT.github}">${ICONS.github}<span>Source code on GitHub</span></a>` +
     `<a href="mailto:${CONTACT.email}">${ICONS.mail}<span>${CONTACT.email}</span></a>` +
     //`<a href="${CONTACT.mastodon}" rel="me">${ICONS.mastodon}<span>Mastodon</span></a>` +
     `</p>` +
