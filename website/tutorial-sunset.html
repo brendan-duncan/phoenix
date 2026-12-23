@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sunset over the viaduct · Phoenix illustration workshop</title>
 <meta name="description" content="A step-by-step Phoenix tutorial. Draw a city at sunset with buildings in perspective, a train with separate line and color layers, hatched shadows and a printed-comic finish.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Phoenix">
+<meta property="og:title" content="Sunset over the viaduct · Phoenix illustration workshop">
+<meta property="og:description" content="A step-by-step Phoenix tutorial. Draw a city at sunset with buildings in perspective, a train with separate line and color layers, hatched shadows and a printed-comic finish.">
+<meta property="og:url" content="https://phoenixanimate.com/tutorial-sunset.html">
+<meta property="og:image" content="https://phoenixanimate.com/assets/tutorials/sunset/final.webp">
+<meta property="og:image:type" content="image/webp">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="560">
+<meta property="og:image:alt" content="A red train crosses a brick viaduct at sunset, between tall apartment buildings">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/img/logo.png">
 <style>
   :root {
     --ink: #20142e;
@@ -32,6 +44,7 @@
   }
   .brand b { font: 1.6rem/1 var(--display); text-transform: uppercase; letter-spacing: .025em }
   .brand { gap: .65rem }
+  .brand a { font-weight: inherit; text-decoration: none }
   .brand span { padding-left: 1rem; margin-left: .35rem; border-left: var(--rule) }
   .link { gap: .65rem; text-decoration: none; background: var(--mint); border: var(--rule); padding: 10px 16px; box-shadow: 3px 3px var(--ink) }
   .link:hover { color: var(--ink); background: var(--gold) }
@@ -51,8 +64,8 @@
   .switches label:has(:checked) { background: var(--gold) }
   input { margin: 0; cursor: pointer; accent-color: var(--ink); width: 16px; height: 16px }
   .switches label:hover { text-decoration: underline }
-  .swap img + img, .detail .after { position: absolute; inset: 0; visibility: hidden }
-  figure:has(.other:checked) .swap img + img, figure:has(.other:checked) .detail .after { visibility: visible }
+  .swap img + img { position: absolute; inset: 0; visibility: hidden }
+  figure:has(.other:checked) .swap img + img { visibility: visible }
   .caption { font-size: .78rem; line-height: 1.55; margin: 12px 0 0 }
   .guides { display: none; position: absolute; inset: 0; width: 100%; height: 100% }
   figure:has(#perspective:checked) .guides { display: block }
@@ -126,7 +139,6 @@
     h2 { font-size: 21pt }
     .hero { break-inside: avoid }
     .train img { visibility: visible !important }
-    .hero .swap img + img { visibility: hidden !important }
   }
 </style>
 </head>
@@ -138,9 +150,9 @@
       <path fill="currentColor" d="M0 16h46v17h-3v-7a5 5 0 0 0-10 0v7h-5v-7a5 5 0 0 0-10 0v7h-5v-7a5 5 0 0 0-10 0v7H0z"/>
       <path d="M0 13h46" stroke="#d92f50" stroke-width="3"/>
     </svg>
-    <b>Phoenix</b><span class="label">Illustration workshop</span>
+    <b><a href="index.html">Phoenix</a></b><span class="label">Illustration workshop</span>
   </div>
-  <a class="link" href="Sunset-Study.phx" download>Download the .phx file
+  <a class="link" href="assets/tutorials/sunset/sunset-over-the-viaduct.phx" download>Download the .phx file
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 0v11M3 6l5 5 5-5M1 14h14"/></svg>
   </a>
 </header>
@@ -150,16 +162,12 @@
     <p>Learn how to draw a train crossing a city at sunset. You’ll draw the buildings in perspective, keep the train’s outlines and colors on separate layers, and add comic-book shading.</p>
   </div>
   <figure class="hero">
-    <div class="panel swap">
-      <img src="source/sunset/final.webp" width="1280" height="560" alt="A red train crosses a brick viaduct between rose and teal apartments. A pale sun glows in the open sky.">
-      <img src="Sunset.png" width="1280" height="560" alt="The original scene with overhead cables across the sun and long diagonal hatch marks across the left windows.">
+    <div class="panel">
+      <img src="assets/tutorials/sunset/final.webp" width="1280" height="560" alt="A red train crosses a brick viaduct between rose and teal apartments. A pale sun glows in the open sky.">
     </div>
     <figcaption class="bar caption">
-      <span class="switches" role="group" aria-label="Compare compositions">
-        <label><input type="radio" name="scene" checked>Tutorial version</label>
-        <label><input type="radio" name="scene" class="other">Original</label>
-      </span>
-      <span>Sunset.phx &nbsp; / &nbsp; 1280 × 560 px &nbsp; / &nbsp; 1 frame</span>
+      <span>The finished picture</span>
+      <span>1280 × 560 px &nbsp; / &nbsp; 1 frame</span>
     </figcaption>
   </figure>
   <nav aria-label="Lesson steps">
@@ -169,7 +177,7 @@
   </nav>
   <div class="intro">
     <p><strong>Start from scratch</strong> in Phoenix with <b>File › New</b>. Use <b>Modify › Document</b> to set the size above. The whole picture is drawn on frame 1. Each step adds new layers above the earlier ones, using <b>Insert › Timeline › Layer</b>.</p>
-    <p><strong>Follow along in the <a href="Sunset-Study.phx" download>finished file</a>.</strong> Save a copy, then use the eye column in the Timeline to hide every layer above <b>Salt air</b>. Show each layer again as you reach it in the tutorial.</p>
+    <p><strong>Follow along in the <a href="assets/tutorials/sunset/sunset-over-the-viaduct.phx" download>finished file</a>.</strong> Save a copy, then use the eye column in the Timeline to hide every layer above <b>Salt air</b>. Show each layer again as you reach it in the tutorial.</p>
   </div>
   <section id="sky" aria-labelledby="sky-title">
     <div>
@@ -180,7 +188,7 @@
       <p>Add a layer called <b>Salt air</b> for the haze. Brush pale yellow over the roofs at low opacity, keeping their outlines visible. Then turn <b>Bitmap brush</b> off, because the next steps use vector shapes.</p>
     </div>
     <figure>
-      <div class="panel"><img src="source/sunset/sky.webp" width="1280" height="560" alt="Pink wash across an amber sky, a cream sun and a row of thin towers fading in the haze."></div>
+      <div class="panel"><img src="assets/tutorials/sunset/sky.webp" width="1280" height="560" alt="Pink wash across an amber sky, a cream sun and a row of thin towers fading in the haze."></div>
       <p class="caption">The sun is the brightest part of the sky, just right of center.</p>
       <div class="palette">
         <span style="--c:#ffde80">#FFDE80<small>Amber</small></span>
@@ -199,7 +207,7 @@
       <p class="hint">Don’t fill in the openings. You should be able to see the distant roofs through the arches.</p>
     </div>
     <figure>
-      <div class="panel"><img src="source/sunset/bridge.webp" width="1280" height="560" alt="Ten brick arches carry a rail on a shallow downward slope to the right."></div>
+      <div class="panel"><img src="assets/tutorials/sunset/bridge.webp" width="1280" height="560" alt="Ten brick arches carry a rail on a shallow downward slope to the right."></div>
       <svg class="diagram" viewBox="0 0 540 179" role="img" aria-label="Arch construction. Each arch section is 98 pixels wide, with 11 pixel piers and an opening 76 pixels wide. The arch rises 49 pixels.">
         <g stroke="#20142e" stroke-width="2" fill="none">
           <path d="M46 168V30l136 10v128h-15v-21a53 68 0 0 0-106 0v21Z" fill="#c14b65"/>
@@ -229,14 +237,14 @@
     </div>
     <figure>
       <div class="panel train">
-        <img class="color" src="source/sunset/color.webp" alt="The train’s separate rose, gold and mint fills.">
-        <img class="ink" src="source/sunset/ink.webp" alt="The train’s separate outlines, with three closed car bodies and eighteen closed windows.">
+        <img class="color" src="assets/tutorials/sunset/color.webp" alt="The train’s separate rose, gold and mint fills.">
+        <img class="ink" src="assets/tutorials/sunset/ink.webp" alt="The train’s separate outlines, with three closed car bodies and eighteen closed windows.">
       </div>
       <div class="switches" role="group" aria-label="Show train layers">
         <label><input type="checkbox" id="ink" checked>Train Ink</label>
         <label><input type="checkbox" id="color" checked>Train Ink Color</label>
       </div>
-      <div class="panel"><img src="source/sunset/train.webp" width="1280" height="560" alt="The painted train on the rail, below the sun."></div>
+      <div class="panel"><img src="assets/tutorials/sunset/train.webp" width="1280" height="560" alt="The painted train on the rail, below the sun."></div>
       <p class="caption">Use the checkboxes to show or hide each layer in the close-up. The full picture always shows both.</p>
       <div class="palette">
         <span style="--c:#180f29">#180F29<small>Ink</small></span>
@@ -256,7 +264,7 @@
     </div>
     <figure>
       <div class="panel">
-        <img src="source/sunset/facades.webp" width="1280" height="560" alt="Three overlapping apartment façades on each side frame the open sun and train.">
+        <img src="assets/tutorials/sunset/facades.webp" width="1280" height="560" alt="Three overlapping apartment façades on each side frame the open sun and train.">
         <svg class="guides" viewBox="0 0 1280 560" role="img" aria-label="Construction lines for roughing in the buildings converge at x 640, y 330.">
           <rect width="1280" height="560" fill="#20142e" opacity=".35"/>
           <path d="M0 330H1280" stroke="white" stroke-width="3" stroke-dasharray="15 10"/>
@@ -289,22 +297,14 @@
   <section id="shade" aria-labelledby="shade-title">
     <div>
       <div class="heading"><span class="num">05</span><h2 id="shade-title">Shade the walls</h2></div>
-      <p>In the <a href="Sunset.phx" download>original Sunset.phx</a>, overhead wires cross the sky and long hatching lines cut across the windows. This version leaves out the wires and keeps the hatching between the windows. To change the original the same way, work in a copy. Hide the <b>Catenary</b> layer to remove the wires, then select and delete the long lines on <b>West balconies</b>.</p>
       <p>Add a layer called <b>Hatching</b> above both building layers. Use the Line tool to draw short diagonal lines in the shadows between the windows, with a 2 px plum stroke at 60% opacity. Stop each line before it reaches a window frame. Space the lines 12 px apart down the wall. Slant them the other way on the right side of the street.</p>
       <p>Add a layer called <b>Screen Tone</b> and choose the <b>Ink Brush</b> with <b>Bitmap brush</b> off. In <b>Brush Properties and Presets</b>, pick the <b>Screen Tone</b> preset. Set the brush size to 68 px and use a semi-transparent rose color. Paint one stroke down each peach wall, keeping it off the sky and the train.</p>
     </div>
     <figure>
       <div class="detail">
-        <img src="source/sunset/final.webp" alt="Detail of the tutorial version. Tiny hatch marks sit between the windows on the plum wall.">
-        <img class="after" src="Sunset.png" alt="Original west wall detail. Long diagonal strokes cut across the windows and balcony.">
+        <img src="assets/tutorials/sunset/final.webp" alt="Close-up of the finished picture. Short hatch marks sit between the windows on the plum wall.">
       </div>
-      <div class="bar caption">
-        <span class="switches" role="group" aria-label="Compare west wall details">
-          <label><input type="radio" name="wall" checked>Short hatching</label>
-          <label><input type="radio" name="wall" class="other">Original</label>
-        </span>
-        <span>West wall · enlarged</span>
-      </div>
+      <p class="caption">A close-up of the left side. The hatching stays between the windows.</p>
     </figure>
   </section>
   <section id="print" aria-labelledby="print-title">
@@ -328,15 +328,15 @@
     </div>
     <figure>
       <div class="panel swap">
-        <img src="source/sunset/shading.webp" width="1280" height="560" alt="The city with local screen tone and hatching, before the print effect.">
-        <img src="source/sunset/final.webp" width="1280" height="560" alt="The finished panel with fine printed dots, ink edges and grain.">
+        <img src="assets/tutorials/sunset/shading.webp" width="1280" height="560" alt="The city with local screen tone and hatching, before the print effect.">
+        <img src="assets/tutorials/sunset/final.webp" width="1280" height="560" alt="The finished panel with fine printed dots, ink edges and grain.">
       </div>
       <div class="bar caption">
         <span class="switches" role="group" aria-label="Compare print effect">
           <label><input type="radio" name="effect">Before</label>
           <label><input type="radio" name="effect" class="other" checked>Comic Print</label>
         </span>
-        <a href="source/sunset/final.webp">View full size ↗</a>
+        <a href="assets/tutorials/sunset/final.webp">View full size ↗</a>
       </div>
       <details>
         <summary>Full layer list, top to bottom</summary>
@@ -352,7 +352,7 @@
   <p class="finish"><strong>Save your work</strong> as a <b>.phx</b> file with <b>File › Save As</b> so you can edit it later. To share the picture, choose <b>File › Export › Export Image</b> and save it as a 1280 × 560 PNG.</p>
 </main>
 <footer>
-  <a href="Sunset-Study.phx" download>Sunset-Study.phx ↓</a>
+  <a href="assets/tutorials/sunset/sunset-over-the-viaduct.phx" download>Download the .phx file ↓</a>
   <a href="#top">Back to top ↑</a>
 </footer>
 </body>

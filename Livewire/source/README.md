@@ -2,18 +2,16 @@
 
 Livewire is a 16-second comic-book chase made as an example project for Phoenix. A character called Jinx chases a paper bird across the rooftops of a tropical city. You can open the project to see how it was animated, change it, or rebuild it from its Python scripts.
 
-This folder also has Sunset, a single illustration with a step-by-step drawing tutorial.
+The folder also has Sunset, a single illustration drawn by a script. To draw a similar picture by hand, follow the [Sunset over the viaduct tutorial](https://phoenixanimate.com/tutorial-sunset.html).
 
-![A red train crossing a brick viaduct at sunset, between tall apartment buildings](sunset/final.webp)
+![A red train crossing a brick viaduct at sunset, between tall apartment buildings](../Sunset.png)
 
 ## What's here
 
 | File | What it is |
 | --- | --- |
 | [Livewire.phx](../Livewire.phx) | The animation, with its artwork and stereo soundtrack included |
-| [Sunset.html](../Sunset.html) | The drawing tutorial. Open your local copy in a browser |
-| [Sunset-Study.phx](../Sunset-Study.phx) | The finished file for the tutorial |
-| [Sunset.phx](../Sunset.phx) | The original version of the illustration ([preview](../Sunset.png)) |
+| [Sunset.phx](../Sunset.phx) | The Sunset illustration, shown above |
 
 ## Explore the animation
 
@@ -47,9 +45,9 @@ Changing a library symbol updates it everywhere it's used. For faster playback w
 
 ## Draw with scripts
 
-These optional scripts draw artwork for you. You don't need them for the Sunset tutorial. To run one, choose **Commands > Run Command** in Phoenix and select the file from your copy of this repository.
+These optional scripts draw artwork for you. To run one, choose **Commands > Run Command** in Phoenix and select the file from your copy of this repository.
 
-- [paint_city.py](../../tools/paint_city.py) draws the original Sunset illustration in a new document.
+- [paint_city.py](../../tools/paint_city.py) draws the Sunset illustration in a new document.
 - [comic_ink.py](../../tools/comic_ink.py) adds one comic-style detail to the document you have open. Select some artwork first to set the size and position. The script asks what to draw, then puts it on a new layer and leaves your selection unchanged.
 
 Comic Ink accepts these commands. The numbers are examples you can change:

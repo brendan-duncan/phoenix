@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SITE = {".html", ".css", ".js", ".jsfl", ".jpg", ".png", ".webp", ".gif", ".mp4", ".fla", ".svg", ".ico", ".woff2"}
+SITE = {".html", ".css", ".js", ".jsfl", ".jpg", ".png", ".webp", ".gif", ".mp4", ".fla", ".phx", ".svg", ".ico", ".woff2"}
 APPLICATION = {".js", ".mjs", ".html", ".css", ".png", ".svg"}
 STARTERS = {".xml", ".dat", ".js", ".png", ".gif"}
 SETUP = ("apache-vhost.conf", "nginx-vhost.conf", "phoenix-cloud-admin", "phoenix-cloud.service", "setup_server.sh")
