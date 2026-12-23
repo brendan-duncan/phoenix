@@ -20,6 +20,12 @@ RECTANGLE = """<DOMShape isDrawingObject="true">
 <fills><FillStyle index="1"><SolidColor color="#BB2299"/></FillStyle></fills>
 <edges><Edge fillStyle1="1" edges="!0 0|4000 0|4000 2400|0 2400|0 0"/></edges></DOMShape>"""
 
+FEATHERED_STROKE = """<DOMShape isDrawingObject="true">
+<matrix><Matrix tx="120" ty="110"/></matrix>
+<strokes><StrokeStyle index="1"><SolidStroke weight="18" phoenixFeather="12">
+<fill><SolidColor color="#FF00FF"/></fill></SolidStroke></StrokeStyle></strokes>
+<edges><Edge strokeStyle="1" edges="!0 0|6800 0"/></edges></DOMShape>"""
+
 GRADIENT = """<DOMShape isDrawingObject="true"><fills><FillStyle index="1">
 <RadialGradient focalPointRatio="0.75" spreadMethod="reflect">
 <matrix><Matrix a="0.12" d="0.12" tx="300" ty="125"/></matrix>
@@ -69,6 +75,31 @@ width="600" height="360" frameRate="24" backgroundColor="#FFFFFF"><timelines>
     (folder / 'save.jsfl').write_text(
         f'fl.saveDocument(fl.getDocumentDOM(), "{(folder / "paint.fla").as_uri()}");', encoding='utf-8')
     (folder / 'key.jsfl').write_text('fl.getDocumentDOM().getTimeline().insertKeyframe(5);', encoding='utf-8')
+
+    # A press on the empty stage switches from supersampling to direct widget painting.
+    # Allow small differences in the blur kernel, but the stroke must stay put.
+    document(FEATHERED_STROKE)
+    capture("""tool Selection
+capture idle.png
+stroke 60,280 60,280 hold
+capture held.png
+release
+capture released.png""")
+
+    def stroke_bounds(name):
+        red, green, blue = rgb(name).split()
+        magenta = ImageChops.subtract(ImageChops.darker(red, blue), green)
+        # Include the feather beyond the 18-pixel stroke.
+        bounds = magenta.point(lambda v: 255 if v > 80 else 0).getbbox()
+        assert bounds and bounds[2] - bounds[0] > 300 and bounds[3] - bounds[1] > 20, (name, bounds)
+        return bounds
+
+    idle = stroke_bounds('idle.png')
+    for state in ('held.png', 'released.png'):
+        bounds = stroke_bounds(state)
+        assert max(abs(a - b) for a, b in zip(idle, bounds)) <= 1, (state, idle, bounds)
+    print('Feathered stroke stayed in place during a mouse press')
+
     document('')
     capture("""tool Brush
 check "Bitmap brush" on

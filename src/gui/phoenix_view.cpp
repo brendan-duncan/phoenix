@@ -6999,7 +6999,9 @@ void drawFeathered(QPainter& painter, const QPainterPath& path, const QBrush& br
         engine->setFeather(0.0);
         return;
     }
-    const QTransform device = painter.deviceTransform();
+    // Keep the blur in widget-local pixels. deviceTransform() includes the
+    // offset into the window, which drawImage below already applies.
+    const QTransform device = painter.combinedTransform();
     const double scale = std::sqrt(std::fabs(device.determinant()));
     // Three passes of a box this wide come close to a Gaussian with half
     // of it as its deviation.
