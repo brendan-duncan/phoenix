@@ -512,7 +512,7 @@ public:
     QTransform elementToDocumentOf(const fla::Element* element);
 
     /// The element's bounds where it shows now, in document space.
-    QRectF shownBoundsOf(const fla::Element* element) { return shownElementBounds(element); }
+    QRectF shownBoundsOf(const fla::Element* element);
     /// A symbol's art's bounds in its own space.
     QRectF symbolBounds(const fla::Symbol* symbol) { return calculateSymbolLocalBounds(symbol); }
 
@@ -2214,7 +2214,13 @@ private:
     /// its first) through the transform it shows with and its layer's
     /// parent. Falls back to its cached bounds when it is not on a frame
     /// that shows.
-    QRectF shownElementBounds(const fla::Element* element);
+    struct ElementBox
+    {
+        QRectF local;
+        QTransform placement;
+    };
+    ElementBox shownElementBox(const fla::Element* element);
+    QTransform drawnPlacementOf(const fla::Element* element);
     /// The bounds of what a symbol shows, in its own space, playing as
     /// \a loopType from \a firstFrame.
     QRectF shownSymbolBounds(const fla::Symbol* symbol, fla::LoopType loopType, int firstFrame, int depth);

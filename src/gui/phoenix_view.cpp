@@ -4595,6 +4595,13 @@ fla::Transform PhoenixView::drawnTransformOf(const fla::Element* element)
     return shownTransformOf(element);
 }
 
+QTransform PhoenixView::drawnPlacementOf(const fla::Element* element)
+{
+    const fla::Transform t = drawnTransformOf(element);
+    const QTransform placed(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty);
+    return cornerPinTransform(element) * placed * threeDTransform(element, placed) * layerPlacementOf(element);
+}
+
 fla::Transform PhoenixView::shownTransformOf(const fla::Element* element)
 {
     MotionHere here;
@@ -11348,18 +11355,25 @@ void PhoenixView::drawToolOverlay(QPainter& painter)
 
     // A cross at a registration point: the symbol being edited's origin, and
     // each selected instance's.
-    const auto crosshair = [&painter, scale](const QPointF& at, double reach) {
-        const double r = reach * scale;
-        painter.setPen(QPen(theme::color("stage.handleFill"), 3.0 * scale));
-        painter.drawLine(QPointF(at.x() - r, at.y()), QPointF(at.x() + r, at.y()));
-        painter.drawLine(QPointF(at.x(), at.y() - r), QPointF(at.x(), at.y() + r));
-        painter.setPen(QPen(theme::color("stage.handleLine"), 1.0 * scale));
-        painter.drawLine(QPointF(at.x() - r, at.y()), QPointF(at.x() + r, at.y()));
-        painter.drawLine(QPointF(at.x(), at.y() - r), QPointF(at.x(), at.y() + r));
+    // Map only the center so nested transforms cannot stretch or turn the mark.
+    const auto crosshair = [&painter](const QPointF& at) {
+        const QPointF center = painter.transform().map(at);
+        painter.save();
+        painter.resetTransform();
+        painter.setRenderHint(QPainter::Antialiasing, false);
+        painter.translate(center);
+        const QLineF arms[] = {QLineF(-4, 0, 4, 0), QLineF(0, -4, 0, 4)};
+        QColor halo = theme::color("stage.handleFill");
+        halo.setAlpha(150);
+        painter.setPen(QPen(halo, 3.0));
+        painter.drawLines(arms, 2);
+        painter.setPen(QPen(theme::color("stage.handleLine"), 1.0));
+        painter.drawLines(arms, 2);
+        painter.restore();
     };
     painter.save();
     if (inSymbol())
-        crosshair(QPointF(0.0, 0.0), 9.0);
+        crosshair(QPointF());
     if (_selection && showBounds)
     {
         // A dashed line from each selected instance to the instances its
@@ -11394,10 +11408,7 @@ void PhoenixView::drawToolOverlay(QPainter& painter)
         {
             const auto* instance = dynamic_cast<const fla::SymbolInstance*>(selected);
             if (instance && owningFrame(instance))
-            {
-                const fla::Transform shown = drawnTransformOf(instance);
-                crosshair(QPointF(shown.tx, shown.ty), 5.0);
-            }
+                crosshair(drawnPlacementOf(instance).map(QPointF()));
         }
     }
     painter.restore();
@@ -11506,14 +11517,14 @@ void PhoenixView::drawToolOverlay(QPainter& painter)
             if (!showBounds)
                 continue;
 
-            const QRectF bounds = shownElementBounds(element);
-            if (!bounds.isValid())
+            const ElementBox box = shownElementBox(element);
+            if (!box.local.isValid())
                 continue;
 
-            // Keep the box one device pixel wide even inside a scaled symbol.
+            // Map the corners individually to retain the artwork's rotation and skew.
             painter.setPen(QPen(color, 0.0));
             painter.setBrush(Qt::NoBrush);
-            painter.drawRect(bounds);
+            painter.drawPolygon(box.placement.map(QPolygonF(box.local)));
         }
 
         painter.restore();
@@ -12192,15 +12203,7 @@ bool PhoenixView::enterSymbol(fla::SymbolInstance* instance, const QTransform* h
 
     // A double-click identifies the exact displayed copy. Menu and script
     // entry resolve the same placement from the current tween and layer.
-    QTransform placement;
-    if (hitPlacement)
-        placement = *hitPlacement;
-    else
-    {
-        const fla::Transform t = drawnTransformOf(instance);
-        const QTransform placed(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty);
-        placement = cornerPinTransform(instance) * placed * threeDTransform(instance, placed) * layerPlacementOf(instance);
-    }
+    const QTransform placement = hitPlacement ? *hitPlacement : drawnPlacementOf(instance);
     const fla::Frame* frame = owningFrame(instance);
     const int childFrame = frame ? symbolFrameShown(*instance, *frame) : 0;
     _scope.push_back({instance, instance->symbol->timelines.front(), instance->symbol,
@@ -13844,22 +13847,28 @@ QRectF PhoenixView::shownSymbolBounds(const fla::Symbol* symbol, fla::LoopType l
     return bounds;
 }
 
-QRectF PhoenixView::shownElementBounds(const fla::Element* element)
+QRectF PhoenixView::shownBoundsOf(const fla::Element* element)
+{
+    const ElementBox box = shownElementBox(element);
+    return box.placement.mapRect(box.local);
+}
+
+PhoenixView::ElementBox PhoenixView::shownElementBox(const fla::Element* element)
 {
     const fla::Frame* frame = owningFrame(element);
     const fla::Layer* layer = frame ? dynamic_cast<const fla::Layer*>(frame->parent) : nullptr;
     if (!layer)
-        return getElementBounds(element);
+        return {getElementBounds(element), {}};
     const LayerFrame state = resolveLayerFrame(layer, fla::LoopType::PlayOnce, 0);
     if (state.frame != frame)
-        return getElementBounds(element);
+        return {getElementBounds(element), {}};
     const auto found = std::find(frame->elements.begin(), frame->elements.end(), element);
     if (found == frame->elements.end() || element->elementType() == fla::Element::Type::Group)
-        return getElementBounds(element);
+        return {getElementBounds(element), {}};
     ElapsedScope elapsed(_elapsed, state.offset);
     const QRectF local = shownLocalBounds(element, 0);
     if (!local.isValid())
-        return getElementBounds(element);
+        return {getElementBounds(element), {}};
     const size_t index = static_cast<size_t>(found - frame->elements.begin());
     const QTransform parent = parentTransform(layer, frame, fla::LoopType::PlayOnce, 0);
     // Behaviors that repeat it: the box round every copy.
@@ -13878,11 +13887,11 @@ QRectF PhoenixView::shownElementBounds(const fla::Element* element)
                 const QRectF placed = (QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty) * parent).mapRect(local);
                 all = all.isNull() ? placed : all.united(placed);
             }
-            return all;
+            return {all, {}};
         }
     }
     const fla::Transform t = shownTransform(state, index);
-    return (QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty) * parent).mapRect(local);
+    return {local, QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty) * parent};
 }
 
 bool PhoenixView::isElementSelected(const fla::DOMElement* element) const
