@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunset over the viaduct · Phoenix illustration workshop</title>
+<meta name="description" content="A step-by-step Phoenix tutorial. Draw a city at sunset with buildings in perspective, a train with separate line and color layers, hatched shadows and a printed-comic finish.">
+<style>
+  :root {
+    --ink: #20142e;
+    --paper: #fff8e9;
+    --rose: #d92f50;
+    --gold: #ffda53;
+    --mint: #86edce;
+    --rule: 2px solid var(--ink);
+    --display: Impact, Haettenschweiler, "Arial Narrow", sans-serif;
+    --mono: "Cascadia Mono", Consolas, monospace;
+  }
+  * { box-sizing: border-box }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.55 "Segoe UI", Arial, sans-serif }
+  main, header, footer { width: min(1180px, 92%); margin: auto }
+  header, footer, .bar, .brand, .link, .switches { display: flex; align-items: center; gap: 1rem }
+  header, footer, .bar { justify-content: space-between; flex-wrap: wrap }
+  header, footer { padding: 18px 0 }
+  header { border-bottom: var(--rule) }
+  footer { border-top: var(--rule); margin-top: 36px; padding-bottom: 40px }
+  a { color: inherit; text-underline-offset: .18em; font-weight: 700 }
+  a:hover { color: #b51c46 }
+  :focus-visible { outline: 3px solid #007478; outline-offset: 4px }
+  .label, nav, .link, .switches, .caption, .num, summary, footer {
+    font: bold .84rem/1.35 var(--mono); letter-spacing: .055em; text-transform: uppercase
+  }
+  .brand b { font: 1.6rem/1 var(--display); text-transform: uppercase; letter-spacing: .025em }
+  .brand { gap: .65rem }
+  .brand span { padding-left: 1rem; margin-left: .35rem; border-left: var(--rule) }
+  .link { gap: .65rem; text-decoration: none; background: var(--mint); border: var(--rule); padding: 10px 16px; box-shadow: 3px 3px var(--ink) }
+  .link:hover { color: var(--ink); background: var(--gold) }
+  h1, h2 { margin: 0; font-family: var(--display); font-weight: 400; text-transform: uppercase; line-height: 1.04 }
+  h1 { font-size: clamp(3.3rem, 5.2vw, 4.5rem); letter-spacing: -.024em }
+  h1 em { font-style: normal; color: var(--rose) }
+  .title { display: flex; justify-content: space-between; align-items: center; gap: 1.4rem; margin: 30px 0 26px }
+  .title p { margin: 0; max-width: 23em; line-height: 1.42 }
+  figure { margin: 0; min-width: 0 }
+  img, .diagram { display: block; width: 100%; height: auto }
+  .panel { border: 3px solid var(--ink); overflow: hidden; position: relative; background: #ffde80 }
+  .hero .panel { box-shadow: 5px 5px var(--ink) }
+  .bar { gap: 12px; margin: 20px 0 0 }
+  .switches { gap: 0; flex-wrap: wrap; letter-spacing: .015em }
+  .switches label { display: inline-flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; border: var(--rule) }
+  .switches label + label { margin-left: -2px }
+  .switches label:has(:checked) { background: var(--gold) }
+  input { margin: 0; cursor: pointer; accent-color: var(--ink); width: 16px; height: 16px }
+  .switches label:hover { text-decoration: underline }
+  .swap img + img, .detail .after { position: absolute; inset: 0; visibility: hidden }
+  figure:has(.other:checked) .swap img + img, figure:has(.other:checked) .detail .after { visibility: visible }
+  .caption { font-size: .78rem; line-height: 1.55; margin: 12px 0 0 }
+  .guides { display: none; position: absolute; inset: 0; width: 100%; height: 100% }
+  figure:has(#perspective:checked) .guides { display: block }
+  nav { display: grid; grid-template-columns: repeat(6,1fr); margin: 30px 0 0; background: var(--ink) }
+  nav a { color: var(--paper); text-decoration: none; text-align: center; padding: 15px 0 }
+  nav a:hover, nav a:focus-visible { background: var(--gold); color: var(--ink) }
+  nav span { color: var(--mint); margin-right: .45em }
+  nav a:hover span, nav a:focus-visible span { color: inherit }
+  .intro, section { display: grid; gap: 5%; align-items: start; grid-template-columns: 45fr 55fr; padding: 48px 0 }
+  .intro { grid-template-columns: 1fr 1fr; padding: 32px 0 }
+  .intro p { margin: 0 }
+  section { border-top: var(--rule); scroll-margin-top: 8px }
+  .heading { display: flex; align-items: center; gap: 16px; margin-bottom: 22px }
+  h2 { font-size: clamp(2rem,3.1vw,2.8rem) }
+  .num { font-size: 1.3rem; line-height: 1; padding: 11px 10px; background: var(--gold); border: var(--rule); box-shadow: 3px 3px var(--ink); transform: rotate(-4deg) }
+  p { margin: 0 0 1em }
+  p:last-child { margin-bottom: 0 }
+  code, kbd { font: bold .94em var(--mono); background: #f3e7d1; padding: .09em .27em; white-space: nowrap }
+  .hint { border-left: 5px solid var(--rose); padding-left: 16px }
+  .palette { margin-top: 22px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; font: bold .89rem/1.6 var(--mono) }
+  .palette span::before { content: ""; display: block; background: var(--c); height: 34px; border: var(--rule); margin-bottom: 4px }
+  .palette small { display: block; font: .87rem "Segoe UI", sans-serif }
+  .diagram { margin-top: 14px; border: var(--rule); background: #ffefc8 }
+  .train { position: relative; aspect-ratio: 4/1; background: radial-gradient(#20142e30 .85px, transparent 1px) 0 0/6px 6px }
+  /* Enlarge the same 360 × 90 area of both transparent stage exports. */
+  .train img { position: absolute; width: 355.556%; top: -356%; left: -116.1% }
+  figure:has(#ink:not(:checked)) .ink, figure:has(#color:not(:checked)) .color { visibility: hidden }
+  .train + .switches { margin: 14px 0 24px }
+  .detail { position: relative; overflow: hidden; aspect-ratio: 1.62; background: var(--ink); border: 3px solid var(--ink) }
+  .detail img { width: 300%; transform: translate(-4%,-25%) }
+  details { margin: 1.3rem 0 0; border: var(--rule); padding: 14px 16px }
+  summary { cursor: pointer }
+  details[open] summary { margin-bottom: 14px }
+  table { border-collapse: collapse; width: 100%; font-size: .96rem; margin-top: 20px }
+  td, th { padding: .4rem .25rem; text-align: left; border-bottom: 1px solid #20142e50 }
+  td:last-child { font-family: var(--mono); text-align: right }
+  .finish { background: var(--ink); color: var(--paper); padding: 26px 32px }
+  .finish strong { color: var(--gold) }
+  @media (max-width: 1100px) {
+    .title { display: block }
+    .title p { max-width: none; margin-top: 10px }
+    .bar { align-items: start }
+    nav { font-size: .78rem }
+  }
+  @media (max-width: 820px) {
+    body { font-size: 16px }
+    .intro, section { grid-template-columns: 1fr; gap: 24px; padding: 30px 0 }
+    .intro { gap: 16px }
+    .brand span { display: none }
+    nav { grid-template-columns: repeat(3,1fr) }
+    nav a { padding: 12px 0 }
+    h1 { font-size: 8.8vw }
+    .title { margin: 22px 0 18px }
+    .link, .switches label { padding: 10px 9px; font-size: .76rem }
+    .brand b { font-size: 1.25rem }
+    .brand { gap: .35rem }
+    header { gap: 6px }
+    .finish { padding: 20px }
+  }
+  @media (max-width: 420px) {
+    .brand svg { display: none }
+    .link { font-size: .7rem }
+    nav { font-size: .69rem }
+    .palette { font-size: .78rem; gap: 5px }
+  }
+  @media print {
+    body { font-size: 10pt; print-color-adjust: exact }
+    header .link, nav, .switches, footer { display: none }
+    .intro, section { grid-template-columns: 1fr 1fr; gap: 5%; padding: 16pt 0; break-inside: avoid }
+    h1 { font-size: 36pt }
+    h2 { font-size: 21pt }
+    .hero { break-inside: avoid }
+    .train img { visibility: visible !important }
+    .hero .swap img + img { visibility: hidden !important }
+  }
+</style>
+</head>
+<body>
+<header id="top">
+  <div class="brand">
+    <svg width="46" height="34" viewBox="0 0 46 34" aria-hidden="true">
+      <circle cx="23" cy="17" r="15" fill="#ffda53" stroke="currentColor" stroke-width="2"/>
+      <path fill="currentColor" d="M0 16h46v17h-3v-7a5 5 0 0 0-10 0v7h-5v-7a5 5 0 0 0-10 0v7h-5v-7a5 5 0 0 0-10 0v7H0z"/>
+      <path d="M0 13h46" stroke="#d92f50" stroke-width="3"/>
+    </svg>
+    <b>Phoenix</b><span class="label">Illustration workshop</span>
+  </div>
+  <a class="link" href="Sunset-Study.phx" download>Download the .phx file
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M8 0v11M3 6l5 5 5-5M1 14h14"/></svg>
+  </a>
+</header>
+<main>
+  <div class="title">
+    <h1><em>Sunset</em> over the viaduct</h1>
+    <p>Learn how to draw a train crossing a city at sunset. You’ll draw the buildings in perspective, keep the train’s outlines and colors on separate layers, and add comic-book shading.</p>
+  </div>
+  <figure class="hero">
+    <div class="panel swap">
+      <img src="source/sunset/final.webp" width="1280" height="560" alt="A red train crosses a brick viaduct between rose and teal apartments. A pale sun glows in the open sky.">
+      <img src="Sunset.png" width="1280" height="560" alt="The original scene with overhead cables across the sun and long diagonal hatch marks across the left windows.">
+    </div>
+    <figcaption class="bar caption">
+      <span class="switches" role="group" aria-label="Compare compositions">
+        <label><input type="radio" name="scene" checked>Tutorial version</label>
+        <label><input type="radio" name="scene" class="other">Original</label>
+      </span>
+      <span>Sunset.phx &nbsp; / &nbsp; 1280 × 560 px &nbsp; / &nbsp; 1 frame</span>
+    </figcaption>
+  </figure>
+  <nav aria-label="Lesson steps">
+    <a href="#sky"><span>01</span>Sky</a><a href="#bridge"><span>02</span>Viaduct</a>
+    <a href="#train"><span>03</span>Ink &amp; paint</a><a href="#walls"><span>04</span>Buildings</a>
+    <a href="#shade"><span>05</span>Shadows</a><a href="#print"><span>06</span>Print</a>
+  </nav>
+  <div class="intro">
+    <p><strong>Start from scratch</strong> in Phoenix with <b>File › New</b>. Use <b>Modify › Document</b> to set the size above. The whole picture is drawn on frame 1. Each step adds new layers above the earlier ones, using <b>Insert › Timeline › Layer</b>.</p>
+    <p><strong>Follow along in the <a href="Sunset-Study.phx" download>finished file</a>.</strong> Save a copy, then use the eye column in the Timeline to hide every layer above <b>Salt air</b>. Show each layer again as you reach it in the tutorial.</p>
+  </div>
+  <section id="sky" aria-labelledby="sky-title">
+    <div>
+      <div class="heading"><span class="num">01</span><h2 id="sky-title">Paint the sky</h2></div>
+      <p>Name the first layer <b>Amber sky</b>. Draw an amber rectangle with no stroke that covers the whole stage. Select <b>Brush</b> (<kbd>B</kbd>), enable <b>Bitmap brush</b> in Properties and open <b>Brush Properties and Presets</b>. Pick <b>Newsprint Wash</b>.</p>
+      <p>Set a rose fill at about 38% opacity and a brush size near 160 px. Paint across the upper left of the sky, angling your strokes up toward the right. Leave the lower part of the sky amber.</p>
+      <p>Add a layer called <b>Sun and distant roofs</b>. Use the Oval tool to draw a cream circle 304 px across, centered at (694, 235). In front of its lower edge, draw a row of peach towers. Make them different heights, and between 20 and 60 px wide.</p>
+      <p>Add a layer called <b>Salt air</b> for the haze. Brush pale yellow over the roofs at low opacity, keeping their outlines visible. Then turn <b>Bitmap brush</b> off, because the next steps use vector shapes.</p>
+    </div>
+    <figure>
+      <div class="panel"><img src="source/sunset/sky.webp" width="1280" height="560" alt="Pink wash across an amber sky, a cream sun and a row of thin towers fading in the haze."></div>
+      <p class="caption">The sun is the brightest part of the sky, just right of center.</p>
+      <div class="palette">
+        <span style="--c:#ffde80">#FFDE80<small>Amber</small></span>
+        <span style="--c:#f34b70">#F34B70<small>Wash</small></span>
+        <span style="--c:#fff9c9">#FFF9C9<small>Sun</small></span>
+        <span style="--c:#f7a56a">#F7A56A<small>Towers</small></span>
+      </div>
+    </figure>
+  </section>
+  <section id="bridge" aria-labelledby="bridge-title">
+    <div>
+      <div class="heading"><span class="num">02</span><h2 id="bridge-title">Draw the arches</h2></div>
+      <p>Add a layer called <b>Elevated railway</b>. Choose the Pen tool with a 3 px dark stroke and a brick-red fill, <code>#C14B65</code>. Click at (155, 356) to start the top edge, then click again 98 px to the right and 7 px lower. Draw the right side straight down until it’s just past the bottom of the stage.</p>
+      <p>Click 11 px to the left to make the base of the right pier. Go straight up to where the arch starts to curve. Place the top of the arch 49 px above that point, halfway between the piers, and drag sideways to make a smooth curve. Draw the left pier to match, then click your first point to close the shape.</p>
+      <p>Select the finished arch, group it and duplicate it. Move the copy 97 px right and 7 px down so the edges overlap slightly. Repeat until you have ten arches. Draw an 8 px dark line along the top for the rail, then add a 2 px gold highlight.</p>
+      <p class="hint">Don’t fill in the openings. You should be able to see the distant roofs through the arches.</p>
+    </div>
+    <figure>
+      <div class="panel"><img src="source/sunset/bridge.webp" width="1280" height="560" alt="Ten brick arches carry a rail on a shallow downward slope to the right."></div>
+      <svg class="diagram" viewBox="0 0 540 179" role="img" aria-label="Arch construction. Each arch section is 98 pixels wide, with 11 pixel piers and an opening 76 pixels wide. The arch rises 49 pixels.">
+        <g stroke="#20142e" stroke-width="2" fill="none">
+          <path d="M46 168V30l136 10v128h-15v-21a53 68 0 0 0-106 0v21Z" fill="#c14b65"/>
+          <path d="M182 168V40l136 10v118h-15v-11a53 68 0 0 0-106 0v11" fill="#c14b65" opacity=".55"/>
+          <path d="M46 23V10m0 7h136m0-7v19m-95 50h54m-98 68h124" stroke-dasharray="3 3"/>
+          <path d="M114 79v68M110 84l4-5 4 5m-8 58 4 5 4-5M182 34l39-15h93M318 50h24"/>
+          <circle cx="114" cy="79" r="4" fill="#ffda53"/>
+        </g>
+        <g fill="#20142e" font-family="Consolas, monospace" font-size="15" font-weight="bold">
+          <rect x="87" y="5" width="54" height="20" fill="#ffefc8"/>
+          <text x="92" y="21">98 px</text><text x="121" y="121">49</text>
+          <text x="322" y="23">7 px drop</text><text x="351" y="55">Repeat →</text>
+          <text x="351" y="101">Opening  76 px</text><text x="351" y="126">Pier     11 px</text>
+        </g>
+      </svg>
+      <figcaption class="caption">Measurements for one arch. The next one starts at its right edge.</figcaption>
+    </figure>
+  </section>
+  <section id="train" aria-labelledby="train-title">
+    <div>
+      <div class="heading"><span class="num">03</span><h2 id="train-title">Ink and color the train</h2></div>
+      <p>Add a layer called <b>Train Ink</b>. Make sure <b>Object Drawing</b> is off (press <kbd>J</kbd> to toggle it). Use the Line tool with a 2 px dark stroke to outline the first car. Start at (438, 337) and draw the roof 102 px across and 7 px down. Draw the right end 36 px straight down, follow the rail back to the left, and close the shape.</p>
+      <p>Outline six windows inside the car, each about 12 × 15 px, with 4 px between them. Place each window 1 px lower than the last to follow the slope. Copy the whole car twice, moving each copy 108 px right and 8 px down. Don’t group the lines.</p>
+      <p>With <b>Train Ink</b> selected, choose <b>Insert › Color Art Layer</b>. Phoenix moves any existing fills into <b>Train Ink Color</b> directly below and keeps the outlines above. Leave both layers visible.</p>
+      <p>On <b>Train Ink Color</b>, use the <b>Paint Bucket</b> inside a car, below the windows. Fill the body rose. Click inside each window, using one mint window for every two gold ones.</p>
+      <p class="hint"><b>Check both layers.</b> Hide the color layer, and you should see only the train’s outlines. If the Paint Bucket won’t fill a window, look for a gap in its outline on the ink layer. Don’t rename <b>Train Ink</b>, because the color layer uses that name to find the outlines.</p>
+    </div>
+    <figure>
+      <div class="panel train">
+        <img class="color" src="source/sunset/color.webp" alt="The train’s separate rose, gold and mint fills.">
+        <img class="ink" src="source/sunset/ink.webp" alt="The train’s separate outlines, with three closed car bodies and eighteen closed windows.">
+      </div>
+      <div class="switches" role="group" aria-label="Show train layers">
+        <label><input type="checkbox" id="ink" checked>Train Ink</label>
+        <label><input type="checkbox" id="color" checked>Train Ink Color</label>
+      </div>
+      <div class="panel"><img src="source/sunset/train.webp" width="1280" height="560" alt="The painted train on the rail, below the sun."></div>
+      <p class="caption">Use the checkboxes to show or hide each layer in the close-up. The full picture always shows both.</p>
+      <div class="palette">
+        <span style="--c:#180f29">#180F29<small>Ink</small></span>
+        <span style="--c:#ea3c62">#EA3C62<small>Body</small></span>
+        <span style="--c:#ffda53">#FFDA53<small>Gold</small></span>
+        <span style="--c:#7effdc">#7EFFDC<small>Mint</small></span>
+      </div>
+    </figure>
+  </section>
+  <section id="walls" aria-labelledby="walls-title">
+    <div>
+      <div class="heading"><span class="num">04</span><h2 id="walls-title">Draw the buildings</h2></div>
+      <p>Add a layer called <b>West balconies</b> for the buildings on the left. Choose <b>View › Drawing Guides › Add › 1-Point Perspective</b>. Drag the vanishing point to about (640, 330). In Properties, enable <b>Perspective grid</b> and <b>Snap to drawing guides</b>. Use the Pencil to sketch the rooflines.</p>
+      <p>Start with the peach building nearest the train. Use the Pen to connect (315, 124), (405, 181), (467, 580) and (275, 594), then close the shape. Draw six rows of three windows. Angle the windowsills toward the vanishing point, and place the windows closer together as the wall gets farther away.</p>
+      <p>Draw a wider rose building in front of it, with four windows on each floor. In front of that, add a dark plum building with two windows on each floor. Then add a layer called <b>East balconies</b> and draw the right side of the street as a mirror image, using teal instead of rose. To mirror a corner, subtract its x coordinate from 1280 and keep the same y.</p>
+      <p>Give each window a dark frame with two panes of glass inside, and color about one window in three as if its lights are on. Add a thin gold ledge above each window and a balcony railing on every other floor. Hide the guides to check how the buildings look.</p>
+    </div>
+    <figure>
+      <div class="panel">
+        <img src="source/sunset/facades.webp" width="1280" height="560" alt="Three overlapping apartment façades on each side frame the open sun and train.">
+        <svg class="guides" viewBox="0 0 1280 560" role="img" aria-label="Construction lines for roughing in the buildings converge at x 640, y 330.">
+          <rect width="1280" height="560" fill="#20142e" opacity=".35"/>
+          <path d="M0 330H1280" stroke="white" stroke-width="3" stroke-dasharray="15 10"/>
+          <path d="M120 0 640 330 1160 0M0 75 640 330 1280 75M0 190 640 330 1280 190M0 482 640 330 1280 482" fill="none" stroke="#7effdc" stroke-width="5"/>
+          <circle cx="640" cy="330" r="13" fill="#ffda53" stroke="#20142e" stroke-width="5"/>
+          <path d="M640 235V317" stroke="#20142e" stroke-width="4"/>
+          <rect x="524" y="170" width="232" height="66" fill="#20142e"/>
+          <text x="640" y="215" text-anchor="middle" font-family="Consolas, monospace" font-size="39" fill="#fff8e9">640, 330</text>
+        </svg>
+      </div>
+      <div class="bar">
+        <span class="switches"><label><input type="checkbox" id="perspective">Perspective guide</label></span>
+        <span class="caption">Make sure the buildings don’t cover the train.</span>
+      </div>
+      <div class="palette">
+        <span style="--c:#f37b58">#F37B58<small>Far wall</small></span>
+        <span style="--c:#ea3c62">#EA3C62<small>West</small></span>
+        <span style="--c:#46b3ae">#46B3AE<small>East</small></span>
+        <span style="--c:#8c315b">#8C315B<small>Near wall</small></span>
+      </div>
+      <details>
+        <summary>Coordinates for the three left walls</summary>
+        <p>The points for each wall start at the top left and go clockwise. Some of them are outside the stage, so you’ll need to zoom out to reach them.</p>
+        <p><b>Peach</b> &nbsp; (315, 124) → (405, 181) → (467, 580) → (275, 594)</p>
+        <p><b>Rose</b> &nbsp; (73, −75) → (312, 78) → (342, 600) → (−55, 588)</p>
+        <p><b>Plum</b> &nbsp; (−70, −97) → (159, 26) → (152, 610) → (−90, 611)</p>
+      </details>
+    </figure>
+  </section>
+  <section id="shade" aria-labelledby="shade-title">
+    <div>
+      <div class="heading"><span class="num">05</span><h2 id="shade-title">Shade the walls</h2></div>
+      <p>In the <a href="Sunset.phx" download>original Sunset.phx</a>, overhead wires cross the sky and long hatching lines cut across the windows. This version leaves out the wires and keeps the hatching between the windows. To change the original the same way, work in a copy. Hide the <b>Catenary</b> layer to remove the wires, then select and delete the long lines on <b>West balconies</b>.</p>
+      <p>Add a layer called <b>Hatching</b> above both building layers. Use the Line tool to draw short diagonal lines in the shadows between the windows, with a 2 px plum stroke at 60% opacity. Stop each line before it reaches a window frame. Space the lines 12 px apart down the wall. Slant them the other way on the right side of the street.</p>
+      <p>Add a layer called <b>Screen Tone</b> and choose the <b>Ink Brush</b> with <b>Bitmap brush</b> off. In <b>Brush Properties and Presets</b>, pick the <b>Screen Tone</b> preset. Set the brush size to 68 px and use a semi-transparent rose color. Paint one stroke down each peach wall, keeping it off the sky and the train.</p>
+    </div>
+    <figure>
+      <div class="detail">
+        <img src="source/sunset/final.webp" alt="Detail of the tutorial version. Tiny hatch marks sit between the windows on the plum wall.">
+        <img class="after" src="Sunset.png" alt="Original west wall detail. Long diagonal strokes cut across the windows and balcony.">
+      </div>
+      <div class="bar caption">
+        <span class="switches" role="group" aria-label="Compare west wall details">
+          <label><input type="radio" name="wall" checked>Short hatching</label>
+          <label><input type="radio" name="wall" class="other">Original</label>
+        </span>
+        <span>West wall · enlarged</span>
+      </div>
+    </figure>
+  </section>
+  <section id="print" aria-labelledby="print-title">
+    <div>
+      <div class="heading"><span class="num">06</span><h2 id="print-title">Add the print effect</h2></div>
+      <p>Add an empty layer called <b>Newsprint</b> at the top. Right-click its name in the Timeline and enable <b>Adjustment Layer</b>. With that layer active and nothing selected on the stage, open <b>Window › Behaviors</b>. New adjustment layers start with a <b>Blur</b> effect, so select it and click <b>Remove</b>. Then choose <b>Add Effect › Comic Print</b>.</p>
+      <p>Use the settings below, then look at the train at 100% zoom. If the dots make its windows hard to see, lower <b>Amount</b> until you can count all six in each car.</p>
+      <table aria-label="Comic Print settings">
+        <tbody>
+          <tr><th scope="row">Dot spacing</th><td>5 px</td></tr>
+          <tr><th scope="row">Screen angle</th><td>15°</td></tr>
+          <tr><th scope="row">Plate offset</th><td>1 px</td></tr>
+          <tr><th scope="row">Dot gain</th><td>10%</td></tr>
+          <tr><th scope="row">Tonal levels</th><td>0 (off)</td></tr>
+          <tr><th scope="row">Ink edges</th><td>24%</td></tr>
+          <tr><th scope="row">Hatched shadows</th><td>28%</td></tr>
+          <tr><th scope="row">Paper grain</th><td>23%</td></tr>
+          <tr><th scope="row">Amount</th><td>27%</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <figure>
+      <div class="panel swap">
+        <img src="source/sunset/shading.webp" width="1280" height="560" alt="The city with local screen tone and hatching, before the print effect.">
+        <img src="source/sunset/final.webp" width="1280" height="560" alt="The finished panel with fine printed dots, ink edges and grain.">
+      </div>
+      <div class="bar caption">
+        <span class="switches" role="group" aria-label="Compare print effect">
+          <label><input type="radio" name="effect">Before</label>
+          <label><input type="radio" name="effect" class="other" checked>Comic Print</label>
+        </span>
+        <a href="source/sunset/final.webp">View full size ↗</a>
+      </div>
+      <details>
+        <summary>Full layer list, top to bottom</summary>
+        <ol>
+          <li>Newsprint</li><li>Screen Tone</li><li>Hatching</li>
+          <li>East balconies</li><li>West balconies</li><li>Train Ink</li>
+          <li>Train Ink Color</li><li>Elevated railway</li><li>Salt air</li>
+          <li>Sun and distant roofs</li><li>Amber sky</li>
+        </ol>
+      </details>
+    </figure>
+  </section>
+  <p class="finish"><strong>Save your work</strong> as a <b>.phx</b> file with <b>File › Save As</b> so you can edit it later. To share the picture, choose <b>File › Export › Export Image</b> and save it as a 1280 × 560 PNG.</p>
+</main>
+<footer>
+  <a href="Sunset-Study.phx" download>Sunset-Study.phx ↓</a>
+  <a href="#top">Back to top ↑</a>
+</footer>
+</body>
+</html>
