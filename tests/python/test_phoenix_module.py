@@ -138,6 +138,64 @@ class SessionTests(unittest.TestCase):
         self.ph.call("add_layer", name="Called")
         self.assertEqual(self.ph.document.get_timeline().layers[0].name, "Called")
 
+    def test_illustration(self):
+        from phoenix.illustration import PaintLayer, drawing, project
+        corners = [(15, 20), (95, 10), (108, 90), (0, 80)]
+        place = project(corners)
+        for uv, vertex in zip([(0, 0), (1, 0), (1, 1), (0, 1)], corners):
+            for got, expected in zip(place(*uv), vertex):
+                self.assertAlmostEqual(got, expected)
+        with self.assertRaises(ValueError):
+            project([(0, 0)] * 4)
+        doc = self.ph.new(width=240, height=120)
+        with drawing(self.ph):
+            art = PaintLayer(self.ph, "Hybrid")
+            art.stroke([(10, 50, .3), (180, 55, 1)], "#90DDED", 24, preset="Dot Shading")
+            art.cable((20, 50), (170, 55), 30, mode="vector", preset="Dry India Ink")
+            art.stroke([(30, 20), (55, 60)], "#5F3080", 8, flow=60)
+        def elements(at=1):
+            return self.ph.call("get_elements", layer="Hybrid", frame=at)["elements"]
+        self.assertEqual(len(elements()), 2)
+        for args in [dict(points=[]), dict(points=[[10, 15, 2]]),
+                     dict(points=[[0, 0], [5000, 20]], mode="bitmap"),
+                     dict(points=[[1, 2]], preset="missing")]:
+            with self.assertRaises(phoenix.Error):
+                self.ph.call("paint_stroke", layer="Hybrid", frame=1, **args)
+        self.assertEqual(len(elements()), 2)
+        self.ph.save(doc, self.path("painting.phx"))
+        self.ph.close(doc)
+        reopened = self.ph.open(self.path("painting.phx"))
+        self.ph.call("insert_keyframe", layer="Hybrid", frame=2)
+        copy = PaintLayer(self.ph, "Hybrid", frame=2, create=False)
+        self.ph.export_png(reopened, self.path("before.png"), 0)
+        copy.stroke([(23, 40), (74, 30)], "#FFFFFF", 18, erase=True)
+        self.assertEqual(len(elements(2)), 2)
+        self.assertEqual(len(elements()), 2)
+        self.ph.export_png(reopened, self.path("source.png"), 0)
+        self.ph.export_png(reopened, self.path("copy.png"), 1)
+
+        def pixels(name):
+            with open(self.path(name), "rb") as stream:
+                return stream.read()
+
+        self.assertEqual(pixels("before.png"), pixels("source.png"))
+        self.assertNotEqual(pixels("source.png"), pixels("copy.png"))
+
+    def test_comic_ink_command(self):
+        doc = self.ph.new(width=280, height=240)
+        doc.addNewRectangle({"left": 20, "top": 30, "right": 240, "bottom": 210}, 0)
+        path = os.path.join(ROOT, "tools", "comic_ink.py")
+        with open(path, encoding="utf8") as script:
+            source = script.read()
+        for command in ("facade 2 2 12", "hatch 40 12", "tone", "cable 24"):
+            doc.selectAll()
+            self.ph.python(
+                "scope = dict(fl=fl, __file__=path, __name__='__main__', prompt=lambda *args: command)\n"
+                "exec(source, scope)", path=path, command=command, source=source)
+            layer = self.ph.call("get_timeline")["layers"][0]
+            self.assertEqual(layer["name"], "Comic " + command.split()[0])
+            self.assertGreater(layer["keyframes"][0]["elements"], 0)
+
     def test_many_objects_are_let_go(self):
         doc = self.ph.new()
         for _ in range(300):

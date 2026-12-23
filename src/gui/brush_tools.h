@@ -145,6 +145,10 @@ public:
     bool canRefine(PhoenixView& view) const;
     void refineLast(PhoenixView& view);
 
+    /// Draw in timeline coordinates, independent of the active tool and zoom.
+    /// Returns an error to the caller instead of opening a dialog.
+    QString paintSamples(PhoenixView& view, fla::Frame& frame, const std::vector<fla::BrushSample>& samples);
+
     QCursor cursor() const override { return Qt::BlankCursor; }
 
     bool mousePress(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos) override;
@@ -169,7 +173,8 @@ private:
     /// The bitmap brush: paints \a dabs into the frame's paint canvas,
     /// making one if the frame has none, growing it to take the stroke.
     struct Stroke;
-    void paintBitmap(PhoenixView& view, Stroke& stroke, const std::vector<fla::BrushDab>& dabs, bool refining);
+    void paintBitmap(PhoenixView& view, Stroke& stroke, const std::vector<fla::BrushDab>& dabs, bool refining,
+        QString* error = nullptr);
     void previewBitmap(PhoenixView& view, QPainter& painter, const std::vector<fla::BrushDab>& dabs,
         const std::vector<QTransform>& copies, double size);
     QImage bitmapLayer(PhoenixView& view, const std::vector<fla::BrushDab>& dabs,

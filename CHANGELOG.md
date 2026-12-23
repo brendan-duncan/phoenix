@@ -2,6 +2,15 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.30.0
+
+- Spot cameras, masks, guides, effects, color art, review notes, sound tracks and frame labels by their icons in the timeline. Hover over a layer name to see its role
+- Play and scrub complex scenes faster. Phoenix reduces supersampling when a frame takes too long to draw and restores full quality when you stop. Export quality stays the same
+- Animate a hit, a burst of speed lines or a waving strip of fabric with the new Comic Impact, Speed Lines and Ink Ribbon behaviors
+- Add halftone dots, ink edges, hatching and paper grain with Comic Print on a symbol or an adjustment layer
+- Draw with Dry India Ink, Screen Tone and Etching in the Ink Brush, or paint with Newsprint Wash and Dot Shading in the bitmap brush
+- Create editable vector and bitmap strokes from Python or MCP with `paint_stroke`. Use the Python illustration module to combine both kinds of artwork in one backdrop
+
 ## 0.29.0
 
 - [Phoenix Studio](https://phoenixanimate.com/get-started.html#phoenix-studio) includes the full editor without the built-in templates, tutorials or their artwork. You can still open your own projects and lessons

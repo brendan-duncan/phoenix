@@ -8,6 +8,88 @@ namespace fla::behaviors {
 const std::vector<std::pair<std::string, std::string>>& Engine::builtInSources()
 {
     static const std::vector<std::pair<std::string, std::string>> sources = {
+        {"comicImpact", R"JS(
+behavior({
+    name: "Comic Impact",
+    description: "A short stretch, recoil and shake from the start of the span. Use a cue to repeat.",
+    params: {
+        duration: {label:"Frames", value:9, min:1, max:120},
+        squash: {label:"Stretch (percent)", value:22, min:0, max:100},
+        kick: {label:"Shake (pixels)", value:12, min:0, max:300},
+        angle: {label:"Direction", type:"angle", value:65, min:-360, max:360}
+    },
+    evaluate: function(ctx,p) {
+        var u=(ctx.frame-ctx.start)/Math.max(1,p.duration);
+        if (u<0 || u>=1) return {};
+        var k=Math.cos(3*Math.PI*u)*(1-u)*(1-u), r=p.angle*Math.PI/180;
+        var s=Math.max(.1,1+k*p.squash/100);
+        return {x:k*p.kick*Math.cos(r), y:k*p.kick*Math.sin(r), scaleX:s, scaleY:1/s};
+    }
+});
+)JS"},
+        {"speedLines", R"JS(
+behavior({
+    name: "Speed Lines",
+    description: "Radiate a horizontal slash from the registration point. Its left end should be at the origin.",
+    params: {
+        count:{label:"Lines", value:60, min:1, max:400},
+        radius:{label:"Clear radius", value:330, min:0, max:5000},
+        aspect:{label:"Vertical radius (percent)", value:55, min:1, max:300},
+        drift:{label:"Travel (pixels)", value:370, min:0, max:5000},
+        speed:{label:"Cycles per second", value:1.5, min:-10, max:10, step:.1},
+        seed:{type:"seed", label:"Seed", value:11}
+    },
+    evaluate: function(ctx,p) {
+        var copies=[], n=Math.max(1,Math.min(400,Math.round(p.count)));
+        for(var i=0;i<n;i++){
+            var a=(i+ctx.random(4*i))*2*Math.PI/n;
+            var t=ctx.random(4*i+1)+ctx.time*p.speed, u=t-Math.floor(t);
+            var d=p.radius+p.drift*u, x=Math.cos(a), y=Math.sin(a)*p.aspect/100;
+            copies.push({x:x*d, y:y*d, rotation:Math.atan2(y,x)*180/Math.PI,
+                scaleX:.6+ctx.random(4*i+2), scaleY:.25+ctx.random(4*i+3), alpha:Math.sin(u*Math.PI)});
+        }
+        return {copies:copies};
+    }
+});
+)JS"},
+        {"inkRibbon", R"JS(
+behavior({
+    name:"Ink Ribbon",
+    description:"Join copies of a horizontal brush mark end to end as waving fabric or a flickering electric arc.",
+    params:{
+        style:{label:"Motion", choices:["Fabric","Electric"]},
+        target:{label:"End instance (optional)", type:"object", value:""},
+        dx:{label:"End X offset", value:280, min:-5000, max:5000},
+        dy:{label:"End Y offset", value:0, min:-5000, max:5000},
+        width:{label:"Source length", value:100, min:1, max:5000},
+        segments:{label:"Segments", value:24, min:2, max:120},
+        amplitude:{label:"Swing (pixels)", value:35, min:0, max:500},
+        rate:{label:"Cycles per second", value:2, min:-30, max:30, step:.1},
+        taper:{label:"Tip width (percent)", value:30, min:0, max:300},
+        seed:{label:"Seed", type:"seed", value:1}
+    },
+    evaluate:function(ctx,p){
+        var end=p.target ? ctx.other(p.target) : null;
+        var dx=end ? end.x-ctx.keyed.x-ctx.current.x : p.dx;
+        var dy=end ? end.y-ctx.keyed.y-ctx.current.y : p.dy;
+        var len=Math.hypot(dx,dy), copies=[], x=0,y=0;
+        if(len<.001) return {copies:[]};
+        var n=Math.max(2,Math.min(120,Math.round(p.segments)));
+        var phase=ctx.time*p.rate;
+        for(var j=1;j<=n;j++){
+            var u=j/n, a=6.283185*(1.5*u-phase);
+            var offset=p.style==="Electric" ? (2*ctx.random(j+Math.floor(phase*5)*137)-1)*Math.sin(Math.PI*u)
+                : (Math.sin(a)+.25*Math.sin(2.4*a))*u*(end ? 1-u : 1);
+            var xx=dx*u-dy/len*p.amplitude*offset, yy=dy*u+dx/len*p.amplitude*offset;
+            var sx=Math.max(.001,Math.abs(ctx.keyed.scaleX*ctx.current.scaleX));
+            copies.push({x:x,y:y,rotation:Math.atan2(yy-y,xx-x)*180/Math.PI-ctx.keyed.rotation-ctx.current.rotation,
+                scaleX:(Math.hypot(xx-x,yy-y)+1)/(sx*Math.max(1,p.width)),scaleY:1-u+u*p.taper/100});
+            x=xx; y=yy;
+        }
+        return {copies:copies};
+    }
+});
+)JS"},
         {"wiggle", R"JS(
 behavior({
     name: "Wiggle",

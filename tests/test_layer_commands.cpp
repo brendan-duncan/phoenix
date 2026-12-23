@@ -2,7 +2,9 @@
 
 #include "../src/data/frame.h"
 #include "../src/data/layer.h"
+#include "../src/data/shape.h"
 #include "../src/data/timeline.h"
+#include "../src/gui/layer_role.h"
 #include "../src/edit/command_stack.h"
 #include <memory>
 #include <string>
@@ -41,6 +43,57 @@ std::unique_ptr<fla::Timeline> timelineWithFolder()
 }
 
 } // namespace
+
+TEST(layer_icons_follow_roles_even_when_names_and_base_types_match)
+{
+    fla::Timeline timeline(nullptr);
+    fla::Layer plain(&timeline);
+    plain.name = "Camera";
+    CHECK(layerRole(plain) == LayerRole::Artwork);
+    plain.otherLayerType = "camera";
+    CHECK(layerRole(plain) == LayerRole::Camera);
+
+    std::unique_ptr<fla::Layer> camera(fla::camera::newCameraLayer(timeline, 12, 640, 480));
+    camera->name = "Shot";
+    CHECK(layerRole(*camera) == LayerRole::Camera);
+    std::unique_ptr<fla::Layer> notes(fla::review::newNotesLayer(timeline));
+    CHECK(layerRole(*notes) == LayerRole::Notes);
+    std::unique_ptr<fla::Layer> effect(fla::effects::newEffectLayer(timeline, plain, {}));
+    CHECK(layerRole(*effect) == LayerRole::Effect);
+
+    fla::Layer parent(&timeline), child(&timeline);
+    child.parentLayer = &parent;
+    parent.layerType = fla::Layer::Type::Folder;
+    CHECK(layerRole(parent) == LayerRole::Folder && layerRole(child) == LayerRole::Artwork);
+    parent.layerType = fla::Layer::Type::Guide;
+    CHECK(layerRole(parent) == LayerRole::Guide && layerRole(child) == LayerRole::Guided);
+    parent.layerType = fla::Layer::Type::Mask;
+    CHECK(layerRole(parent) == LayerRole::Mask && layerRole(child) == LayerRole::Masked);
+    child.parentLayer = nullptr;
+    child.layerType = fla::Layer::Type::Masked;
+    CHECK(layerRole(child) == LayerRole::Masked);
+}
+
+TEST(layer_icons_update_when_artwork_or_compositing_changes)
+{
+    fla::Layer layer(nullptr);
+    auto* frame = new fla::Frame(&layer);
+    layer.frames.push_back(frame);
+    frame->name = "Launch";
+    CHECK(layerRole(layer) == LayerRole::Labels);
+    frame->extraAttributes.emplace_back("soundName", "Score.wav");
+    CHECK(layerRole(layer) == LayerRole::Sound);
+    auto* drawing = new fla::Frame(&layer);
+    layer.frames.push_back(drawing);
+    drawing->elements.push_back(new fla::Shape(drawing));
+    CHECK(layerRole(layer) == LayerRole::Artwork);
+    layer.extraAttributes.emplace_back("phoenixLineArt", "Ink");
+    CHECK(layerRole(layer) == LayerRole::ColorArt);
+    layer.extraAttributes = fla::compositing::withMatte(layer, fla::compositing::Matte::Alpha);
+    CHECK(layerRole(layer) == LayerRole::Matte);
+    layer.extraAttributes = fla::compositing::withAdjustment(layer, true);
+    CHECK(layerRole(layer) == LayerRole::Adjustment);
+}
 
 TEST(new_layer_spans_the_longest_layer_and_takes_the_next_name)
 {

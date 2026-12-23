@@ -231,6 +231,41 @@ TEST(behaviors_settings_can_be_keyed)
     CHECK(!applied.keyed("radius") && applied.params["radius"] == "10");
 }
 
+TEST(behaviors_comic_tools_are_seekable)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    const Applied impact = engine.defaults("comicImpact", 1);
+    CHECK(one(engine, {impact}, still(3, 3)).scaleX > 1);
+    CHECK(one(engine, {impact}, still(12, 3)).none());
+    Applied speed = engine.defaults("speedLines", 7);
+    speed.params["count"] = "18";
+    const auto before = engine.evaluate({speed}, still(5));
+    const auto later = engine.evaluate({speed}, still(6));
+    const auto again = engine.evaluate({speed}, still(5));
+    CHECK(before.size() == 18 && later.size() == 18 && again.size() == 18);
+    if (!before.empty() && !later.empty() && !again.empty())
+    {
+        CHECK(near(before.front().x, again.front().x));
+        CHECK(!near(before.front().x, later.front().x));
+    }
+    Applied ribbon = engine.defaults("inkRibbon", 3);
+    ribbon.params["segments"] = "8";
+    ribbon.params["dx"] = "160";
+    ribbon.params["amplitude"] = "0";
+    auto silk = engine.evaluate({ribbon}, still(3));
+    CHECK(silk.size() == 8);
+    if (silk.size() == 8)
+    {
+        CHECK(near(silk.front().x, 0) && near(silk.back().x, 140));
+        CHECK(silk.front().scaleY > silk.back().scaleY);
+    }
+    ribbon.params["style"] = "Electric";
+    ribbon.params["amplitude"] = "31";
+    const auto arc = engine.evaluate({ribbon}, still(3));
+    CHECK(arc.size() == 8 && !near(arc[4].y, 0));
+}
+
 TEST(behaviors_repeat_into_copies_that_later_behaviors_change)
 {
     Engine engine;
@@ -1336,7 +1371,42 @@ TEST(adjustment_effects_color_generate_distort_and_wipe)
     CHECK(run("fractalnoise", {{"seed", "2"}}) != run("fractalnoise", {}));
     // Displacement Map with no map: nothing moves.
     CHECK(run("displace", {{"layer", "Nowhere"}}) == image);
+    CHECK(comp::find("comicPrint"));
+    CHECK(run("comicPrint", {{"amount", "0"}}) == image);
+    image[0] = 0x80404040u;
+    out = run("comicPrint", {{"amount", "100"}});
+    CHECK(out != image && out == run("comicPrint", {{"amount", "100"}}));
+    CHECK(out != run("comicPrint", {{"amount", "100"}, {"angle", "45"}}));
+    CHECK(out[15] == 0 && (out[0] >> 24) == 128);
+    for (int shift : {0, 8, 16})
+        CHECK(((out[0] >> shift) & 255) <= 128);
     CHECK(comp::effects::layersNeeded({comp::defaults("displace", 1)}, 0).empty());
+}
+
+TEST(adjustment_large_uniform_blend_matches_full_coverage)
+{
+    namespace comp = fla::compositing;
+    constexpr int side = 512;
+    std::vector<uint32_t> image(side * side);
+    for (size_t i = 0; i < image.size(); ++i)
+    {
+        const uint32_t a = (i >> 8) & 255;
+        const uint32_t c = (i & 255) * a / 255;
+        image[i] = (a << 24) | (c << 16) | ((a - c) << 8) | (c / 2);
+    }
+    const std::vector<uint8_t> coverage(image.size(), 255);
+    for (const char* id : {"comicPrint", "linearwipe"})
+    {
+        Applied effect = comp::defaults(id, 1);
+        effect.params["register"] = "1.5";
+        effect.params["completion"] = "50";
+        effect.params["amount"] = "14";
+        auto uniform = image, masked = image;
+        comp::apply(uniform.data(), side, side, {effect}, 0, 1.0, nullptr, 24.0);
+        comp::apply(masked.data(), side, side, {effect}, 0, 1.0, coverage.data(), 24.0);
+        CHECK(uniform != image);
+        CHECK(uniform == masked);
+    }
 }
 
 TEST(mask_edges_and_layer_modes)

@@ -686,6 +686,29 @@ void apply(uint32_t* pixels, int width, int height, const std::vector<Applied>& 
         // Part way, and only where the layer's own art covers.
         if (amount < 1.0 || coverage)
         {
+            // For a large unmasked adjustment the same blend applies to
+            // every channel. Round each possible byte pair just once.
+            if (!coverage && count >= 256 * 1024)
+            {
+                std::vector<uint8_t> mix(256 * 256);
+                for (int a = 0; a < 256; ++a)
+                    for (int b = 0; b < 256; ++b)
+                        mix[a * 256 + b] = static_cast<uint8_t>(std::lround(a + (b - a) * amount));
+                parallelPixels(count, [&](size_t from, size_t to) {
+                    for (size_t i = from; i < to; ++i)
+                    {
+                        uint32_t mixed = 0;
+                        for (int shift = 0; shift < 32; shift += 8)
+                        {
+                            const unsigned a = (before[i] >> shift) & 0xFF;
+                            const unsigned b = (pixels[i] >> shift) & 0xFF;
+                            mixed |= static_cast<uint32_t>(mix[a * 256 + b]) << shift;
+                        }
+                        pixels[i] = mixed;
+                    }
+                });
+                continue;
+            }
             parallelPixels(count, [&](size_t from, size_t to) {
                 for (size_t i = from; i < to; ++i)
                 {

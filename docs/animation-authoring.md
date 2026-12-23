@@ -2,6 +2,16 @@
 
 This guide covers tools in the desktop build. The [roadmap](../TODO/README.md) lists development work by category.
 
+## Comic illustration and motion
+
+In **Window > Behaviors**, select a symbol and add **Comic Impact** to stretch, recoil and settle over a chosen number of frames. **Speed Lines** repeats a horizontal slash around its registration point. Draw the slash pointing right with its left end at the origin. Set the clear radius, vertical aspect, travel, speed and seed to frame the action.
+
+**Ink Ribbon** joins copies of a horizontal mark, also registered at the left. Enter the mark's original length in pixels. Fabric waves outward along the strip. Electric varies the intermediate joints with a fixed seed. Set the end offsets or pick a named instance in the same timeline to pin the other end. The behavior follows a procedural wave and does not simulate collisions. For drawing variation, add **Wiggle Path** to shapes. For trails, enable **Echo** on a layer.
+
+Add **Comic Print** to a symbol's effects or an adjustment layer. The effect separates the colors into four angled dot screens, keeps the original alpha, and allows plate offset, dot gain, tonal steps, edge ink, shadow hatching and grain. Try a small amount over artwork that already has texture. Set the amount to zero to bypass the effect.
+
+The Ink Brush includes **Dry India Ink**, **Screen Tone** and **Etching**. The bitmap brush includes **Newsprint Wash** and **Dot Shading**. See [Painting a backdrop](python-and-mcp.md#painting-a-backdrop) for the procedural drawing commands.
+
 ## Try a pose controller
 
 1. Open [the completed head-turn tutorial](../resources/tutorials/36-head-turn/final/DOMDocument.xml) and select the **Tuft** layer.

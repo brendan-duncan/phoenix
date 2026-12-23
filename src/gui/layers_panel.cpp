@@ -1,4 +1,6 @@
 #include "layers_panel.h"
+#include "layer_role.h"
+#include "tool_icons.h"
 #include "modal.h"
 #include "../edit/depth_sort.h"
 #include "../edit/motion_blur.h"
@@ -515,6 +517,82 @@ void drawMattedSheet(QPainter& painter)
     painter.drawPath(sheet.subtracted(window));
 }
 
+void drawFilmCamera(QPainter& painter)
+{
+    // The Camera tool's two reels, with a solid body at timeline size.
+    painter.setPen(QPen(ink(), 1.35));
+    painter.drawEllipse(QPointF(4.4, 4.4), 2.05, 2.05);
+    painter.drawEllipse(QPointF(9.6, 4.4), 2.05, 2.05);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ink());
+    painter.drawRoundedRect(QRectF(1, 7, 9.5, 6.5), 1.25, 1.25);
+    painter.drawPolygon(QPolygonF{{11.5, 8.8}, {15, 7}, {15, 13.5}, {11.5, 11.7}});
+}
+
+void drawMaskPair(QPainter& painter, bool masked)
+{
+    // Fill the mask itself on the parent, the visible area on a child.
+    QPainterPath sheet, mask;
+    sheet.addRect(QRectF(5.5, 5.5, 8, 8));
+    mask.addEllipse(QPointF(6, 6), 4.5, 4.5);
+    painter.setPen(QPen(ink(), 1.1));
+    painter.drawPath(sheet);
+    painter.drawPath(mask);
+    painter.fillPath(masked ? sheet.intersected(mask) : mask, ink());
+}
+
+void drawGuided(QPainter& painter)
+{
+    painter.setPen(QPen(ink(), 1.3, Qt::DotLine, Qt::RoundCap));
+    QPainterPath path(QPointF(2, 12));
+    path.cubicTo(3, 2, 12, 1, 14, 9);
+    painter.drawPath(path);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ink());
+    painter.drawEllipse(QPointF(8, 4.7), 2.6, 2.6);
+}
+
+void drawEffect(QPainter& painter)
+{
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ink());
+    const auto sparkle = [&](double x, double y, double r) {
+        const double d = r * 0.28;
+        painter.drawPolygon(QPolygonF{{x, y - r}, {x + d, y - d}, {x + r, y}, {x + d, y + d},
+                                      {x, y + r}, {x - d, y + d}, {x - r, y}, {x - d, y - d}});
+    };
+    sparkle(6.5, 9, 6);
+    sparkle(12, 4, 3.5);
+}
+
+void drawNotes(QPainter& painter)
+{
+    painter.setPen(QPen(ink(), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(theme::withAlpha(ink(), 40));
+    painter.drawPolygon(QPolygonF{{2, 2.5}, {14, 2.5}, {14, 11}, {8, 11}, {4, 14}, {4, 11}, {2, 11}});
+    painter.drawLine(QPointF(5, 5.5), QPointF(11, 5.5));
+    painter.drawLine(QPointF(5, 8), QPointF(9, 8));
+}
+
+void drawSound(QPainter& painter)
+{
+    painter.setPen(QPen(ink(), 1.5, Qt::SolidLine, Qt::RoundCap));
+    const double heights[] = {1.5, 4, 6, 2, 4, 1};
+    for (int i = 0; i < 6; ++i)
+    {
+        const double x = 2 + 2.4 * i;
+        painter.drawLine(QPointF(x, 8 - heights[i]), QPointF(x, 8 + heights[i]));
+    }
+}
+
+void drawLabels(QPainter& painter)
+{
+    painter.setPen(QPen(ink(), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawLine(QPointF(3, 2), QPointF(3, 14));
+    painter.setBrush(theme::withAlpha(ink(), 100));
+    painter.drawPolygon(QPolygonF{{3, 2.5}, {13.5, 2.5}, {11, 6}, {13.5, 9.5}, {3, 9.5}});
+}
+
 void drawFolderClosed(QPainter& painter)
 {
     painter.setPen(QPen(theme::color("folder"), 1.1));
@@ -620,7 +698,6 @@ QToolButton* smallButton(QWidget* parent, const QIcon& icon, const QString& tip)
 LayersPanel::LayersPanel(QWidget *parent)
     : QWidget(parent)
     , _flaDocument(nullptr)
-    , _layerIcon(glyph(drawLayerSheet))
     , _folderIcon(glyph(drawFolderClosed))
     , _openFolderIcon(glyph(drawFolderOpen))
     , _visibleIcon(glyph(drawEye))
@@ -814,7 +891,22 @@ void LayersPanel::applyTheme()
     headerPalette.setColor(QPalette::Window, theme::color("panelHeader"));
     _header->setPalette(headerPalette);
     _buttonRow->setPalette(headerPalette);
-    _layerIcon = glyph(drawLayerSheet);
+    // Build each icon once per theme, shared by every row of that kind.
+    _layerMarks = {
+        {LayerRole::Artwork, {glyph(drawLayerSheet), {}}},
+        {LayerRole::Camera, {glyph(drawFilmCamera), "Camera layer — press C to pan, zoom or rotate the shot"}},
+        {LayerRole::Adjustment, {glyph(drawAdjustmentSheet), "Adjustment layer — applies effects to the layers below"}},
+        {LayerRole::Matte, {glyph(drawMattedSheet), "Track matte — shown through the layer above"}},
+        {LayerRole::Effect, {glyph(drawEffect), "Effect layer — adds tone, highlight or glow"}},
+        {LayerRole::Notes, {glyph(drawNotes), "Review notes"}},
+        {LayerRole::ColorArt, {ToolIcons::icon(ToolIcons::Tool::PaintBucket), "Color art layer"}},
+        {LayerRole::Mask, {glyph([](QPainter& p) { drawMaskPair(p, false); }), "Mask layer — controls which parts of its children are visible"}},
+        {LayerRole::Masked, {glyph([](QPainter& p) { drawMaskPair(p, true); }), "Masked layer"}},
+        {LayerRole::Guide, {ToolIcons::icon(ToolIcons::Tool::DrawingGuides), "Guide layer"}},
+        {LayerRole::Guided, {glyph(drawGuided), "Guided layer"}},
+        {LayerRole::Sound, {glyph(drawSound), "Sound track"}},
+        {LayerRole::Labels, {glyph(drawLabels), "Frame labels"}},
+    };
     _folderIcon = glyph(drawFolderClosed);
     _openFolderIcon = glyph(drawFolderOpen);
     _visibleIcon = glyph(drawEye);
@@ -1290,7 +1382,8 @@ std::vector<LayersPanel::Built> LayersPanel::snapshot() const
                 for (const Badge& badge : badgesOf(*layer, timeline))
                     badges += badge.tip.toStdString() + "\n";
             built.push_back({layer, layer ? layer->name : std::string(), layer && layer->selected,
-                layer ? layer->parentLayer : nullptr, layer ? layer->layerType : fla::Layer::Type::Normal, badges});
+                layer ? layer->parentLayer : nullptr, layer ? layer->layerType : fla::Layer::Type::Normal,
+                layer ? layerRole(*layer) : LayerRole::Artwork, badges});
         }
     }
     return built;
@@ -1304,7 +1397,7 @@ void LayersPanel::refreshIfStale()
     {
         same = now[i].layer == _built[i].layer && now[i].name == _built[i].name &&
             now[i].selected == _built[i].selected && now[i].parent == _built[i].parent &&
-            now[i].type == _built[i].type && now[i].badges == _built[i].badges;
+            now[i].type == _built[i].type && now[i].role == _built[i].role && now[i].badges == _built[i].badges;
     }
     if (!same)
         refresh();
@@ -1323,6 +1416,8 @@ void LayersPanel::refresh()
         return;
     }
 
+    _built = snapshot();
+    size_t row = 0;
     int timelineIndex = 0;
     for (const fla::Timeline* timeline : shownTimelines())
     {
@@ -1348,20 +1443,19 @@ void LayersPanel::refresh()
             layerIndexMap.push_back(item);
 
             item->setText(NameColumn, layerName);
+            const LayerRole role = _built[row++].role;
+            const bool folder = role == LayerRole::Folder;
+            QStringList description;
+            if (!folder)
+            {
+                const LayerMark& mark = _layerMarks.at(role);
+                item->setIcon(NameColumn, mark.icon);
+                if (!mark.tip.isEmpty())
+                    description << mark.tip;
+            }
             if (const fla::Layer* parent = parentLayerOf(*layer))
-                item->setToolTip(NameColumn, QString("Follows %1").arg(QString::fromStdString(parent->name)));
-            const bool folder = layer->layerType == fla::Layer::Type::Folder;
-            item->setIcon(NameColumn, folder ? _openFolderIcon : _layerIcon);
-            if (!folder && fla::compositing::isAdjustment(*layer))
-            {
-                item->setIcon(NameColumn, glyph(drawAdjustmentSheet));
-                item->setToolTip(NameColumn, "Adjustment layer: its effects change everything below it");
-            }
-            else if (!folder && fla::compositing::matteOf(*layer) != fla::compositing::Matte::None)
-            {
-                item->setIcon(NameColumn, glyph(drawMattedSheet));
-                item->setToolTip(NameColumn, "Shown through the layer above it (track matte)");
-            }
+                description << QString("Follows %1").arg(QString::fromStdString(parent->name));
+            item->setToolTip(NameColumn, description.join("\n"));
             QStringList kinds, tips;
             for (const Badge& badge : badgesOf(*layer, timeline))
             {
@@ -1388,12 +1482,13 @@ void LayersPanel::refresh()
 
             refreshRow(item);
 
-            if (folder)
+            if (folder || layer->layerType == fla::Layer::Type::Mask || layer->layerType == fla::Layer::Type::Guide)
             {
                 const auto known = _expanded.find(layer);
-                const bool open = known == _expanded.end() ? true : known->second;
+                const bool open = known == _expanded.end() ? folder : known->second;
                 item->setExpanded(open);
-                item->setIcon(NameColumn, open ? _openFolderIcon : _folderIcon);
+                if (folder)
+                    item->setIcon(NameColumn, open ? _openFolderIcon : _folderIcon);
             }
 
             if (layer->selected && !currentItem)
@@ -1406,25 +1501,30 @@ void LayersPanel::refresh()
         ++timelineIndex;
     }
 
-    _built = snapshot();
     _refreshing = false;
     emit rowsChanged();
 }
 
 void LayersPanel::onItemExpanded(QTreeWidgetItem* item)
 {
-    item->setIcon(NameColumn, _openFolderIcon);
     if (const fla::Layer* layer = layerFor(item))
+    {
+        if (layer->layerType == fla::Layer::Type::Folder)
+            item->setIcon(NameColumn, _openFolderIcon);
         _expanded[layer] = true;
+    }
     if (!_refreshing)
         emit rowsChanged();
 }
 
 void LayersPanel::onItemCollapsed(QTreeWidgetItem* item)
 {
-    item->setIcon(NameColumn, _folderIcon);
     if (const fla::Layer* layer = layerFor(item))
+    {
+        if (layer->layerType == fla::Layer::Type::Folder)
+            item->setIcon(NameColumn, _folderIcon);
         _expanded[layer] = false;
+    }
     if (!_refreshing)
         emit rowsChanged();
 }

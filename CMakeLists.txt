@@ -37,7 +37,7 @@ FetchContent_MakeAvailable(libas3)
 add_library(libas3 INTERFACE)
 target_link_libraries(libas3 INTERFACE as3_parser)
 
-project(Phoenix VERSION 0.29.0 LANGUAGES C CXX)
+project(Phoenix VERSION 0.30.0 LANGUAGES C CXX)
 
 # The web build: Qt for WebAssembly's toolchain (tools/web/build_web.py,
 # docs/web-editor.md). What a browser cannot do (other programs, Python, sockets,
@@ -341,6 +341,7 @@ set(HEADERS
     src/gui/point_editor.h
     src/gui/document_view.h
     src/gui/timeline_view.h
+    src/gui/layer_role.h
     src/gui/layers_panel.h
     src/gui/timelines_panel.h
     src/gui/player.h

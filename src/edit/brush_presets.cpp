@@ -201,6 +201,13 @@ std::vector<Preset> builtIns(const std::string& list)
         bold.taperStart = 15.0;
         bold.taperEnd = 25.0;
         presets.push_back(make("Bold Outline", bold, ""));
+        presets.push_back(make("Dry India Ink", bold,
+            "style.texture=Charcoal\nstyle.textureStrength=54\nstyle.textureScale=65\n"));
+        bold.size = 42;
+        presets.push_back(make("Screen Tone", bold,
+            "style.texture=Halftone\nstyle.textureRotation=22\nstyle.textureStrength=95\n"));
+        presets.push_back(make("Etching", bold,
+            "style.texture=Crosshatch\nstyle.textureScale=80\nstyle.textureStrength=89\n"));
     }
     else if (list == kBitmap)
     {
@@ -219,6 +226,10 @@ std::vector<Preset> builtIns(const std::string& list)
         BrushSettings hard = brush;
         hard.size = 12.0;
         presets.push_back(make("Hard Round", hard, "style.bitmapSoftness=5\nstyle.bitmapHardness=100\n"));
+        presets.push_back(make("Newsprint Wash", air,
+            "style.bitmapFlow=32\nstyle.texture=Rough Paper\nstyle.textureStrength=70\nstyle.bitmapSoftness=65\n"));
+        presets.push_back(make("Dot Shading", chalk,
+            "style.texture=Halftone\nstyle.textureStrength=94\nstyle.bitmapSoftness=14\n"));
     }
     return presets;
 }

@@ -30,10 +30,15 @@ std::string attribute(const std::vector<std::pair<std::string, std::string>>& at
 
 } // namespace
 
+bool isNotesLayer(const Layer& layer)
+{
+    return layer.layerType == Layer::Type::Guide && attribute(layer.extraAttributes, kLayerMark) == "true";
+}
+
 Layer* notesLayer(const Timeline& timeline)
 {
     for (Layer* layer : timeline.layers)
-        if (layer && layer->layerType == Layer::Type::Guide && attribute(layer->extraAttributes, kLayerMark) == "true")
+        if (layer && isNotesLayer(*layer))
             return layer;
     return nullptr;
 }

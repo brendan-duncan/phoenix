@@ -958,6 +958,31 @@ fla::Shape* BrushTool::vectorShape(const Stroke& stroke, const std::vector<fla::
         stroke.frame, stroke.style, true, true);
 }
 
+QString BrushTool::paintSamples(PhoenixView& view, fla::Frame& frame, const std::vector<fla::BrushSample>& samples)
+{
+    Stroke stroke;
+    stroke.style = _style;
+    stroke.brush = settings();
+    stroke.frame = &frame;
+    const auto dabs = fla::BrushStroke::dabs(samples, stroke.brush, stroke.zoom, true);
+    if (dabs.empty())
+        return "These samples produced no brush marks.";
+    if (_style.bitmapBrush)
+    {
+        QString error;
+        paintBitmap(view, stroke, dabs, false, &error);
+        return error;
+    }
+    auto* shape = vectorShape(stroke, dabs);
+    if (!shape)
+        return "These samples have no paintable outline.";
+    shape->isDrawingObject = true;
+    if (!_style.brushTexture.empty())
+        fla::texture::set(shape->extraAttributes, textureSpec());
+    _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(&frame, shape, "Brush Stroke", &_selection)));
+    return {};
+}
+
 bool BrushTool::canRefine(PhoenixView& view) const
 {
     if (_drawing || !_lastStroke || !_lastStroke->frame || !_lastStroke->command ||
@@ -1396,7 +1421,7 @@ void BrushTool::previewBitmap(PhoenixView& view, QPainter& painter, const std::v
 }
 
 void BrushTool::paintBitmap(PhoenixView& view, Stroke& gesture, const std::vector<fla::BrushDab>& source,
-    bool refining)
+    bool refining, QString* error)
 {
     auto* frame = gesture.frame;
     const auto mirrored = gesture.copies.empty() ? std::vector<fla::BrushDab>() : withCopies(source, gesture.copies);
@@ -1427,9 +1452,12 @@ void BrushTool::paintBitmap(PhoenixView& view, Stroke& gesture, const std::vecto
     fla::Bitmap* bitmap = nullptr;
     QImage old;
     fla::Transform placed(1.0 / kDensity, 0.0, 0.0, 1.0 / kDensity, 0.0, 0.0);
-    const auto reject = [&view](const QString& message) {
+    const auto reject = [&view, error](const QString& message) {
         view.update();
-        modal::warning(&view, "Bitmap Brush", message);
+        if (error)
+            *error = message;
+        else
+            modal::warning(&view, "Bitmap Brush", message);
     };
     if (canvas)
     {

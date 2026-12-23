@@ -118,6 +118,8 @@ python tools/drawing_check.py --exe build/Release/Phoenix.exe --gpu
 
 To time the stage, run `benchmark-stage` with `PHOENIX_STAGE_RENDERER` set to `cpu` or `gpu`. The second pass measures warmed frames. Desktop GPU timings separate command submission from the wait for rendering and pixel readback. Compare total stage times across builds.
 
+The benchmark uses playback quality. When a full draw takes longer than one frame at the document's frame rate, playback and rapid scrubbing use native resolution for the CPU stage and for raster effects on the GPU stage. This skips extra supersampling while keeping the effects visible. Pausing or letting the playhead settle restores full quality. Use `capture-window` to compare paused frames and `--export-image` to check export quality.
+
 The Phoenix program has a command line for checking changes headlessly. Set `QT_QPA_PLATFORM=offscreen` so no window opens:
 
 ```sh

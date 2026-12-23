@@ -13,6 +13,7 @@
 #include <vector>
 
 class QToolButton;
+enum class LayerRole;
 
 /// One row of the layers list as shown: which layer of which timeline.
 /// The timeline grid draws exactly these rows, so a collapsed folder hides
@@ -168,7 +169,12 @@ private:
     void alignHeader();
 
     std::vector<fla::Timeline*> shownTimelines() const;
-    QIcon _layerIcon;
+    struct LayerMark
+    {
+        QIcon icon;
+        QString tip;
+    };
+    std::map<LayerRole, LayerMark> _layerMarks;
     QIcon _folderIcon;
     QIcon _openFolderIcon;
     QIcon _visibleIcon;
@@ -186,6 +192,7 @@ private:
         bool selected;
         const fla::Layer* parent;
         fla::Layer::Type type;
+        LayerRole role;
         /// The tips of its badges (motion blur, echo...), one a line.
         std::string badges;
     };

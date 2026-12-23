@@ -27,6 +27,8 @@ struct Note
     bool done = false;
 };
 
+bool isNotesLayer(const Layer& layer);
+
 /// The timeline's notes layer, or null.
 Layer* notesLayer(const Timeline& timeline);
 

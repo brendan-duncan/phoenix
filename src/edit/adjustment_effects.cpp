@@ -144,6 +144,13 @@ double smoothstep(double edge0, double edge1, double x)
 void unpack(uint32_t p, Rgb& rgb, double& a)
 {
     a = (p >> 24) & 0xFF;
+    if (a == 255.0)
+    {
+        rgb.r = (p >> 16) & 0xFF;
+        rgb.g = (p >> 8) & 0xFF;
+        rgb.b = p & 0xFF;
+        return;
+    }
     if (a <= 0.0)
     {
         rgb = Rgb();
@@ -491,6 +498,16 @@ const std::vector<Definition>& definitions()
             {number("darkness", "Darkness (percent)", 60, 0, 100, 1), number("size", "Size (percent)", 60, 0, 200, 1),
                 number("softness", "Softness (percent)", 50, 1, 100, 1), textParam("color", "Color (#RRGGBB)", "#000000"),
                 number("amount", "Amount (percent)", 100, 0, 100, 1)}),
+        definition("comicPrint", "Comic Print", "Separate process inks into tilted screens with an optional key-line and paper grain.",
+            {number("pitch", "Dot spacing (pixels)", 6, 2, 80, 0.5),
+                number("angle", "Screen angle (degrees)", 15, -180, 180, 1),
+                number("register", "Plate offset (pixels)", 1, -20, 20, 0.25),
+                number("gain", "Dot gain (percent)", 8, -50, 50, 1),
+                number("levels", "Tonal levels (0 off)", 0, 0, 32, 1),
+                number("edge", "Ink edges (percent)", 24, 0, 100, 1),
+                number("hatch", "Hatched shadows (percent)", 0, 0, 100, 1),
+                number("grain", "Paper grain (percent)", 4, 0, 50, 1),
+                number("amount", "Amount (percent)", 35, 0, 100, 1)}),
         definition("grain", "Grain", "Adds film grain: fine random speckle, still or changing every frame.",
             {number("strength", "Strength (percent)", 20, 0, 100, 1), number("size", "Size (pixels)", 1, 0.5, 20, 0.1),
                 checkbox("animated", "Changes every frame", true), seed(), number("amount", "Amount (percent)", 100, 0, 100, 1)}),
@@ -948,6 +965,86 @@ void apply(const Applied& applied, uint32_t* pixels, const std::vector<uint32_t>
                     return (under * cover * (1.0 - k) + tint * k) / out;
                 };
                 pixels[i] = pack(Rgb{over(c.r, color.r), over(c.g, color.g), over(c.b, color.b)}, out * 255.0);
+            }
+        });
+    }
+    else if (type == "comicPrint")
+    {
+        const double pitch = std::max(2.0, param(applied, "pitch", frame, 6) * scale);
+        const double angle = param(applied, "angle", frame, 15);
+        const double shift = std::clamp(param(applied, "register", frame, 1) * scale, -double(width), double(width));
+        const double gain = param(applied, "gain", frame, 8) / 100;
+        const double levels = std::round(param(applied, "levels", frame, 0)) - 1;
+        const double edge = param(applied, "edge", frame, 24) / 100;
+        const double hatch = param(applied, "hatch", frame, 0) / 100;
+        const double paper = param(applied, "grain", frame, 4) * 2.55;
+        const double soft = std::min(0.24, 0.72 / pitch);
+        // Cyan, magenta, yellow and the shared black plate. Sample the
+        // displaced color plates inside the picture, keeping the matte fixed.
+        double cs[4], sn[4];
+        const double angles[] = {angle, angle + 60, angle - 15, angle + 30};
+        for (int k = 0; k < 4; ++k)
+        {
+            cs[k] = std::cos(angles[k] * kPi / 180) / pitch;
+            sn[k] = std::sin(angles[k] * kPi / 180) / pitch;
+        }
+        // Registration is constant down each column. Round after adding
+        // the column coordinate so fractional registration stays exact.
+        std::vector<int> left(width), right(width);
+        for (int x = 0; x < width; ++x)
+        {
+            left[x] = static_cast<int>(std::round(std::clamp(x - shift, 0.0, width - 1.0)));
+            right[x] = static_cast<int>(std::round(std::clamp(x + shift, 0.0, width - 1.0)));
+        }
+        parallelRows(height, width, [&](int y) {
+            for (int x = 0; x < width; ++x)
+            {
+                const size_t i = static_cast<size_t>(y) * width + x;
+                Rgb c;
+                double a;
+                unpack(before[i], c, a);
+                if (a == 0)
+                    continue;
+                const auto at = [&](int xx, int yy) {
+                    Rgb pixel;
+                    double alpha;
+                    unpack(before[static_cast<size_t>(yy) * width + xx], pixel, alpha);
+                    return alpha ? pixel : c;
+                };
+                const auto screen = [&](int k, double ink) {
+                    if (levels >= 1)
+                        ink = std::round(ink * levels) / levels;
+                    ink += gain * ink * (1 - ink) * 4;
+                    const double u = x * cs[k] + y * sn[k];
+                    const double v = y * cs[k] - x * sn[k];
+                    const double dx = u - std::floor(u) - .5, dy = v - std::floor(v) - .5;
+                    const double rank = 2 * std::max(std::abs(dx), std::abs(dy));
+                    const double threshold = .55 * rank * rank + .45 * std::min(1.0, kPi * (dx * dx + dy * dy));
+                    const double t = soft + (1 - 2 * soft) * threshold;
+                    return smoothstep(t - soft, t + soft, ink);
+                };
+                const double peak = std::max({c.r, c.g, c.b, 1.0});
+                double black = screen(3, 1.0 - peak / 255);
+                const double l = luma(c);
+                if (edge > 0)
+                {
+                    const double gx = luma(at(std::min(x + 1, width - 1), y)) - l;
+                    const double gy = luma(at(x, std::min(y + 1, height - 1))) - l;
+                    black = std::max(black, edge * std::min(1.0, 3 * (std::abs(gx) + std::abs(gy))));
+                }
+                if (hatch > 0)
+                {
+                    const double line = x * cs[3] + y * sn[3];
+                    black = std::max(black, hatch * (1 - smoothstep(.12, .65, l)) *
+                        (1 - smoothstep(.06, .06 + soft, std::abs(line - std::round(line)))));
+                }
+                const double grain = paper * (hash3(37, x, y, 0) - .5);
+                const auto channel = [&](int k, double value, double base, double ink) {
+                    const double coverage = screen(k, std::max(0.0, 1 - value / peak));
+                    return (base - coverage * (base - 28)) * (1 - black) + ink * black + grain;
+                };
+                pixels[i] = pack({channel(0, at(left[x], y).r, 255, 17), channel(1, at(right[x], y).g, 247, 13),
+                    channel(2, c.b, 221, 35)}, a);
             }
         });
     }

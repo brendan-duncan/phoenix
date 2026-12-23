@@ -213,7 +213,7 @@ They are registered in the constructor, in this order: `addReadOperations`, `add
 | Layers | `add_layer` (name), `set_layer`, `delete_layer` (layer) | yes | as shown |
 | Frames | `insert_keyframe`, `insert_frames`, `remove_frames` | yes | layer, frame |
 | Frames | `set_tween` (layer, frame, tween), `set_label` (layer, frame, label) | yes | as shown |
-| Artwork | `add_shape` (path), `add_text` (text), `add_instance` (item) | yes | layer, frame + shown |
+| Artwork | `add_shape` (path), `paint_stroke` (points), `add_text` (text), `add_instance` (item) | yes | layer, frame + shown |
 | Artwork | `modify_element`, `delete_element` | yes | layer, frame, index |
 | Library | `convert_to_symbol` (layer, frame, name), `rename_library_item` (from, to) | yes | as shown |
 | Export | `export_image` (path, `.png` only) | no | path |
@@ -290,6 +290,24 @@ result = json.loads(fl.phoenix_call("in_betweens", json.dumps({"layer": "Arm", "
 The new operation then appears automatically in MCP `tools/list`, `fl.phoenix.operations()` and `phoenix.Session.operations()`.
 
 ---
+
+### Painting a backdrop
+
+The [illustration module](../python/phoenix/illustration.py) works with a Python session or the embedded script adapter. The [city example](../tools/paint_city.py) creates a new document. The [Comic Ink command](../tools/comic_ink.py) works in the active document using the selection bounds. Run either script from **Commands > Run Command** in a checkout.
+
+```python
+from phoenix.illustration import PaintLayer, drawing
+
+with drawing(session, "Build west wall"):
+    wall = PaintLayer(session, "West", "hybrid")
+    wall.building([(20, 12), (240, 55), (270, 450), (10, 450)], floors=4, windows=3)
+    wall.cable((30, 60), (700, 25), sag=90, mode="vector")
+    wall.stroke([(20, 170, .4), (195, 140, .9)], "#FF426440", 75, preset="Dot Shading")
+```
+
+`paint_stroke` uses the native brush at a fixed zoom of 1. Pass a layer and one-based frame, an optional symbol, and 1 to 4096 points of the form `[x, y]` or `[x, y, pressure]` in timeline pixels. Pressure ranges from 0 to 1. A stroke can be at most 32768 pixels long. Set `size` in pixels (1 to 512), `color` as #RRGGBB or #RRGGBBAA, and optionally `preset`, `texture`, `strength` (percent) and `fill` (close the loop). Preset names come from the built-in lists for the requested mode. Explicit settings override presets.
+
+The default `vector` mode creates an independent Ink Brush drawing. The `bitmap` mode accepts `flow`, `softness` in percent and `erase`. It updates the frame's native paint canvas and inherits its 8192-pixel limit per axis. A held frame edits its source key. Insert a keyframe first to isolate a change. The Python wrapper's `hybrid` option draws polygons as vector objects and brush strokes as pixels, with per-stroke overrides. Multiple bitmap strokes share one canvas on the same key, so use separate layers for paint above and below a vector element.
 
 ## 3. The MCP server
 

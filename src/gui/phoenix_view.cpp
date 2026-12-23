@@ -457,6 +457,23 @@ PhoenixView::PhoenixView(Player* player, QWidget *parent)
     _settleTimer->setInterval(120);
     connect(_settleTimer, &QTimer::timeout, this, &PhoenixView::endInteraction);
 
+    _scrubTimer = new QTimer(this);
+    _scrubTimer->setSingleShot(true);
+    _scrubTimer->setInterval(150);
+    connect(_scrubTimer, &QTimer::timeout, this, [this]() {
+        if (_scrubbing)
+        {
+            _scrubbing = false;
+            update();
+        }
+    });
+    connect(_player, &Player::playingChanged, this, [this](bool playing) {
+        _scrubTimer->stop();
+        _scrubbing = false;
+        if (!playing)
+            update();
+    });
+
     connect(_player, &Player::currentFrameChanged, this, &PhoenixView::onPlayerFrameChanged);
     // Inside a symbol the tools snap to the guides in the symbol's space.
     connect(this, &PhoenixView::scopeChanged, this, [this]() { pushGuidesToSnapper(); });
@@ -501,6 +518,14 @@ PhoenixView::~PhoenixView()
 
 void PhoenixView::onPlayerFrameChanged(int frame)
 {
+    // An isolated frame step gets full quality. While the playhead is
+    // moving, allow the same preview as playback, independent of gestures.
+    if (!_player->isPlaying())
+    {
+        _scrubbing = _scrubTimer->isActive();
+        _scrubTimer->start();
+    }
+
     // Motion Sketch: where the pointer is on this frame. Once round the end
     // and back to the start, the recording stops.
     if (_sketching)
@@ -1275,6 +1300,11 @@ void PhoenixView::paintView(QPainter& painter)
 
     QElapsedTimer stageClock;
     stageClock.start();
+    // Keep native antialiasing during motion if the last full draw took
+    // longer than a frame. Stopping always redraws at the chosen quality.
+    const double fps = document->frameRate > 0 ? document->frameRate : 24;
+    const bool movingPlayhead = (_player && _player->isPlaying()) || _scrubbing;
+    QScopedValueRollback<bool> preview(_nativePreview, !_exporting && movingPlayhead && _supersampleMs > 1000.0 / fps);
     bool gpuDrawn = false;
 #if defined(PHOENIX_GPU) && !defined(__EMSCRIPTEN__)
     if (_stageRenderer == StageRenderer::Gpu && !_grayPass)
@@ -1286,7 +1316,7 @@ void PhoenixView::paintView(QPainter& painter)
     // much to allocate every time), and when there is no room for it the
     // stage is drawn straight to the window.
     bool supersampled = false;
-    if (!gpuDrawn && !_onGpuDevice && _highQualityAntiAliasing && !_interacting)
+    if (!gpuDrawn && !_onGpuDevice && _highQualityAntiAliasing && !_interacting && !_nativePreview)
     {
         const QSize wanted(width() * supersampleFactor, height() * supersampleFactor);
         if (_supersample.size() != wanted)
@@ -1409,6 +1439,8 @@ void PhoenixView::paintView(QPainter& painter)
             _stageTiming =
                 QString("CPU%1  %2 ms").arg(supersampled ? " 2x" : "").arg(_stageTimes.totalMs, 0, 'f', 1);
     }
+    if ((supersampled || gpuDrawn) && !_nativePreview)
+        _supersampleMs = _stageTimes.totalMs;
 
     // The grid over the art.
     if (_showGrid && _gridOver)
@@ -1854,7 +1886,15 @@ bool PhoenixView::drawStageEffects(QPainter& painter, const fla::Timeline* timel
         QPainter canvasPainter(&canvas);
         canvasPainter.setRenderHints(painter.renderHints());
         canvasPainter.setTransform(painter.transform() * fromStage * viewTransform);
+        // This transparent stage already isolates the timeline. Reuse it
+        // for adjustments instead of allocating and blitting a second stage.
+        // Node graphs still need their own pass to route the layers.
+        const bool isolated = !fla::nodegraph::active(*timeline);
+        if (isolated)
+            _compositing.insert(timeline);
         drawTimeline(canvasPainter, timeline, loopType, firstFrame);
+        if (isolated)
+            _compositing.remove(timeline);
         canvasPainter.end();
         viewTransform = viewBefore;
         _visibleRect = visibleBefore;
@@ -3261,22 +3301,25 @@ void PhoenixView::drawTimeline(QPainter& painter, const fla::Timeline* timeline,
         }
     } shadowScope{_shadowCasters, gatherShadowCasters(timeline, loopType, firstFrame)};
 
+    // The GPU stage uses the vector export path too. Only its raster
+    // effects need a lower sampling rate during a slow preview.
+    const double rasterScale = _nativePreview && !_exporting ? std::min(2.0, devicePixelRatioF()) : 2.0;
+
     // An export that writes vectors, of a timeline with a node graph: the
     // graph works on pixels, so what it makes goes as one picture, at twice
     // the export's size.
     if (_vectorMasks && painter.device() && !_compositing.contains(timeline) && _visibleRect.isValid() &&
         !_visibleRect.isEmpty() && fla::nodegraph::active(*timeline))
     {
-        constexpr double kScale = 2.0;
         const QRectF area = _visibleRect;
-        QImage canvas(std::max(1, qCeil(area.width() * kScale)), std::max(1, qCeil(area.height() * kScale)),
+        QImage canvas(std::max(1, qCeil(area.width() * rasterScale)), std::max(1, qCeil(area.height() * rasterScale)),
             QImage::Format_ARGB32_Premultiplied);
         canvas.fill(Qt::transparent);
         {
             QPainter canvasPainter(&canvas);
             canvasPainter.setRenderHints(painter.renderHints());
             canvasPainter.setTransform(painter.transform() * QTransform::fromTranslate(-area.left(), -area.top()) *
-                                       QTransform::fromScale(kScale, kScale));
+                                       QTransform::fromScale(rasterScale, rasterScale));
             _vectorMasks = false;
             drawTimeline(canvasPainter, timeline, loopType, firstFrame);
             _vectorMasks = true;
@@ -3316,9 +3359,8 @@ void PhoenixView::drawTimeline(QPainter& painter, const fla::Timeline* timeline,
                     view._vectorMasks = vectors;
                 }
             } range{*this, _rangeTimeline, _rangeFrom, _rangeTo, _vectorMasks};
-            constexpr double kScale = 2.0;
             const QRectF area = _visibleRect;
-            QImage canvas(std::max(1, qCeil(area.width() * kScale)), std::max(1, qCeil(area.height() * kScale)),
+            QImage canvas(std::max(1, qCeil(area.width() * rasterScale)), std::max(1, qCeil(area.height() * rasterScale)),
                 QImage::Format_ARGB32_Premultiplied);
             canvas.fill(Qt::transparent);
             {
@@ -3326,7 +3368,7 @@ void PhoenixView::drawTimeline(QPainter& painter, const fla::Timeline* timeline,
                 canvasPainter.setRenderHints(painter.renderHints());
                 // The painter's space as the export has it, onto the picture.
                 canvasPainter.setTransform(painter.transform() *
-                    QTransform::fromTranslate(-area.left(), -area.top()) * QTransform::fromScale(kScale, kScale));
+                    QTransform::fromTranslate(-area.left(), -area.top()) * QTransform::fromScale(rasterScale, rasterScale));
                 _vectorMasks = false;
                 _rangeTimeline = timeline;
                 _rangeFrom = top;

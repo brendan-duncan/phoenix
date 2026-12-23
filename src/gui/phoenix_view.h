@@ -1002,6 +1002,13 @@ private:
     /// no natural end the way a press and release do.
     QTimer* _settleTimer = nullptr;
 
+    // Keep the last 2x timing across preview frames so quality doesn't
+    // oscillate when drawing at native resolution meets the frame budget.
+    double _supersampleMs = 0;
+    bool _nativePreview = false;
+    QTimer* _scrubTimer = nullptr;
+    bool _scrubbing = false;
+
 public:
     /// Marks the start of a gesture, and returns to quality rendering after it.
     void beginInteraction();

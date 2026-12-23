@@ -32,6 +32,9 @@
 #include "../edit/templates.h"
 #include "../edit/text_animators.h"
 #include "behavior_library.h"
+#include "brush_tools.h"
+#include "../edit/brush_presets.h"
+#include "../edit/drawing_style.h"
 #include "../edit/element_clone.h"
 #include "../edit/frame_bake.h"
 #include "../edit/lip_sync.h"
@@ -988,6 +991,86 @@ void ScriptApi::addWriteOperations()
             context.stack().push(fla::CommandPtr(new fla::SetPropertyCommand<std::string>(frame.labelType, frame.labelType,
                 type == "name" ? std::string() : type, "Label")));
             return Result{QJsonObject{{"frame", frame.index + 1}, {"label", QString::fromStdString(label)}}};
+        });
+
+    add("paint_stroke", "Paint stroke",
+        "Paints on the holding keyframe using the native brush. Vector creates a drawing object. "
+        "Bitmap uses the frame's editable paint canvas. Points are [x,y] or [x,y,pressure] in timeline pixels.",
+        {{"symbol", kSymbolArg}, {"layer", kLayerArg}, {"frame", kFrameArg},
+            {"points", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "array"},
+                {"items", QJsonObject{{"type", "number"}}}, {"minItems", 2}, {"maxItems", 3}}},
+                {"minItems", 1}, {"maxItems", 4096}}},
+            {"mode", choice({"vector", "bitmap"}, "Output, vector by default")},
+            {"preset", prop("string", "Built-in Ink Brush or Bitmap brush preset name")},
+            {"color", prop("string", "#RRGGBB or #RRGGBBAA")},
+            {"size", prop("number", "Full brush width in pixels, 1 to 512")},
+            {"texture", prop("string", "Grain such as Halftone, Chalk or Crosshatch")},
+            {"strength", prop("number", "Texture strength in percent")},
+            {"flow", prop("number", "Bitmap flow in percent")},
+            {"softness", prop("number", "Bitmap softness in percent")},
+            {"erase", prop("boolean", "Erase from the bitmap canvas")},
+            {"fill", prop("boolean", "Fill the inside of a closed stroke")}},
+        {"layer", "frame", "points"}, true, [this](const QJsonObject& args) {
+            ScriptContext context{_window};
+            auto& frame = context.keyframe(context.layer(context.timeline(args), args), args);
+            const auto points = args.value("points").toArray();
+            if (points.isEmpty() || points.size() > 4096)
+                fail("Give between 1 and 4096 brush points.");
+            std::vector<fla::BrushSample> samples;
+            double length = 0;
+            for (const auto& point : points)
+            {
+                const auto p = point.toArray();
+                if (p.size() < 2 || p.size() > 3 || !p[0].isDouble() || !p[1].isDouble() ||
+                    std::abs(p[0].toDouble()) > 1e6 || std::abs(p[1].toDouble()) > 1e6 ||
+                    (p.size() == 3 && (!p[2].isDouble() || p[2].toDouble() < 0 || p[2].toDouble() > 1)))
+                    fail("A point needs x and y and optional pressure between 0 and 1.");
+                fla::BrushSample sample{p[0].toDouble(), p[1].toDouble(), p.at(2).toDouble(1)};
+                if (!samples.empty())
+                    length += std::hypot(sample.x - samples.back().x, sample.y - samples.back().y);
+                if (length > 32768)
+                    fail("Split this long stroke into paths of at most 32768 pixels.");
+                sample.time = length * 2.0; // Milliseconds at 500 stage pixels per second.
+                samples.push_back(sample);
+            }
+            const QString mode = args.value("mode").toString("vector");
+            const bool bitmap = mode == "bitmap";
+            if (!bitmap && (mode != "vector" || args.value("erase").toBool()))
+                fail("Use vector or bitmap. Erasing requires bitmap mode.");
+            fla::DrawingStyle style;
+            auto& brush = bitmap ? style.fluidBrush : style.inkBrush;
+            if (args.contains("preset"))
+            {
+                using namespace fla::brushpresets;
+                const auto presets = builtIns(bitmap ? kBitmap : kInk);
+                const auto name = args["preset"].toString().toStdString();
+                const auto it = std::find_if(presets.begin(), presets.end(), [&](const Preset& p) { return p.name == name; });
+                if (it == presets.end())
+                    fail("No built-in brush of that name for this mode.");
+                fla::brushpresets::apply(it->text, brush, style);
+            }
+            if (!parseColor(args.value("color").toString("#000000"), style.fillColor))
+                fail("Give a color as #RRGGBB or #RRGGBBAA.");
+            brush.size = std::clamp(args["size"].toDouble(brush.size), 1.0, 512.0);
+            style.bitmapBrush = bitmap;
+            style.bitmapErase = args["erase"].toBool();
+            style.brushAutoFill = args["fill"].toBool();
+            if (args.contains("texture"))
+            {
+                style.brushTexture = args["texture"].toString().toStdString();
+                const auto& textures = fla::texture::builtIn();
+                if (!style.brushTexture.empty() && std::find(textures.begin(), textures.end(), style.brushTexture) == textures.end()
+                    && style.brushTexture.rfind(fla::texture::kBitmapPrefix, 0) != 0)
+                    fail("Use a built-in texture or bitmap: followed by a library bitmap name.");
+            }
+            style.brushTextureStrength = std::clamp(args["strength"].toDouble(style.brushTextureStrength), 0.0, 100.0);
+            style.bitmapFlow = std::clamp(args["flow"].toDouble(style.bitmapFlow), 1.0, 100.0);
+            style.bitmapSoftness = std::clamp(args["softness"].toDouble(style.bitmapSoftness), 0.0, 100.0);
+            BrushTool tool(bitmap ? BrushTool::Kind::Fluid : BrushTool::Kind::Ink, _window._selection, context.stack(), style);
+            const auto error = tool.paintSamples(*_window.phoenixView(), frame, samples);
+            if (!error.isEmpty())
+                fail(error);
+            return Result{QJsonObject{{"mode", mode}, {"frame", frame.index + 1}}};
         });
 
     add("add_shape", "Add shape",
