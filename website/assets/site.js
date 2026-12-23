@@ -15,6 +15,7 @@ const NAV = [
   ] },
   { group: "Tutorials", pages: [
     { href: "first-animation.html", title: "Your first animation" },
+    { href: "tutorial-sunset.html", title: "Draw a city at sunset" },
     { href: "tutorial-merge-and-object-drawing.html", title: "Merge and object drawing" },
     { href: "tutorial-frame-by-frame.html", title: "Frame-by-frame and onion skinning" },
     { href: "tutorial-symbols-in-place.html", title: "Symbols and editing in place" },
