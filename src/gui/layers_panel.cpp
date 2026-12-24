@@ -842,6 +842,11 @@ LayersPanel::LayersPanel(QWidget *parent)
     connect(_treeWidget, &QTreeWidget::itemClicked, this, &LayersPanel::onItemClicked);
     connect(_treeWidget, &QTreeWidget::itemDoubleClicked, this, &LayersPanel::onItemDoubleClicked);
     connect(_treeWidget, &QTreeWidget::itemChanged, this, &LayersPanel::onItemChanged);
+    connect(_treeWidget, &QTreeWidget::itemSelectionChanged, this, [this]() {
+        // A rebuild ends with rowsChanged, which carries the selection.
+        if (!_refreshing)
+            emit rowSelectionChanged();
+    });
 
     applyTheme();
     connect(theme::notifier(), &theme::Notifier::changed, this, [this]() {
@@ -1008,7 +1013,8 @@ std::vector<LayerRow> LayersPanel::visibleRows() const
         {
             const fla::Timeline* timeline = timelines[timelineIndex];
             if (layerIndex >= 0 && layerIndex < static_cast<int>(timeline->layers.size()))
-                rows.push_back({timeline, layerIndex, timeline->layers[layerIndex], item->sizeHint(0).height()});
+                rows.push_back({timeline, layerIndex, timeline->layers[layerIndex], item->sizeHint(0).height(),
+                    item->isSelected()});
         }
         if (!item->isExpanded())
             return;

@@ -56,6 +56,10 @@ public:
     /// The rows to draw, as the layers list shows them.
     void setRows(const std::vector<LayerRow>& rows);
 
+    /// Highlights the rows selected in \a rows, which are otherwise the
+    /// rows already shown.
+    void setSelectedRows(const std::vector<LayerRow>& rows);
+
     void updateSize();
 
     /// Empty space under the last row, so the grid scrolls exactly as far as

@@ -102,6 +102,9 @@ TimelineView::TimelineView(Player* player, QWidget *parent)
     connect(_layersPanel, &LayersPanel::rowsChanged, this, [this]() {
         _timelinesPanel->setRows(_layersPanel->visibleRows());
     });
+    connect(_layersPanel, &LayersPanel::rowSelectionChanged, this, [this]() {
+        _timelinesPanel->grid()->setSelectedRows(_layersPanel->visibleRows());
+    });
     // The names and their lanes scroll as one: the grid's scroll bar is the
     // one shown, and a wheel over the names moves the grid too. Each side
     // gets the space under its last row it needs to scroll as far as the

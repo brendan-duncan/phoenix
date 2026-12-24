@@ -439,6 +439,13 @@ void TimelineGrid::setRows(const std::vector<LayerRow>& rows)
     update();
 }
 
+void TimelineGrid::setSelectedRows(const std::vector<LayerRow>& rows)
+{
+    for (size_t i = 0; i < _rows.size() && i < rows.size(); ++i)
+        _rows[i].selected = rows[i].selected;
+    update();
+}
+
 void TimelinesPanel::setTimeline(const fla::Timeline* timeline)
 {
     _gridContainer->setTimeline(timeline);
@@ -1811,6 +1818,18 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
     }
 
     painter.setRenderHint(QPainter::Antialiasing, false);
+
+    // The rows of the selected layers, tinted more lightly than selected
+    // frames, with edges that tell the tint from a tween's color.
+    for (size_t row = 0; row < _rows.size(); ++row)
+    {
+        if (!_rows[row].selected)
+            continue;
+        const QRect lane = rowRect(static_cast<int>(row), event->rect().left(), event->rect().width());
+        painter.fillRect(lane, faded(50));
+        painter.fillRect(lane.left(), lane.top(), lane.width(), 1, playheadColor);
+        painter.fillRect(lane.left(), lane.bottom(), lane.width(), 1, playheadColor);
+    }
 
     // The selected frames, tinted.
     if (_hasSelection && !_rows.empty())

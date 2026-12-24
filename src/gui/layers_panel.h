@@ -24,6 +24,8 @@ struct LayerRow
     int layerIndex = -1;
     const fla::Layer* layer = nullptr;
     int height = 0;
+    /// Whether the row is selected in the list.
+    bool selected = false;
 };
 
 /// The layer list beside the timeline: a header
@@ -103,6 +105,9 @@ signals:
     /// The rows on show changed: a folder opened or closed, or the list was
     /// rebuilt.
     void rowsChanged();
+
+    /// Other rows were selected; the rows themselves are the same.
+    void rowSelectionChanged();
 
     /// The New Layer or New Folder button.
     void addLayerRequested(bool folder);

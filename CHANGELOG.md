@@ -2,6 +2,10 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.32.1 (Unreleased)
+
+- The selected layer's row is highlighted across the timeline
+
 ## 0.32.0
 
 - See frame boundaries more clearly with subtle timeline ticks, sharper playback controls and taller audio tracks
