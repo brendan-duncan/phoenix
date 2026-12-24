@@ -124,6 +124,14 @@ PreferencesDialog::PreferencesDialog(QWidget* parent)
     _reopenDocuments->setChecked(QSettings().value("reopenDocuments", true).toBool());
     _reopenDocuments->setToolTip("Open the saved documents that were open when Phoenix last quit, each in its tab");
     generalForm->addRow(QString(), _reopenDocuments);
+#ifdef PHOENIX_UPDATER
+    _checkUpdates = new QCheckBox("Check for updates", general);
+    _checkUpdates->setObjectName("checkForUpdates");
+    _checkUpdates->setChecked(QSettings().value("checkForUpdates", true).toBool());
+    _checkUpdates->setToolTip("Look for a newer version when Phoenix starts, and download it. "
+                              "Help > Check for Updates works either way.");
+    generalForm->addRow(QString(), _checkUpdates);
+#endif
     if (!app_identity::studioEdition())
     {
         _showStarters = new QCheckBox("Show built-in templates and tutorials", general);
@@ -242,6 +250,8 @@ void PreferencesDialog::save()
     AutoSave::setInterval(_autoSave->currentData().toInt());
     settings.setValue("showStartDialog", _startScreen->isChecked());
     settings.setValue("reopenDocuments", _reopenDocuments->isChecked());
+    if (_checkUpdates)
+        settings.setValue("checkForUpdates", _checkUpdates->isChecked());
     if (_showStarters)
         settings.setValue("preferences/showStarters", _showStarters->isChecked());
     settings.setValue("preferences/layerHighlight", _highlight->currentIndex() == 0);

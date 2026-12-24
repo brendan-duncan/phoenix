@@ -51,6 +51,8 @@ private:
     QCheckBox* _startScreen;
     QCheckBox* _showStarters = nullptr;
     QCheckBox* _reopenDocuments;
+    /// Null in a build without the updater.
+    QCheckBox* _checkUpdates = nullptr;
     QComboBox* _highlight;
     QToolButton* _highlightColor;
     QColor _color;

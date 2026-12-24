@@ -777,11 +777,12 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
         _mcpServer->applySettings();
     }
 
-    // Look for an update once the start-up file has had its turn.
+    // Look for an update once the start-up file has had its turn, unless
+    // Preferences says not to.
     connect(_updater, &Updater::statusMessage, this, [this](const QString& message) {
         statusBar()->showMessage(message, message.isEmpty() ? 0 : 8000);
     });
-    if (first)
+    if (first && QSettings().value("checkForUpdates", true).toBool())
         QTimer::singleShot(3000, this, [this]() { _updater->checkForUpdates(false); });
 }
 

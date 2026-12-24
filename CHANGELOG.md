@@ -8,6 +8,7 @@ What changed in each release of Phoenix, newest first.
 - Text on a Path says in the Behaviors panel when it has no line to follow, and how to give it one
 - Text on a Path, guided classic tweens and path behaviors follow a guide as a shape tween changes its line
 - Smooth the selected shapes with Ctrl+Shift+M, or straighten them with Ctrl+Shift+N
+- To stop Phoenix looking for updates when it starts, open Edit > Preferences > General and clear **Check for updates**, or clear it in the message that says an update is ready
 
 ## 0.32.1
 

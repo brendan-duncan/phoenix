@@ -7,6 +7,8 @@
 #include <QApplication>
 #include <stdexcept>
 #include <QDialog>
+#include <QCheckBox>
+#include <QSettings>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QWidget>
@@ -261,6 +263,14 @@ void Updater::offerRestart(const QString& version)
     box->addButton("Later", QMessageBox::RejectRole);
     box->setDefaultButton(restart);
     box->setWindowModality(Qt::NonModal);
+
+    // The setting in Preferences, kept as it is clicked whichever button
+    // follows.
+    QCheckBox* check = new QCheckBox("Check for updates at startup", box);
+    check->setObjectName("checkForUpdates");
+    check->setChecked(QSettings().value("checkForUpdates", true).toBool());
+    connect(check, &QCheckBox::toggled, box, [](bool on) { QSettings().setValue("checkForUpdates", on); });
+    box->setCheckBox(check);
 
     connect(restart, &QPushButton::clicked, this, [this]() {
         // Closing asks about unsaved changes; turning that down keeps
