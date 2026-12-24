@@ -8131,6 +8131,7 @@ void MainWindow::setupMenus()
     connect(advancedSmoothAction, &QAction::triggered, this, &MainWindow::advancedSmooth);
 
     _straightenAction = new QAction("S&traighten", this);
+    _straightenAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     _straightenAction->setStatusTip("Replace the selected shapes' curves with straight segments");
     connect(_straightenAction, &QAction::triggered, this, &MainWindow::straightenSelection);
     shapeMenu->addAction(_straightenAction);
