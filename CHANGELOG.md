@@ -2,9 +2,14 @@
 
 What changed in each release of Phoenix, newest first.
 
-## 0.32.2 (Unreleased)
+## 0.32.2
 
 - Press Enter to finish renaming a layer without starting playback
+- Save immediately after renaming a layer and the file keeps the new name
+- Drag quickly across the visibility, lock or outline column to change every layer you pass
+- Press F2 to edit a focused number without opening the Output panel
+- In the X-sheet, arrow keys select the layer for timeline commands and discard any number you haven't confirmed
+- The X-sheet gives drawings with the same shape but different colors separate numbers
 - Text on a Path says in the Behaviors panel when it has no line to follow, and how to give it one
 - Text on a Path, guided classic tweens and path behaviors follow a guide as a shape tween changes its line
 - Smooth the selected shapes with Ctrl+Shift+M, or straighten them with Ctrl+Shift+N
