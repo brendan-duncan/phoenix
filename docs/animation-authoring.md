@@ -12,6 +12,18 @@ Add **Comic Print** to a symbol's effects or an adjustment layer. The effect sep
 
 The Ink Brush includes **Dry India Ink**, **Screen Tone** and **Etching**. The bitmap brush includes **Newsprint Wash** and **Dot Shading**. See [Painting a backdrop](python-and-mcp.md#painting-a-backdrop) for the procedural drawing commands.
 
+## Sketch with graphite and dry paint
+
+Choose **Ink Brush**, then **Brush Properties and Presets...** in the Tool panel. Leave **Bitmap brush** off for separate vector drawings, or turn it on for the same presets on a shared paint canvas.
+
+Open [Brush studies](../samples/brushes/brush-studies.phx) ([preview](../samples/brushes/brush-studies.png)) to compare the pencils at matching sizes. The first column varies pressure, the second tilts the pen and the last stacks separate strokes. The two curves at the bottom compare vector and bitmap paint.
+
+- Start with **HB Pencil**. Make a light mark, press harder, then lift. The grain fills in as pressure increases. Try **4H Pencil** for construction lines or **6B Pencil** for dark shadows. Rest the pen on its side and draw across the direction of lean for broad shading.
+- Use **Mechanical Pencil** for a fixed width with variable density. **Animation Blue** and **Animation Red** set the fill color when selected. The other presets keep the current color. With a mouse, use a lighter grade or lower the fill alpha and build up tone in separate passes.
+- Try **Dry Bristle** on an S curve. The tracks follow the turn and lose paint toward the end. Lift and start another stroke to reload.
+
+Open [Kingfisher](../samples/brushes/kingfisher.phx) ([preview](../samples/brushes/kingfisher.png)) and hide the wing layer to see how broad paint strokes sit over solid shapes. Select a pencil mark and change **Texture** to try a different grade with the same outline.
+
 ## Try a pose controller
 
 1. Open [the completed head-turn tutorial](../resources/tutorials/36-head-turn/final/DOMDocument.xml) and select the **Tuft** layer.

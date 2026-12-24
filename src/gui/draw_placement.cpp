@@ -10,6 +10,7 @@
 #include "../edit/selection.h"
 #include "../edit/shape_merge.h"
 #include "../edit/shape_transform.h"
+#include "../edit/property_command.h"
 
 #include <memory>
 
@@ -162,6 +163,9 @@ void PhoenixView::refineBrushShape(fla::Shape& shape, const fla::Shape& replacem
     const char* name = "Refine Brush Stroke";
     _commandStack->beginMacro(name);
     _commandStack->push(fla::CommandPtr(new fla::SetShapeContentsCommand(&shape, replacement, name)));
+    if (shape.extraAttributes != replacement.extraAttributes)
+        _commandStack->push(fla::CommandPtr(new fla::SetPropertyCommand<decltype(shape.extraAttributes)>(
+            shape.extraAttributes, shape.extraAttributes, replacement.extraAttributes, name)));
     clearCaches();
 
     // Recut from the original artwork, so a narrower stroke restores

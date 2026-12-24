@@ -46,7 +46,7 @@ public:
     /// The stroke a brush paints, for a preset's thumbnail: an S across
     /// \a size, pressing harder in the middle.
     static QImage strokePreview(const fla::BrushSettings& brush, const fla::DrawingStyle& style, const QSize& size,
-        bool bitmap);
+        bool bitmap, const Library& library = {});
 
 signals:
     /// A setting was changed here; the Tool tab shows it.

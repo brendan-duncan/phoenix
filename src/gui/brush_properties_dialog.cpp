@@ -1,4 +1,5 @@
 #include "brush_properties_dialog.h"
+#include "brush_material.h"
 #include "file_pick.h"
 #include "modal.h"
 
@@ -22,7 +23,6 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPushButton>
-#include <QRadialGradient>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QTabWidget>
@@ -36,35 +36,26 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
-/// A built-in texture's tile as an image, for previews.
 QImage tileImage(const std::string& name)
 {
-    const fla::texture::Tile tile = fla::texture::builtInTile(name);
+    const auto tile = fla::texture::builtInTile(name);
     if (tile.size <= 0)
-        return QImage();
-    QImage image(tile.size, tile.size, QImage::Format_ARGB32_Premultiplied);
-    for (int y = 0; y < tile.size; ++y)
-    {
-        QRgb* line = reinterpret_cast<QRgb*>(image.scanLine(y));
-        for (int x = 0; x < tile.size; ++x)
-        {
-            const int a = tile.coverage[static_cast<size_t>(y) * tile.size + x];
-            line[x] = qPremultiply(qRgba(0, 0, 0, a));
-        }
-    }
-    return image;
+        return {};
+    return QImage(tile.coverage.data(), tile.size, tile.size, tile.size, QImage::Format_Grayscale8).copy();
 }
 
 } // namespace
 
 QImage BrushPropertiesDialog::strokePreview(const fla::BrushSettings& given, const fla::DrawingStyle& style,
-    const QSize& size, bool bitmap)
+    const QSize& size, bool bitmap, const Library& library)
 {
     QImage image(size, QImage::Format_ARGB32_Premultiplied);
     image.fill(Qt::transparent);
     // An S across the thumbnail, pressing harder in the middle and leaning
     // more as it goes, so pressure, tilt and tapers all show.
     fla::BrushSettings brush = given;
+    if (!brush.useTilt && fla::material::grade(style.brushTexture))
+        brush.tiltStretch = 0;
     brush.size = std::min(brush.size, size.height() * 0.4);
     brush.stabilizer = 0.0;
     std::vector<fla::BrushSample> samples;
@@ -82,74 +73,54 @@ QImage BrushPropertiesDialog::strokePreview(const fla::BrushSettings& given, con
         samples.push_back(sample);
     }
     const std::vector<fla::BrushDab> dabs = fla::BrushStroke::dabs(samples, brush, 1.0, true);
-    const QColor color = QColor(style.fillColor[0], style.fillColor[1], style.fillColor[2]).value() > 220
-        ? QColor(40, 40, 40) : QColor(style.fillColor[0], style.fillColor[1], style.fillColor[2]);
+    const QColor selected(style.fillColor[0], style.fillColor[1], style.fillColor[2], style.fillColor[3]);
+    const QColor color = selected.lightness() > 220 ? QColor(40, 40, 40) : selected;
+    const auto tile = [&library](const std::string& name) {
+        const std::string prefix = fla::texture::kBitmapPrefix;
+        if (library.bitmapImage && name.compare(0, prefix.size(), prefix) == 0)
+            return library.bitmapImage(QString::fromStdString(name.substr(prefix.size()))).convertToFormat(QImage::Format_Grayscale8);
+        return tileImage(name);
+    };
+    const auto spec = brushpaint::texture(style);
+    QBrush paper;
+    if (spec.valid())
+    {
+        const auto grain = tile(spec.name);
+        const QColor tint = bitmap ? QColor(Qt::black) : color;
+        if (fla::material::needsProfile(spec, style.brushTexturePressure))
+            paper = brushpaint::materialBrush(tint, spec, {dabs, dabs.size(), style.brushTexturePressure}, grain);
+        if (paper.style() == Qt::NoBrush)
+            paper = brushpaint::tiledBrush(tint, spec, grain);
+    }
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing);
     painter.setPen(Qt::NoPen);
-    if (bitmap)
+    if (bitmap && !dabs.empty())
     {
-        const double flow = std::clamp(style.bitmapFlow / 100.0, 0.01, 1.0);
-        const double softness = std::clamp(style.bitmapSoftness / 100.0, 0.0, 0.99);
-        for (size_t i = 0; i < dabs.size(); i += 2)
-        {
-            const fla::BrushDab& dab = dabs[i];
-            QRadialGradient gradient(QPointF(0, 0), std::max(0.5, dab.width / 2.0));
-            QColor solid = color;
-            QColor clear = color;
-            clear.setAlpha(0);
-            gradient.setColorAt(0.0, solid);
-            gradient.setColorAt(1.0 - softness, solid);
-            gradient.setColorAt(1.0, clear);
-            double alpha = dab.opacity * flow;
-            if (style.bitmapOpacityPressure || style.bitmapFlowPressure)
-                alpha *= dab.pressure;
-            painter.save();
-            painter.translate(dab.x, dab.y);
-            painter.rotate(dab.angle * 180.0 / kPi);
-            painter.scale(1.0, dab.width > 0.0 ? dab.height / dab.width : 1.0);
-            painter.setOpacity(std::clamp(alpha, 0.02, 1.0));
-            painter.setBrush(gradient);
-            painter.drawEllipse(QPointF(0, 0), dab.width / 2.0, dab.width / 2.0);
-            painter.restore();
-        }
+        QImage stamp;
+        if (library.bitmapImage && !style.bitmapTip.empty())
+            stamp = library.bitmapImage(QString::fromStdString(style.bitmapTip));
+        QBrush tipGrain;
+        if (!style.bitmapTipTexture.empty())
+            tipGrain = brushpaint::tiledBrush(Qt::black, {style.bitmapTipTexture, .5}, tile(style.bitmapTipTexture));
+        const auto tip = brushpaint::bitmapTip(style, color, dabs.front(), stamp, tipGrain);
+        painter.setOpacity(style.bitmapOpacity / 100.);
+        painter.drawImage(QPoint(), brushpaint::bitmapLayer(style, dabs, {}, {}, {}, image.rect(), tip, paper));
     }
     else
     {
         QPainterPath path;
         path.setFillRule(Qt::WindingFill);
-        for (const std::vector<fla::Point>& polygon : fla::BrushStroke::sweep(dabs, 1.0))
+        for (const auto& polygon : fla::BrushStroke::sweep(dabs, 1.0))
         {
             QPolygonF ring;
-            for (const fla::Point& point : polygon)
+            for (const auto& point : polygon)
                 ring << QPointF(point.x, point.y);
             path.addPolygon(ring);
             path.closeSubpath();
         }
-        painter.setBrush(color);
+        painter.setBrush(paper.style() == Qt::NoBrush ? QBrush(color) : paper);
         painter.drawPath(path);
-    }
-    // The grain, when there is one Phoenix makes.
-    const QImage tile = tileImage(style.brushTexture);
-    if (!tile.isNull())
-    {
-        QBrush grain(tile);
-        QTransform placed;
-        placed.rotate(style.brushTextureRotation);
-        placed.scale(style.brushTextureScale / 100.0, style.brushTextureScale / 100.0);
-        grain.setTransform(placed);
-        // Where the grain is light, the paint is taken away by its strength.
-        const double strength = std::clamp(style.brushTextureStrength / 100.0, 0.0, 1.0);
-        QImage solid(size, QImage::Format_ARGB32_Premultiplied);
-        solid.fill(QColor(0, 0, 0, static_cast<int>(255 * (1.0 - strength))));
-        {
-            QPainter add(&solid);
-            add.setOpacity(strength);
-            add.fillRect(solid.rect(), grain);
-        }
-        painter.setOpacity(1.0);
-        painter.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-        painter.drawImage(0, 0, solid);
     }
     return image;
 }
@@ -376,7 +347,7 @@ BrushPropertiesDialog::BrushPropertiesDialog(fla::DrawingStyle& style, const std
             if (brush().tiltEffect == Brush::TiltEffect::Angle && i != 2)
                 brush().useTilt = false;
         });
-    number(tip, "Tilt stretch", 0.0, 300.0, 0, " %", "How much a full lean of the pen stretches the tip",
+    number(tip, "Tilt stretch", 0.0, 500.0, 0, " %", "How much a full lean of the pen stretches the tip",
         [this]() { return brush().tiltStretch; }, [this](double v) { brush().tiltStretch = v; });
     check(tip, "Size follows the camera", "The tip keeps its size on screen under a camera zoom",
         [this]() { return brush().sizeFollowsCamera; }, [this](bool on) { brush().sizeFollowsCamera = on; });
@@ -393,9 +364,11 @@ BrushPropertiesDialog::BrushPropertiesDialog(fla::DrawingStyle& style, const std
         "Below 1 a light touch gives more width; above 1 it takes a firmer press",
         [this]() { return brush().pressureCurve; }, [this](double v) { brush().pressureCurve = v; });
     check(dynamics, "Tilt broadens the line", "The further the pen leans, the wider the line",
-        [this]() { return brush().useTilt && brush().tiltEffect == Brush::TiltEffect::Width; },
+        [this]() { return brush().useTilt && (brush().tiltEffect == Brush::TiltEffect::Width ||
+            fla::material::grade(_style.brushTexture)); },
         [this](bool on) {
-            brush().tiltEffect = Brush::TiltEffect::Width;
+            brush().tiltEffect = fla::material::grade(_style.brushTexture) && brush().tiltStretch > 0
+                ? Brush::TiltEffect::Angle : Brush::TiltEffect::Width;
             brush().useTilt = on;
         });
     check(dynamics, "Invert tilt", "A steeper lean gives a thinner line",
@@ -487,8 +460,18 @@ BrushPropertiesDialog::BrushPropertiesDialog(fla::DrawingStyle& style, const std
         [&s](double v) { s.brushTextureOffsetY = v; });
     number(texture, "Rotation", -180.0, 180.0, 0, QString::fromUtf8("\xC2\xB0"), "The grain's turn",
         [&s]() { return s.brushTextureRotation; }, [&s](double v) { s.brushTextureRotation = v; });
-    check(texture, "Fixed to the frame", "The grain keeps its size as the camera zooms or the art is scaled",
+    auto* fixed = check(texture, "Fixed to the frame",
+        "Keep a repeating grain at the same size during zooms. Pressure and bristle patterns follow the drawing.",
         [&s]() { return s.brushTextureFixed; }, [&s](bool on) { s.brushTextureFixed = on; });
+    const auto updateFixed = [fixed, &s]() {
+        const bool available = !s.bitmapBrush &&
+            !fla::material::needsProfile(brushpaint::texture(s), s.brushTexturePressure);
+        QSignalBlocker block(fixed);
+        fixed->setEnabled(available);
+        fixed->setChecked(available && s.brushTextureFixed);
+    };
+    _refreshers.push_back(updateFixed);
+    connect(this, &BrushPropertiesDialog::changed, this, updateFixed);
 
     QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Close, this);
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::close);
@@ -596,11 +579,22 @@ std::vector<fla::brushpresets::Preset> BrushPropertiesDialog::loadList() const
     QSettings settings;
     if (!settings.contains(key))
         return fla::brushpresets::builtIns(listKey());
-    return fla::brushpresets::fromSetText(settings.value(key).toString().toStdString());
+    auto list = fla::brushpresets::fromSetText(settings.value(key).toString().toStdString());
+    // A saved list replaces the factory list. Introduce the new media once,
+    // retaining custom names, order and any subsequent deletions.
+    if (!settings.value(key + "/naturalMediaV1", false).toBool())
+    {
+        for (const auto& preset : fla::brushpresets::builtIns(listKey()))
+            if ((fla::material::grade(preset.name) || preset.name == fla::material::kBristles) &&
+                std::none_of(list.begin(), list.end(), [&](const auto& p) { return p.name == preset.name; }))
+                list.push_back(preset);
+    }
+    return list;
 }
 
 void BrushPropertiesDialog::saveList(const std::vector<fla::brushpresets::Preset>& presets) const
 {
+    QSettings().setValue("brushPresets/" + QString::fromStdString(listKey()) + "/naturalMediaV1", true);
     QSettings().setValue("brushPresets/" + QString::fromStdString(listKey()),
         QString::fromStdString(fla::brushpresets::toSetText(presets)));
 }
@@ -625,7 +619,7 @@ void BrushPropertiesDialog::fillList()
         fla::BrushSettings shown = brush();
         fla::DrawingStyle shownStyle = _style;
         fla::brushpresets::apply(preset.text, shown, shownStyle);
-        const QImage image = strokePreview(shown, shownStyle, thumb, bitmap);
+        const QImage image = strokePreview(shown, shownStyle, thumb, bitmap, _library);
         QPixmap pixmap(thumb);
         pixmap.fill(Qt::white);
         {
@@ -669,7 +663,7 @@ void BrushPropertiesDialog::touched()
 
 void BrushPropertiesDialog::updatePreview()
 {
-    const QImage image = strokePreview(brush(), _style, _preview->size(), _style.bitmapBrush);
+    const QImage image = strokePreview(brush(), _style, _preview->size(), _style.bitmapBrush, _library);
     QPixmap pixmap(_preview->size());
     pixmap.fill(Qt::white);
     {

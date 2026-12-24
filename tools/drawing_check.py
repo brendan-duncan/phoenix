@@ -76,6 +76,37 @@ width="600" height="360" frameRate="24" backgroundColor="#FFFFFF"><timelines>
         f'fl.saveDocument(fl.getDocumentDOM(), "{(folder / "paint.fla").as_uri()}");', encoding='utf-8')
     (folder / 'key.jsfl').write_text('fl.getDocumentDOM().getTimeline().insertKeyframe(5);', encoding='utf-8')
 
+    # Verify the actual stamp compositing and the native profile after an
+    # FLA round trip, including two different deposits in the same color.
+    document('')
+    (folder / 'graphite.jsfl').write_text("""
+for (const [i, mode] of ["vector", "bitmap"].entries()) {
+    for (const [j, preset] of ["2H Pencil", "6B Pencil", "Dry Bristle"].entries()) {
+        const y = i*150 + 32 + 48*j;
+        fl.phoenixCall("paint_stroke", JSON.stringify({layer:"Test", frame:1, mode, preset, size:12,
+            points:j === 2 ? [[60,y,.9],[560,y,.9]] : [[60,y,.08,0,0],[560,y,.97,0,48]]}));
+    }
+}
+fl.phoenixCall("paint_stroke", JSON.stringify({layer:"Test", frame:1, mode:"bitmap",
+    size:20, color:"#00000080", softness:0, points:[[60,320],[560,320]]}));
+""", encoding='utf-8')
+    capture("script graphite.jsfl\nscript save.jsfl")
+    painted = exported(1)
+    assert abs(painted.getpixel((200, 320))[0] - 127) <= 1
+    with ZipFile(folder / 'paint.fla') as archive:
+        root = ElementTree.fromstring(archive.read('DOMDocument.xml'))
+        assert len(root.findall('.//{*}DOMShape[@phoenixBrushPath]')) == 3
+        assert len(root.findall('.//{*}DOMBitmapItem[@phoenixTextureBake]')) == 3
+
+    def density(x, y):
+        return 255 - ImageStat.Stat(painted.crop((x, y-16, x+70, y+16))).mean[0]
+
+    for offset in (0, 150):
+        assert density(460, offset+80) > 2 * density(460, offset+32)
+        assert density(460, offset+80) > 3 * density(80, offset+80) > 0
+        assert density(80, offset+128) > density(460, offset+128)
+    print('Vector and bitmap graphite, bristles, full-flow alpha and FLA reload passed')
+
     # A press on the empty stage switches from supersampling to direct widget painting.
     # Allow small differences in the blur kernel, but the stroke must stay put.
     document(FEATHERED_STROKE)

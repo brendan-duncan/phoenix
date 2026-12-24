@@ -91,7 +91,7 @@ public:
     {
         std::string item;
         std::string dataFile;
-        int size = 0;
+        int width = 0, height = 0;
         std::vector<uint8_t> data;
     };
     const std::vector<BakedTexture>& bakedTextures() const { return _baked; }
@@ -109,7 +109,7 @@ private:
     /// The library bitmap a solid fill of \a rgba on \a shape, textured as
     /// the shape says, is drawn with in other apps; empty when the texture's
     /// tile cannot be made (a texture from a JPEG bitmap).
-    std::string bakeTexture(const Shape& shape, const uint8_t rgba[4]);
+    std::string bakeTexture(const Shape& shape, const uint8_t rgba[4], Transform& placement);
     void note(const std::string& description);
 
     void writeTimeline(const Timeline& timeline, tinyxml2::XMLElement* parent);

@@ -995,10 +995,11 @@ void ScriptApi::addWriteOperations()
 
     add("paint_stroke", "Paint stroke",
         "Paints on the holding keyframe using the native brush. Vector creates a drawing object. "
-        "Bitmap uses the frame's editable paint canvas. Points are [x,y] or [x,y,pressure] in timeline pixels.",
+        "Bitmap uses the frame's editable paint canvas. Points are [x,y], [x,y,pressure] or "
+        "[x,y,pressure,tiltX,tiltY] in timeline pixels and degrees.",
         {{"symbol", kSymbolArg}, {"layer", kLayerArg}, {"frame", kFrameArg},
             {"points", QJsonObject{{"type", "array"}, {"items", QJsonObject{{"type", "array"},
-                {"items", QJsonObject{{"type", "number"}}}, {"minItems", 2}, {"maxItems", 3}}},
+                {"items", QJsonObject{{"type", "number"}}}, {"minItems", 2}, {"maxItems", 5}}},
                 {"minItems", 1}, {"maxItems", 4096}}},
             {"mode", choice({"vector", "bitmap"}, "Output, vector by default")},
             {"preset", prop("string", "Built-in Ink Brush or Bitmap brush preset name")},
@@ -1021,11 +1022,13 @@ void ScriptApi::addWriteOperations()
             for (const auto& point : points)
             {
                 const auto p = point.toArray();
-                if (p.size() < 2 || p.size() > 3 || !p[0].isDouble() || !p[1].isDouble() ||
+                if (p.size() < 2 || p.size() == 4 || p.size() > 5 || !p[0].isDouble() || !p[1].isDouble() ||
                     std::abs(p[0].toDouble()) > 1e6 || std::abs(p[1].toDouble()) > 1e6 ||
-                    (p.size() == 3 && (!p[2].isDouble() || p[2].toDouble() < 0 || p[2].toDouble() > 1)))
-                    fail("A point needs x and y and optional pressure between 0 and 1.");
-                fla::BrushSample sample{p[0].toDouble(), p[1].toDouble(), p.at(2).toDouble(1)};
+                    (p.size() >= 3 && (!p[2].isDouble() || p[2].toDouble() < 0 || p[2].toDouble() > 1)) ||
+                    (p.size() == 5 && (std::abs(p[3].toDouble(100)) > 60 || std::abs(p[4].toDouble(100)) > 60)))
+                    fail("Use x, y, optional pressure from 0 to 1 and optional X and Y tilt from -60 to 60 degrees.");
+                fla::BrushSample sample{p[0].toDouble(), p[1].toDouble(), p.at(2).toDouble(1),
+                    p.at(3).toDouble(), p.at(4).toDouble()};
                 if (!samples.empty())
                     length += std::hypot(sample.x - samples.back().x, sample.y - samples.back().y);
                 if (length > 32768)
@@ -1038,6 +1041,7 @@ void ScriptApi::addWriteOperations()
             if (!bitmap && (mode != "vector" || args.value("erase").toBool()))
                 fail("Use vector or bitmap. Erasing requires bitmap mode.");
             fla::DrawingStyle style;
+            std::fill_n(style.fillColor, 3, 0);
             auto& brush = bitmap ? style.fluidBrush : style.inkBrush;
             if (args.contains("preset"))
             {
@@ -1049,7 +1053,7 @@ void ScriptApi::addWriteOperations()
                     fail("No built-in brush of that name for this mode.");
                 fla::brushpresets::apply(it->text, brush, style);
             }
-            if (!parseColor(args.value("color").toString("#000000"), style.fillColor))
+            if (args.contains("color") && !parseColor(args.value("color").toString(), style.fillColor))
                 fail("Give a color as #RRGGBB or #RRGGBBAA.");
             brush.size = std::clamp(args["size"].toDouble(brush.size), 1.0, 512.0);
             style.bitmapBrush = bitmap;

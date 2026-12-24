@@ -1,4 +1,5 @@
 #include "brush_texture.h"
+#include "brush_material.h"
 
 #include "../data/dom_element.h"
 
@@ -316,16 +317,27 @@ const std::vector<std::string>& builtIn()
 {
     // By family: papers, dry media, paint, then patterns. Names are what
     // documents store, so a name once shipped never changes.
-    static const std::vector<std::string> names = {"Paper", "Rough Paper", "Watercolor Paper", "Newsprint",
-        "Pencil", "Chalk", "Charcoal", "Pastel", "Crayon", "Dry Brush", "Watercolor", "Sponge", "Splatter",
-        "Stipple", "Canvas", "Linen", "Crosshatch", "Halftone", "Grain"};
+    static const auto names = [] {
+        std::vector<std::string> result = {"Paper", "Rough Paper", "Watercolor Paper", "Newsprint",
+            "Pencil", "Chalk", "Charcoal", "Pastel", "Crayon", "Dry Brush", "Watercolor", "Sponge", "Splatter",
+            "Stipple", "Canvas", "Linen", "Crosshatch", "Halftone", "Grain"};
+        for (const auto& grade : material::grades())
+            result.emplace_back(grade.name);
+        result.emplace_back(material::kBristles);
+        return result;
+    }();
     return names;
 }
 
 Tile builtInTile(const std::string& name)
 {
+    // A useful fallback for simple fills without a recorded pen path.
+    if (material::grade(name))
+        return builtInTile("Pencil");
+    if (name == material::kBristles)
+        return builtInTile("Dry Brush");
     // Made once each; they never change.
-    static std::map<std::string, Tile> made;
+    static thread_local std::map<std::string, Tile> made;
     const auto found = made.find(name);
     if (found != made.end())
         return found->second;

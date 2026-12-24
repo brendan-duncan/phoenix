@@ -788,6 +788,17 @@ so each loop is refitted with `CurveFit` into a few cubics; the hole test is
 nesting parity among the loops and the side is chosen from the signed area
 (`outlineShape`).
 
+Graphite, Dry Bristle and pressure-sensitive textures also store
+`phoenixBrushPath` on the drawing object. The versioned profile records the
+filtered dab positions, widths, heights, angles and pressures in local space.
+Each symmetry copy starts a separate run. [brush_material.cpp](../src/edit/brush_material.cpp)
+projects pixels into the swept tip and computes coverage using the local
+pressure, paper grain and distance along and across the stroke. The vector
+outline clips a bounded raster mask. Changing the texture recalculates the
+mask, while editing an outline node changes the clip and leaves the pen path
+in place. The profile scales with the object. XFL exports the mask as a
+bitmap fill and retains the original color and profile for Phoenix.
+
 The same "Qt area operation, then refit" pattern is reused:
 
 - `fla::outline::shapeFromOutline` / `shapeFromLoops`

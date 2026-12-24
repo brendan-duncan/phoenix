@@ -2,6 +2,7 @@
 #include "phoenix_view.h"
 #include "behavior_library.h"
 #include "brush_library_store.h"
+#include "brush_material.h"
 #include "../edit/motion_blur.h"
 #include "../edit/shape_operators.h"
 #include "../edit/adjustments.h"
@@ -7336,29 +7337,7 @@ QImage PhoenixView::textureTile(const std::string& name)
 
 QBrush PhoenixView::texturedBrush(const QColor& color, const fla::texture::Spec& spec)
 {
-    const QImage tile = textureTile(spec.name);
-    if (tile.isNull())
-        return QBrush(color);
-    // The color, its alpha taken down where the grain is light.
-    QImage paint(tile.size(), QImage::Format_ARGB32_Premultiplied);
-    for (int y = 0; y < tile.height(); ++y)
-    {
-        const uchar* from = tile.constScanLine(y);
-        QRgb* to = reinterpret_cast<QRgb*>(paint.scanLine(y));
-        for (int x = 0; x < tile.width(); ++x)
-        {
-            const double cover = 1.0 - spec.strength + spec.strength * from[x] / 255.0;
-            const int a = static_cast<int>(std::lround(color.alpha() * cover));
-            to[x] = qPremultiply(qRgba(color.red(), color.green(), color.blue(), a));
-        }
-    }
-    QBrush brush(paint);
-    QTransform placed;
-    placed.translate(spec.offsetX, spec.offsetY);
-    placed.rotate(spec.rotation);
-    placed.scale(spec.scale, spec.scale);
-    brush.setTransform(placed);
-    return brush;
+    return brushpaint::tiledBrush(color, spec, textureTile(spec.name));
 }
 
 QColor PhoenixView::instanceColor(const fla::FillStyle& style, QColor color) const
@@ -7937,10 +7916,22 @@ void PhoenixView::buildShapePaths(const fla::Shape* shape, PathCacheList& cacheE
         if (!_maskPass && fillStyle && fillStyle->type() == fla::FillStyle::Type::SolidColor)
         {
             const fla::texture::Spec spec = fla::texture::of(*shape);
+            bool profiled = false;
             if (spec.valid())
-                brush = texturedBrush(brush.color(), spec);
+            {
+                const auto path = fla::material::of(*shape);
+                if (!path.dabs.empty())
+                {
+                    const auto material = brushpaint::materialBrush(brush.color(), spec, path, textureTile(spec.name));
+                    profiled = material.style() != Qt::NoBrush;
+                    if (profiled)
+                        brush = material;
+                }
+                if (!profiled)
+                    brush = texturedBrush(brush.color(), spec);
+            }
             PathCacheEntry entry{ brush, Qt::NoPen, compoundPath, nullptr, fillIdx };
-            entry.fixedGrain = spec.valid() && spec.fixed;
+            entry.fixedGrain = spec.valid() && spec.fixed && !profiled;
             entry.feather = fla::feather::of(*fillStyle);
             if (seams.count(fillIdx) && opaque(brush))
                 entry.seamPath = seams[fillIdx];

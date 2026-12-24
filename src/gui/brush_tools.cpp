@@ -1,4 +1,5 @@
 #include "brush_tools.h"
+#include "brush_material.h"
 
 #include "../edit/library_media.h"
 #include "../edit/library_commands.h"
@@ -34,7 +35,6 @@
 #include <QFormLayout>
 #include <QSpinBox>
 #include <QHash>
-#include <QRadialGradient>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPaintEngine>
@@ -805,6 +805,8 @@ void BrushTool::addSample(fla::BrushSample sample, bool shift, double zoom)
 fla::BrushSettings BrushTool::effective(PhoenixView& view) const
 {
     fla::BrushSettings brush = settings();
+    if (!brush.useTilt && fla::material::grade(_style.brushTexture))
+        brush.tiltStretch = 0;
     if (brush.sizeFollowsCamera)
         brush.size /= view.cameraScaleFor(view.activeFrame());
     return brush;
@@ -921,6 +923,18 @@ static QPolygonF closedLoop(const std::vector<fla::BrushDab>& dabs, double size,
     return loop;
 }
 
+static void recordPaint(fla::Shape& shape, const fla::DrawingStyle& style,
+    const std::vector<fla::BrushDab>& dabs, const std::vector<QTransform>& copies, bool fill)
+{
+    const auto spec = brushpaint::texture(style);
+    if (!spec.valid())
+        return;
+    shape.isDrawingObject = true;
+    fla::texture::set(shape.extraAttributes, spec);
+    if (fla::material::needsProfile(spec, style.brushTexturePressure))
+        fla::material::set(shape, {withCopies(dabs, copies), dabs.size(), style.brushTexturePressure, fill});
+}
+
 // Retain only the most recent gesture. The command and frame identify
 // when its samples still describe the artwork on the stage.
 struct BrushTool::Stroke
@@ -954,8 +968,11 @@ fla::Shape* BrushTool::vectorShape(const Stroke& stroke, const std::vector<fla::
         fill.closeSubpath();
         outline = outline.united(fill);
     }
-    return outlineShape(drawaids::withCopies(outline, stroke.copies), tolerance,
+    auto* shape = outlineShape(drawaids::withCopies(outline, stroke.copies), tolerance,
         stroke.frame, stroke.style, true, true);
+    if (shape)
+        recordPaint(*shape, stroke.style, dabs, stroke.copies, !loop.isEmpty());
+    return shape;
 }
 
 QString BrushTool::paintSamples(PhoenixView& view, fla::Frame& frame, const std::vector<fla::BrushSample>& samples)
@@ -977,8 +994,6 @@ QString BrushTool::paintSamples(PhoenixView& view, fla::Frame& frame, const std:
     if (!shape)
         return "These samples have no paintable outline.";
     shape->isDrawingObject = true;
-    if (!_style.brushTexture.empty())
-        fla::texture::set(shape->extraAttributes, textureSpec());
     _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(&frame, shape, "Brush Stroke", &_selection)));
     return {};
 }
@@ -1055,6 +1070,10 @@ void BrushTool::refineLast(PhoenixView& view)
                 fla::DrawingStyle::fitFillsTo(*shape, stage.left(), stage.top(), stage.right(), stage.bottom());
             }
             fla::DrawingStyle::fitFills(*shape);
+            const auto path = fla::material::of(*shape);
+            shape->extraAttributes = adjusted->element->extraAttributes;
+            if (!path.dabs.empty())
+                fla::material::set(*shape, path);
             view.refineBrushShape(*static_cast<fla::Shape*>(adjusted->element), *shape);
             adjusted->command = _commandStack.topCommand();
         }
@@ -1082,16 +1101,6 @@ void BrushTool::finish(PhoenixView& view)
     stroke->copies = drawaids::copiesInScope(view);
     stroke->zoom = std::max(view.zoom(), 1.0e-6);
     const auto dabs = fla::BrushStroke::dabs(stroke->samples, stroke->brush, stroke->zoom, true);
-    // The pen's touch over the stroke, for a texture whose strength
-    // follows it.
-    double meanPressure = 1.0;
-    if (_pen && !stroke->samples.empty())
-    {
-        double sum = 0.0;
-        for (const auto& sample : stroke->samples)
-            sum += sample.pressure;
-        meanPressure = sum / static_cast<double>(stroke->samples.size());
-    }
     if (_style.bitmapBrush)
     {
         paintBitmap(view, *stroke, dabs, false);
@@ -1110,16 +1119,6 @@ void BrushTool::finish(PhoenixView& view)
     // A textured stroke keeps its grain as its own object, so merging never
     // spreads the grain to other paint or takes it away.
     const bool textured = !_style.brushTexture.empty();
-    const auto texture = [this, meanPressure](fla::Shape* painted) {
-        if (!painted || _style.brushTexture.empty())
-            return;
-        fla::texture::Spec spec = textureSpec();
-        // A light touch shows more of the grain, as chalk does.
-        if (_style.brushTexturePressure)
-            spec.strength = std::clamp(spec.strength * (1.75 - 1.5 * meanPressure), 0.0, 1.0);
-        fla::texture::set(painted->extraAttributes, spec);
-        painted->isDrawingObject = true;
-    };
 
     using BrushMode = fla::DrawingStyle::BrushMode;
     const BrushMode mode = _style.brushMode;
@@ -1133,7 +1132,6 @@ void BrushTool::finish(PhoenixView& view)
         view.update();
         return;
     }
-    texture(shape);
 
     if (mode == BrushMode::Normal || mode == BrushMode::Fills)
     {
@@ -1218,7 +1216,11 @@ void BrushTool::finish(PhoenixView& view)
     }
 
     piece->parent = frame;
-    texture(piece);
+    if (textured)
+    {
+        piece->extraAttributes = whole->extraAttributes;
+        piece->isDrawingObject = true;
+    }
     placeDrawnElement(view, _commandStack, _selection, frame, piece, "Brush",
         _style.objectDrawing || textured, true);
 }
@@ -1314,78 +1316,18 @@ QImage BrushTool::bitmapLayer(PhoenixView& view, const std::vector<fla::BrushDab
     const QPolygonF& loop, const std::vector<QTransform>& copies, const QTransform& toPixels,
     const QRect& dirty, const QImage& tip) const
 {
-    // The stroke on its own first, so its opacity, blend and the paper's
-    // grain apply to it as a whole. At full flow the dabs do not build up
-    // where they overlap (each pixel keeps the strongest), so a stroke is
-    // even; below it they do, as an airbrush's.
-    QImage layer(dirty.size(), QImage::Format_ARGB32_Premultiplied);
-    if (layer.isNull())
-        return {};
-    layer.fill(Qt::transparent);
+    QBrush paper;
+    const auto spec = textureSpec();
+    if (spec.valid())
     {
-        QPainter paint(&layer);
-        paint.setRenderHint(QPainter::Antialiasing);
-        paint.setRenderHint(QPainter::SmoothPixmapTransform);
-        paint.setWorldTransform(toPixels * QTransform::fromTranslate(-dirty.x(), -dirty.y()));
-        paint.setPen(Qt::NoPen);
-        const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
-        const double flow = std::clamp(_style.bitmapFlow / 100.0, 0.01, 1.0);
-        const bool buildsUp = flow < 0.999 || _style.bitmapFlowPressure;
-        paint.setCompositionMode(buildsUp ? QPainter::CompositionMode_SourceOver : QPainter::CompositionMode_Lighten);
-        // The original loop and its copies are separate islands. Never
-        // connect the last dab of one to the first dab of the next.
-        if (!loop.isEmpty())
-        {
-            paint.setBrush(color);
-            paint.drawPolygon(loop);
-            for (const auto& copy : copies)
-                paint.drawPolygon(copy.map(loop));
-        }
-        const size_t count = dabs.size() / (copies.size() + 1);
-        // Dabs the spacing apart, as a percentage of the tip.
-        const double spacing = std::max(0.01, _style.bitmapSpacing / 100.0);
-        double since = 1.0e9;
-        const fla::BrushDab* last = nullptr;
-        for (size_t i = 0; i < dabs.size(); ++i)
-        {
-            const auto& dab = dabs[i];
-            if (i % count == 0)
-            {
-                last = nullptr;
-                since = 1.0e9;
-            }
-            if (last)
-                since += std::hypot(dab.x - last->x, dab.y - last->y);
-            last = &dab;
-            const double gap = std::max(0.25, spacing * std::max(dab.width, dab.height));
-            if (since < gap && (i + 1) % count != 0)
-                continue;
-            since = 0.0;
-            double alpha = dab.opacity;
-            if (_style.bitmapOpacityPressure)
-                alpha *= dab.pressure;
-            if (buildsUp)
-                alpha *= flow * (_style.bitmapFlowPressure ? dab.pressure : 1.0);
-            if (alpha <= 0.001)
-                continue;
-            paint.save();
-            paint.translate(dab.x, dab.y);
-            // The dab's turn is in radians.
-            paint.rotate(dab.angle * 180.0 / 3.14159265358979323846);
-            paint.scale(std::max(dab.width, 0.25) / tip.width(), std::max(dab.height, 0.25) / tip.height());
-            paint.setOpacity(std::clamp(alpha, 0.0, 1.0));
-            paint.drawImage(QPointF(-tip.width() / 2.0, -tip.height() / 2.0), tip);
-            paint.restore();
-        }
-        // The paper's grain, when the brush has one.
-        if (!_style.brushTexture.empty())
-        {
-            paint.setOpacity(1.0);
-            paint.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-            paint.fillRect(toPixels.inverted().mapRect(QRectF(dirty)), view.texturedBrush(Qt::black, textureSpec()));
-        }
+        if (fla::material::needsProfile(spec, _style.brushTexturePressure))
+            paper = brushpaint::materialBrush(Qt::black, spec,
+                {dabs, dabs.size() / (copies.size() + 1), _style.brushTexturePressure, !loop.isEmpty()},
+                view.textureTile(spec.name));
+        if (paper.style() == Qt::NoBrush)
+            paper = view.texturedBrush(Qt::black, spec);
     }
-    return layer;
+    return brushpaint::bitmapLayer(_style, dabs, loop, copies, toPixels, dirty, tip, paper);
 }
 
 void BrushTool::previewBitmap(PhoenixView& view, QPainter& painter, const std::vector<fla::BrushDab>& source,
@@ -1633,105 +1575,17 @@ void BrushTool::paintBitmap(PhoenixView& view, Stroke& gesture, const std::vecto
 
 fla::texture::Spec BrushTool::textureSpec() const
 {
-    fla::texture::Spec spec;
-    spec.name = _style.brushTexture;
-    spec.scale = std::max(0.01, _style.brushTextureScale / 100.0);
-    spec.strength = std::clamp(_style.brushTextureStrength / 100.0, 0.0, 1.0);
-    spec.offsetX = _style.brushTextureOffsetX;
-    spec.offsetY = _style.brushTextureOffsetY;
-    spec.rotation = _style.brushTextureRotation;
-    spec.fixed = _style.brushTextureFixed;
-    return spec;
+    return brushpaint::texture(_style);
 }
 
 QImage BrushTool::bitmapTip(PhoenixView& view, const QColor& color, const fla::BrushDab& dab) const
 {
-    constexpr int kSize = 128;
-    // Coverage first, white on clear.
-    QImage coverage(kSize, kSize, QImage::Format_ARGB32_Premultiplied);
-    coverage.fill(Qt::transparent);
-    {
-        QPainter paint(&coverage);
-        paint.setRenderHint(QPainter::Antialiasing);
-        paint.setRenderHint(QPainter::SmoothPixmapTransform);
-        const QImage stamp = _style.bitmapTip.empty()
-            ? QImage() : view.libraryBitmap(QString::fromStdString(_style.bitmapTip)).toImage();
-        if (!stamp.isNull())
-        {
-            // A library bitmap: its alpha where it has one, else dark is
-            // paint, as ink on paper.
-            QImage source = stamp.convertToFormat(QImage::Format_ARGB32).scaled(kSize, kSize,
-                Qt::KeepAspectRatio, Qt::SmoothTransformation);
-            bool transparent = false;
-            for (int y = 0; y < source.height() && !transparent; ++y)
-            {
-                const QRgb* line = reinterpret_cast<const QRgb*>(source.constScanLine(y));
-                for (int x = 0; x < source.width(); ++x)
-                    transparent = transparent || qAlpha(line[x]) < 250;
-            }
-            for (int y = 0; y < source.height(); ++y)
-            {
-                QRgb* line = reinterpret_cast<QRgb*>(source.scanLine(y));
-                for (int x = 0; x < source.width(); ++x)
-                {
-                    const int a = transparent ? qAlpha(line[x]) : 255 - qGray(line[x]);
-                    line[x] = qPremultiply(qRgba(255, 255, 255, a));
-                }
-            }
-            paint.drawImage(QPointF((kSize - source.width()) / 2.0, (kSize - source.height()) / 2.0), source);
-        }
-        else if (dab.shape && dab.shape->size() >= 3)
-        {
-            // The tip's outline, filled.
-            QPolygonF ring;
-            for (const fla::Point& point : *dab.shape)
-                ring << QPointF((point.x + 0.5) * kSize, (point.y + 0.5) * kSize);
-            paint.setPen(Qt::NoPen);
-            paint.setBrush(Qt::white);
-            paint.drawPolygon(ring);
-        }
-        else if (dab.rectangular)
-        {
-            paint.fillRect(QRectF(0, 0, kSize, kSize), Qt::white);
-        }
-        else
-        {
-            // The round tip: solid to where the softness begins, then falling
-            // away, slowly when hard and quickly when not.
-            const double softness = std::clamp(_style.bitmapSoftness / 100.0, 0.0, 0.99);
-            const double hardness = std::clamp(_style.bitmapHardness / 100.0, 0.0, 1.0);
-            const double exponent = 3.0 - 2.7 * hardness;
-            QRadialGradient gradient(QPointF(kSize / 2.0, kSize / 2.0), kSize / 2.0);
-            gradient.setColorAt(0.0, Qt::white);
-            gradient.setColorAt(1.0 - softness, Qt::white);
-            for (int k = 1; k <= 6; ++k)
-            {
-                const double u = k / 7.0;
-                QColor shade(255, 255, 255, static_cast<int>(std::lround(255.0 * std::pow(1.0 - u, exponent))));
-                gradient.setColorAt(1.0 - softness + softness * u, shade);
-            }
-            gradient.setColorAt(1.0, QColor(255, 255, 255, 0));
-            paint.setPen(Qt::NoPen);
-            paint.setBrush(gradient);
-            paint.drawEllipse(QRectF(0, 0, kSize, kSize));
-        }
-        // The tip's own texture, turning with it.
-        if (!_style.bitmapTipTexture.empty())
-        {
-            fla::texture::Spec spec;
-            spec.name = _style.bitmapTipTexture;
-            spec.scale = 0.5;
-            paint.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-            paint.fillRect(QRectF(0, 0, kSize, kSize), view.texturedBrush(Qt::black, spec));
-        }
-    }
-    // Then the color, through the coverage.
-    QImage tip(kSize, kSize, QImage::Format_ARGB32_Premultiplied);
-    tip.fill(color);
-    QPainter tint(&tip);
-    tint.setCompositionMode(QPainter::CompositionMode_DestinationIn);
-    tint.drawImage(0, 0, coverage);
-    return tip;
+    const auto stamp = _style.bitmapTip.empty()
+        ? QImage() : view.libraryBitmap(QString::fromStdString(_style.bitmapTip)).toImage();
+    QBrush grain;
+    if (!_style.bitmapTipTexture.empty())
+        grain = view.texturedBrush(Qt::black, {_style.bitmapTipTexture, .5});
+    return brushpaint::bitmapTip(_style, color, dab, stamp, grain);
 }
 
 void BrushTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
@@ -1751,6 +1605,29 @@ void BrushTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
         const auto copies = drawaids::copiesInScope(view);
         if (_style.bitmapBrush)
             previewBitmap(view, painter, dabs, copies, brush.size);
+        else if (!_style.brushTexture.empty() && _style.fillKind == fla::DrawingStyle::FillKind::Solid)
+        {
+            const QColor color = painter.brush().color();
+            const auto spec = textureSpec();
+            const auto loop = closedLoop(dabs, brush.size, zoom, _style.brushAutoFill);
+            QBrush paint;
+            if (fla::material::needsProfile(spec, _style.brushTexturePressure))
+                paint = brushpaint::materialBrush(color, spec,
+                    {withCopies(dabs, copies), dabs.size(), _style.brushTexturePressure, !loop.isEmpty()},
+                    view.textureTile(spec.name));
+            painter.setBrush(paint.style() == Qt::NoBrush ? view.texturedBrush(color, spec) : paint);
+            auto outline = sweptOutline(dabs, zoom, false);
+            if (!loop.isEmpty())
+            {
+                QPainterPath filled;
+                filled.addPolygon(loop);
+                outline = outline.united(filled);
+            }
+            if (copies.empty())
+                painter.drawPath(outline);
+            else
+                painter.drawPath(drawaids::withCopies(outline, copies));
+        }
         else
             _preview.paint(painter, dabs, zoom, copies, settleReach(brush, zoom));
         paintTrail(view, painter, samples, brush.stabilizer, scale);

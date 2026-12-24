@@ -1,6 +1,8 @@
 #include "test_util.h"
 
 #include "../src/edit/brush_presets.h"
+#include "../src/edit/brush_material.h"
+#include "../src/data/shape.h"
 #include "../src/edit/brush_stroke.h"
 #include "../src/edit/drawing_style.h"
 
@@ -504,6 +506,123 @@ TEST(brush_presets_carry_the_brush_and_its_painting_options)
         fla::brushpresets::apply(preset.text, tip, air);
         CHECK(air.bitmapFlow == 12.0 && air.bitmapFlowPressure && tip.size == 60.0);
     }
+}
+
+TEST(brush_bitmap_stamps_keep_pressure_at_fixed_width_and_spacing_at_every_zoom)
+{
+    auto tip = plain();
+    tip.size = 4;
+    tip.usePressure = false;
+    for (double zoom : {.25, 1., 4.})
+    {
+        const auto dabs = fla::BrushStroke::dabs({{0, 0, .1}, {240, 0, .9}}, tip, zoom, true);
+        const auto stamps = fla::material::stamps(dabs.data(), dabs.size(), .1);
+        CHECK(stamps.size() == 601);
+        CHECK(std::abs(stamps.front().pressure - .1) < .001);
+        CHECK(std::abs(stamps.back().pressure - .9) < .001);
+        for (size_t i = 0; i < stamps.size(); ++i)
+        {
+            CHECK(std::abs(stamps[i].x - .4 * i) < .001);
+            CHECK(stamps[i].width == 4);
+        }
+    }
+}
+
+TEST(brush_material_pressure_grade_tilt_and_replay)
+{
+    using namespace fla;
+    for (const auto* list : {brushpresets::kInk, brushpresets::kBitmap})
+    {
+        int count = 0;
+        for (const auto& preset : brushpresets::builtIns(list))
+        {
+            if (!material::grade(preset.name) && preset.name != material::kBristles)
+                continue;
+            ++count;
+            BrushSettings brush;
+            DrawingStyle style;
+            brushpresets::apply(preset.text, brush, style);
+            CHECK(style.brushTexturePressure && style.brushTexture == preset.name);
+            if (const auto* grade = material::grade(preset.name))
+            {
+                const auto upright = BrushStroke::dabs({{0, 0, .7}}, brush, 1, true);
+                const auto side = BrushStroke::dabs({{0, 0, .7, 0, 60}}, brush, 1, true);
+                CHECK((side[0].width > upright[0].width) == (grade->stretch > 0));
+                CHECK(side[0].height == upright[0].height);
+            }
+        }
+        CHECK(count == 11);
+    }
+    BrushSettings brush;
+    brush.usePressure = false;
+    auto dabs = BrushStroke::dabs({{0, 20, .1}, {200, 20, 1}}, brush, 1, true);
+    Shape shape(nullptr);
+    material::set(shape, {dabs, dabs.size(), true});
+    const auto path = material::of(shape);
+    CHECK(path.count == dabs.size() && path.pressure);
+    texture::Spec spec;
+    const auto density = [](const material::Mask& mask, double from, double to) {
+        double sum = 0;
+        for (size_t i = 0; i < mask.alpha.size(); ++i)
+        {
+            const double x = mask.x + (i % mask.width + .5) * mask.step;
+            if (x >= from && x < to)
+                sum += mask.alpha[i];
+        }
+        return sum;
+    };
+    double previous = 0;
+    for (const auto& grade : material::grades())
+    {
+        if (!grade.stretch || std::string(grade.name).find("Animation") == 0)
+            continue;
+        spec.name = grade.name;
+        const auto tile = texture::builtInTile(spec.name);
+        const auto mask = material::render(path, spec, tile);
+        CHECK(!mask.alpha.empty());
+        CHECK(mask.alpha == material::render(material::of(shape), spec, tile).alpha);
+        CHECK(density(mask, 160, 200) > 1.5 * density(mask, 0, 40));
+        CHECK(density(mask, 0, 200) > previous);
+        previous = density(mask, 0, 200);
+    }
+    spec.name = material::kBristles;
+    for (auto& dab : dabs)
+        dab.pressure = .8;
+    const auto dry = material::render({dabs, dabs.size(), true}, spec, texture::builtInTile(spec.name));
+    CHECK(density(dry, 0, 40) > density(dry, 160, 200));
+    shape.extraAttributes.back().second = "1 2 1 0 0 0 30 30 0 500";
+    CHECK(material::of(shape).dabs.empty());
+    material::set(shape, {});
+    CHECK(shape.extraAttributes.empty());
+}
+
+TEST(brush_material_does_not_bridge_symmetry_copies)
+{
+    using namespace fla;
+    BrushDab dab;
+    dab.x = -25;
+    dab.width = dab.height = 9;
+    BrushDab other = dab;
+    other.x = 25;
+    material::Profile path{{dab, other}, 1, true};
+    texture::Spec spec;
+    spec.name = "6B Pencil";
+    const auto mask = material::render(path, spec, texture::builtInTile(spec.name));
+    CHECK(!mask.alpha.empty());
+    int left = 0, middle = 0, right = 0;
+    for (size_t i = 0; i < mask.alpha.size(); ++i)
+    {
+        const double x = mask.x + (i % mask.width + .5) * mask.step;
+        (x < -10 ? left : x > 10 ? right : middle) += mask.alpha[i];
+    }
+    CHECK(left > 0 && right > 0 && middle == 0);
+    spec.name = "Chalk";
+    const texture::Tile paper{1, {0}};
+    path.dabs[0].pressure = .1;
+    const auto pressure = material::render(path, spec, paper);
+    const int y = pressure.height / 2;
+    CHECK(pressure.alpha[y * pressure.width + 8] == 0);
+    CHECK(pressure.alpha[(y+1) * pressure.width - 8] > 180);
 }
 
 TEST(brush_drops_readings_that_are_not_numbers)

@@ -54,6 +54,7 @@ set(PHOENIX_CORE_SOURCES
     edit/brush_stroke.cpp
     edit/bone_corrections.cpp
     edit/brush_texture.cpp
+    edit/brush_material.cpp
     edit/camera.cpp
     edit/color_art.cpp
     edit/combine_objects.cpp

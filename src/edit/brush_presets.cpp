@@ -1,6 +1,7 @@
 #include "brush_presets.h"
 
 #include "drawing_style.h"
+#include "brush_material.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -81,6 +82,13 @@ void apply(const std::string& text, BrushSettings& brush, DrawingStyle& style)
         const double number = std::atof(value.c_str());
         const bool on = number != 0.0;
         if (key == "texture") style.brushTexture = value;
+        else if (key == "pencilColor" && (value == "blue" || value == "red"))
+        {
+            const bool blue = value == "blue";
+            style.fillColor[0] = blue ? 45 : 202;
+            style.fillColor[1] = blue ? 141 : 58;
+            style.fillColor[2] = blue ? 199 : 59;
+        }
         else if (key == "textureScale") style.brushTextureScale = std::clamp(number, 10.0, 1000.0);
         else if (key == "textureStrength") style.brushTextureStrength = std::clamp(number, 0.0, 100.0);
         else if (key == "textureOffsetX") style.brushTextureOffsetX = number;
@@ -103,6 +111,8 @@ void apply(const std::string& text, BrushSettings& brush, DrawingStyle& style)
         else if (key == "bitmapTipTexture") style.bitmapTipTexture = value;
     }
     fromText(own, brush);
+    if (material::grade(style.brushTexture) || style.brushTexture == material::kBristles)
+        style.fillKind = DrawingStyle::FillKind::Solid;
 }
 
 std::string toSetText(const std::vector<Preset>& presets)
@@ -230,6 +240,35 @@ std::vector<Preset> builtIns(const std::string& list)
             "style.bitmapFlow=32\nstyle.texture=Rough Paper\nstyle.textureStrength=70\nstyle.bitmapSoftness=65\n"));
         presets.push_back(make("Dot Shading", chalk,
             "style.texture=Halftone\nstyle.textureStrength=94\nstyle.bitmapSoftness=14\n"));
+    }
+    if (list == kInk || list == kBitmap)
+    {
+        const std::string media = "style.texturePressure=1\nstyle.bitmapSoftness=0\nstyle.bitmapHardness=100\n";
+        for (const auto& grade : material::grades())
+        {
+            BrushSettings tip;
+            tip.size = grade.size;
+            tip.usePressure = grade.stretch > 0;
+            tip.minSize = 85 - 40 * grade.softness;
+            tip.pressureCurve = .9;
+            tip.useTilt = grade.stretch > 0;
+            tip.tiltStretch = grade.stretch;
+            tip.smoothing = 22;
+            tip.precision = 88;
+            std::string extra = media + "style.texture=" + grade.name + "\nstyle.textureScale=55\n";
+            if (std::string(grade.name) == "Animation Blue")
+                extra += "style.pencilColor=blue\n";
+            if (std::string(grade.name) == "Animation Red")
+                extra += "style.pencilColor=red\n";
+            presets.push_back(make(grade.name, tip, extra));
+        }
+        BrushSettings dry;
+        dry.size = 32;
+        dry.minSize = 35;
+        dry.smoothing = 32;
+        dry.precision = 75;
+        dry.taperEnd = 12;
+        presets.push_back(make(material::kBristles, dry, media + "style.texture=Dry Bristle\n"));
     }
     return presets;
 }

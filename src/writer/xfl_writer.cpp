@@ -22,6 +22,7 @@
 #include "../data/symbol_list.h"
 #include "../data/bitmap_decoder.h"
 #include "../edit/brush_texture.h"
+#include "../edit/brush_material.h"
 #include "../edit/shape_tween.h"
 
 #include "../third_party/tinyxml2/tinyxml2.h"
@@ -368,21 +369,17 @@ void XFLWriter::writeFillStyle(const FillStyle& fill, XMLElement* parent)
         {
             // Textured paint, for other apps: a repeating bitmap fill of the
             // grain in the paint's color, its color kept for Phoenix.
-            const std::string item = bakeTexture(*_texturedShape, solid.color);
+            Transform placement;
+            const std::string item = bakeTexture(*_texturedShape, solid.color, placement);
             if (!item.empty())
             {
-                const texture::Spec spec = texture::of(*_texturedShape);
                 XMLElement* node = doc->NewElement("BitmapFill");
                 node->SetAttribute("bitmapPath", item.c_str());
                 setColor(node, "phoenixSolidColor", "phoenixSolidAlpha", solid.color, true);
                 // Tile pixels to the shape's: scaled, turned, then moved, as
                 // Phoenix lays the grain; a bitmap fill's matrix counts
                 // twenty to a pixel.
-                const double turn = spec.rotation * 3.14159265358979323846 / 180.0;
-                const double s = 20.0 * spec.scale;
-                writeMatrix(Transform(s * std::cos(turn), s * std::sin(turn), -s * std::sin(turn), s * std::cos(turn),
-                                spec.offsetX, spec.offsetY),
-                    node);
+                writeMatrix(placement, node);
                 parent->InsertEndChild(node);
                 break;
             }
@@ -449,16 +446,24 @@ void XFLWriter::writeFillStyle(const FillStyle& fill, XMLElement* parent)
     }
 }
 
-std::string XFLWriter::bakeTexture(const Shape& shape, const uint8_t rgba[4])
+std::string XFLWriter::bakeTexture(const Shape& shape, const uint8_t rgba[4], Transform& placement)
 {
     const texture::Spec spec = texture::of(shape);
+    const auto path = material::of(shape);
+    const double turn = spec.rotation * 3.14159265358979323846 / 180.0;
+    const double s = 20.0 * spec.scale;
+    placement = Transform(s * std::cos(turn), s * std::sin(turn), -s * std::sin(turn), s * std::cos(turn),
+        spec.offsetX, spec.offsetY);
     char key[96];
     std::snprintf(key, sizeof(key), " %02X%02X%02X%02X %d", rgba[0], rgba[1], rgba[2], rgba[3],
         static_cast<int>(std::lround(spec.strength * 100.0)));
-    const std::string item = "Phoenix Texture " + spec.name + key;
-    for (const BakedTexture& baked : _baked)
-        if (baked.item == item)
-            return item;
+    std::string item = "Phoenix Texture " + spec.name + key;
+    if (!path.dabs.empty())
+        item += " Stroke " + std::to_string(_baked.size()+1);
+    else
+        for (const BakedTexture& baked : _baked)
+            if (baked.item == item)
+                return item;
 
     // The grain's coverage: a built-in tile, or a library bitmap's
     // lightness.
@@ -502,10 +507,15 @@ std::string XFLWriter::bakeTexture(const Shape& shape, const uint8_t rgba[4])
         return {};
     }
 
-    std::vector<uint32_t> pixels(static_cast<size_t>(tile.size) * static_cast<size_t>(tile.size));
+    auto mask = material::render(path, spec, tile);
+    const bool profiled = !mask.alpha.empty();
+    if (profiled)
+        placement = Transform(20*mask.step, 0, 0, 20*mask.step, mask.x, mask.y);
+    std::vector<uint32_t> pixels(profiled ? mask.alpha.size() : tile.coverage.size());
     for (size_t i = 0; i < pixels.size(); ++i)
     {
-        const double cover = 1.0 - spec.strength + spec.strength * tile.coverage[i] / 255.0;
+        const double cover = profiled ? mask.alpha[i] / 255.0 :
+            1.0 - spec.strength + spec.strength * tile.coverage[i] / 255.0;
         const uint32_t a = static_cast<uint32_t>(std::lround(rgba[3] * cover));
         const auto pre = [a](uint8_t c) { return static_cast<uint32_t>((c * a + 127) / 255); };
         pixels[i] = (a << 24) | (pre(rgba[0]) << 16) | (pre(rgba[1]) << 8) | pre(rgba[2]);
@@ -515,8 +525,9 @@ std::string XFLWriter::bakeTexture(const Shape& shape, const uint8_t rgba[4])
     BakedTexture baked;
     baked.item = item;
     baked.dataFile = std::string(kBakedDataPrefix) + std::to_string(_baked.size() + 1) + ".dat";
-    baked.size = tile.size;
-    baked.data = encodeLosslessBitmap(tile.size, tile.size, pixels);
+    baked.width = profiled ? mask.width : tile.size;
+    baked.height = profiled ? mask.height : tile.size;
+    baked.data = encodeLosslessBitmap(baked.width, baked.height, pixels);
     _baked.push_back(std::move(baked));
     return item;
 }
@@ -555,8 +566,8 @@ std::string XFLWriter::withBakedMedia(const std::string& documentXml) const
         node->SetAttribute("allowSmoothing", "true");
         node->SetAttribute("href", baked.item.c_str());
         node->SetAttribute("bitmapDataHRef", baked.dataFile.c_str());
-        node->SetAttribute("frameRight", baked.size * 20);
-        node->SetAttribute("frameBottom", baked.size * 20);
+        node->SetAttribute("frameRight", baked.width * 20);
+        node->SetAttribute("frameBottom", baked.height * 20);
         node->SetAttribute(kBakedAttribute, "true");
         media->InsertEndChild(node);
     }

@@ -764,11 +764,8 @@ std::vector<BrushDab> dabs(const std::vector<BrushSample>& input, const BrushSet
     for (const BrushSample& sample : raw)
         pressureVaries = pressureVaries || std::fabs(sample.pressure - 1.0) > 0.01;
     const bool usePressure = settings.usePressure && pressureVaries;
-    if (!usePressure)
-    {
-        for (BrushSample& sample : raw)
-            sample.pressure = 1.0;
-    }
+    // This switch controls width only. Flow, opacity and the paper's
+    // response still need the filtered pen reading on a fixed-width tip.
 
     raw = stabilize(raw, settings.stabilizer * pixel, finished);
 

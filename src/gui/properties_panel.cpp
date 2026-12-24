@@ -2446,7 +2446,7 @@ void PropertiesPanel::addShapeSections(QVBoxLayout* layout, fla::Shape* shape)
         HotText* strength = makeHotText(0.0, 100.0, 0, " %");
         strength->setValue(spec.strength * 100.0);
         const auto apply = [this, shape, choice, scale, strength](const char* name) {
-            fla::texture::Spec after;
+            fla::texture::Spec after = fla::texture::of(*shape);
             after.name = choice->currentData().toString().toStdString();
             after.scale = std::max(0.01, scale->value() / 100.0);
             after.strength = std::clamp(strength->value() / 100.0, 0.0, 1.0);

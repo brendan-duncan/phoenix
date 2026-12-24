@@ -144,7 +144,18 @@ void fitCubic(const std::vector<Point>& points, size_t first, size_t last,
     // A negative or vanishing length means the fit has gone wrong; fall back to
     // Wu and Barsky's heuristic of a third of the chord.
     const double chord = std::hypot(bezier[3].x - bezier[0].x, bezier[3].y - bezier[0].y);
-    if (alpha0 < kEpsilon || alpha1 < kEpsilon)
+    // Nearly parallel tangents can also give huge positive handles on
+    // a short, almost straight run. The initial fit can pass the error
+    // test at every sample while looping far outside them in between.
+    // Match the refit limit, allowing long arcs with nearby endpoints.
+    double reach = chord;
+    if (alpha0 > 4 * chord || alpha1 > 4 * chord)
+    {
+        reach = 0;
+        for (size_t i = first + 1; i <= last; ++i)
+            reach += std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
+    }
+    if (alpha0 < kEpsilon || alpha1 < kEpsilon || alpha0 > 4 * reach || alpha1 > 4 * reach)
     {
         alpha0 = chord / 3.0;
         alpha1 = chord / 3.0;

@@ -621,6 +621,7 @@ set(SOURCES
     src/gui/edge_bend.cpp
     src/gui/paint_tools.cpp
     src/gui/brush_tools.cpp
+    src/gui/brush_paint.cpp
     src/gui/lasso_tool.cpp
     src/gui/magic_wand_tool.cpp
     src/gui/gradient_transform_tool.cpp
