@@ -37,7 +37,7 @@ FetchContent_MakeAvailable(libas3)
 add_library(libas3 INTERFACE)
 target_link_libraries(libas3 INTERFACE as3_parser)
 
-project(Phoenix VERSION 0.32.0 LANGUAGES C CXX)
+project(Phoenix VERSION 0.32.1 LANGUAGES C CXX)
 
 # The web build: Qt for WebAssembly's toolchain (tools/web/build_web.py,
 # docs/web-editor.md). What a browser cannot do (other programs, Python, sockets,
@@ -858,6 +858,8 @@ else()
     # Phoenix Studio omits the resources entirely and has its own settings.
     set_property(SOURCE src/gui/app_identity.cpp APPEND PROPERTY COMPILE_DEFINITIONS PHOENIX_STUDIO)
 endif()
+qt_add_resources(Phoenix "app_icon" PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/src"
+    FILES "${CMAKE_SOURCE_DIR}/src/phoenix.png")
 # The CSInterface shim HTML extension panels start with, and the Node.js
 # modules of those that ask for them (cep_panel.cpp).
 qt_add_resources(Phoenix "cep" PREFIX "/" BASE "${CMAKE_SOURCE_DIR}/resources"

@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="wing" x1=".15" y1=".38" x2=".6" y2="1">
+      <stop stop-color="#ffb318"/>
+      <stop offset=".46" stop-color="#ff5a13"/>
+      <stop offset="1" stop-color="#c30b54"/>
+    </linearGradient>
+    <linearGradient id="feather" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#fff268"/>
+      <stop offset=".54" stop-color="#ffae0c"/>
+      <stop offset="1" stop-color="#ff441e"/>
+    </linearGradient>
+    <linearGradient id="tail" x1=".5" y1="0" x2=".5" y2="1">
+      <stop stop-color="#e82c30"/>
+      <stop offset="1" stop-color="#ee165d"/>
+    </linearGradient>
+    <linearGradient id="body" x1=".5" y1="0" x2=".35" y2="1">
+      <stop stop-color="#fff776"/>
+      <stop offset=".32" stop-color="#ffca0a"/>
+      <stop offset=".65" stop-color="#ff8011"/>
+      <stop offset="1" stop-color="#ff3449"/>
+    </linearGradient>
+    <linearGradient id="tip" x1=".2" y1="0" x2=".9" y2=".9">
+      <stop stop-color="#ff6130"/>
+      <stop offset="1" stop-color="#ce0a59"/>
+    </linearGradient>
+    <g id="plumes">
+      <path fill="url(#wing)" d="M7 12C40 70 110 61 129 130L130 173C86 165 43 155 24 112Q47 128 75 131C35 115 12 93 9 61Q26 79 55 88C19 63 10 40 7 12Z"/>
+      <path fill="url(#tip)" d="M24 112Q47 128 75 131C101 135 115 147 121 171C82 163 43 154 24 112Z"/>
+      <path fill="url(#feather)" d="M7 12C40 70 110 61 129 130L126 153C102 84 24 98 7 12Z"/>
+      <path fill="#ffe66c" d="M7 12C40 70 110 61 129 130C98 67 37 83 7 12Z"/>
+    </g>
+  </defs>
+  <use xlink:href="#plumes"/>
+  <use transform="translate(256 0) scale(-1 1)" xlink:href="#plumes"/>
+  <path fill="url(#tail)" d="M120 130C149 119 178 157 152 191C131 218 112 219 108 248C82 216 119 186 122 170Z"/>
+  <path fill="url(#body)" d="M78 22C108 34 134 9 152 36Q167 37 171 55C142 45 130 69 143 97C180 176 109 173 71 209C75 170 116 158 104 121C96 96 94 75 116 55Q94 57 80 43Q95 46 108 41Q90 39 78 22Z"/>
+  <path fill="#fff590" d="M78 22C108 34 134 9 152 36C129 19 112 48 78 22Z"/>
+  <circle cx="139" cy="38" r="6" fill="#431940"/>
+</svg>

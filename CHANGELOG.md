@@ -2,10 +2,11 @@
 
 What changed in each release of Phoenix, newest first.
 
-## 0.32.1 (Unreleased)
+## 0.32.1
 
 - The selected layer's row is highlighted across the timeline
 - Drop a layer onto the guide, mask or folder just above it to put it inside
+- Look for the new Phoenix icon on your desktop, on the website and in Phoenix Cloud
 
 ## 0.32.0
 

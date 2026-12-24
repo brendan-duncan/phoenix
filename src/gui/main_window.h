@@ -794,8 +794,6 @@ private:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 
-    QIcon createPhoenixIcon();
-
     static const int MAX_RECENT_FILES = 10;
 
     fla::FLADocument* _flaDocument;
