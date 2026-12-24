@@ -8121,6 +8121,7 @@ void MainWindow::setupMenus()
     });
 
     _smoothAction = new QAction("&Smooth", this);
+    _smoothAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_M));
     _smoothAction->setStatusTip("Soften the selected shapes' curves");
     connect(_smoothAction, &QAction::triggered, this, &MainWindow::smoothSelection);
     shapeMenu->addAction(_smoothAction);
