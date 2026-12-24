@@ -29,7 +29,7 @@
 
 <p class="eyebrow">Studio pipeline</p>
 <h1>Scripting with JSFL and Python</h1>
-<p class="lead">Phoenix runs JSFL scripts, the JavaScript files many studio pipelines use to clean up, check and export FLA documents, and Python scripts that use the same objects by the same names. A script reaches the open documents, their timelines, layers, frames, objects and library, and the files on disk.</p>
+<p class="lead">Use Python or JSFL to automate work in the desktop editor. A script can inspect the open document, change layers and keyframes, manage library items and export files. JSFL is the JavaScript scripting language used by Flash and Animate.</p>
 
 <h2>Run a script</h2>
 
@@ -158,7 +158,7 @@ doc.getTimeline().addNewLayer("Notes")</code></pre>
 
 <h2 id="python-module">Python as a module</h2>
 
-<p>Your own Python programs, pipeline tools, notebooks and tests can drive Phoenix too. The <code>phoenix</code> module, in the <code>python</code> folder beside Phoenix, starts Phoenix with no window and hands you its documents as Python objects, under the same names (and snake_case names) scripts inside Phoenix use. Add that folder to <code>PYTHONPATH</code>, or to <code>sys.path</code>:</p>
+<p>To run Phoenix from a Python program or notebook, add the <code>python</code> folder beside the Phoenix executable to <code>PYTHONPATH</code> or <code>sys.path</code>. The <code>phoenix</code> module starts the editor without a window. Set <code>PHOENIX_EXE</code> to the full path of the program to choose a specific build.</p>
 
 <pre><code>import phoenix
 
@@ -218,13 +218,36 @@ print(phoenix.jsfl("fl.getDocumentDOM().getTimeline().frameCount"))</code></pre>
 
 <h3 id="phoenix-operations">Phoenix's own operations</h3>
 
-<p>Scripts can also use the operations Phoenix gives AI assistants, which do in one call what would take many: in-betweens, pose cycles, lip sync, bounces, palettes, tidying the library, color scripts and the rest (see <a href="ai-assistants.html">AI assistants</a>). <code>fl.phoenix.call</code> takes an operation's name and an object of its arguments and gives back its result; <code>fl.phoenix.operations()</code> lists them all, with what each does and the arguments it takes. Frames count from 1 here, as they do for assistants. A change made this way is part of the script's one undo step.</p>
+<p>Use <code>fl.phoenix.operations()</code> to list the operations and their arguments. Call <code>fl.phoenix.call(name, arguments)</code> from JSFL to create in-betweens, build a pose cycle or edit a palette. These operations use the same <strong>one-based frame numbers</strong> as the timeline. Changes are part of the script's undo step. <a href="ai-assistants.html">AI assistants</a> can also use these operations.</p>
 
 <pre><code>fl.phoenix.call("in_betweens", {layer: "Arm", frame: 1, ease: 100, onTwos: true});
 var cycle = fl.phoenix.call("pose_cycle", {layer: "Walk", repeats: 4, advance: 120});
 fl.trace(cycle.layer + ": " + cycle.frames + " frames");</code></pre>
 
-<p>From Python, call <code>fl.phoenix_call(name, json_text)</code> with the arguments as JSON text, and read its result with <code>json.loads</code>.</p>
+<p>Inside a Phoenix Python script, call <code>fl.phoenixCall(name, json_text)</code> and read the result with <code>json.loads</code>. In an external Python program, use <code>session.call</code> with keyword arguments.</p>
+
+<h3 id="paint-stroke">Paint a stroke from Python with paint_stroke</h3>
+
+<p>Run this example with the <a href="#python-module">Python module</a>. It creates a document and draws a blue mark that gets wider as the pressure increases. Open <code>stroke.phx</code> to inspect the drawing.</p>
+
+<pre><code>import phoenix
+
+with phoenix.Session() as session:
+    doc = session.new(width=640, height=360)
+    session.call("add_layer", name="Ink")
+    session.call("paint_stroke", layer="Ink", frame=1, mode="vector",
+                 color="#165B85", size=24,
+                 points=[[60, 200, 0.1], [280, 100, 0.5], [560, 200, 1.0]])
+    session.save(doc, "stroke.phx")</code></pre>
+
+<ul>
+  <li>Each point is <code>[x, y]</code>, <code>[x, y, pressure]</code> or <code>[x, y, pressure, tiltX, tiltY]</code>. Use timeline pixels, pressure from 0 to 1 and tilt angles from &minus;60 to 60 degrees. Split paths longer than 32,768 pixels or 4,096 points into separate calls.</li>
+  <li><code>mode="vector"</code> creates a separate Ink Brush drawing. Use <code>mode="bitmap"</code> for a shared paint canvas. In bitmap mode you can also set <code>flow</code> and <code>softness</code> as percentages or pass <code>erase=True</code>.</li>
+  <li>Painting on a held frame edits the keyframe that supplies the drawing. Insert a keyframe first if you want the change to start on a later frame.</li>
+  <li>Use <code>preset</code> to choose a built-in brush. For example, <code>preset="6B Pencil"</code> and <code>preset="Dry Bristle"</code> work in both vector and bitmap mode. Explicit settings such as <code>size</code> override the preset. See <a href="brushes.html">Pencils and dry brushes</a> to compare the marks.</li>
+</ul>
+
+<p>For larger drawings, <code>phoenix.illustration.PaintLayer</code> groups calls by layer. Its <code>hybrid</code> mode draws polygons as vector objects and strokes as pixels. Pass <code>mode="vector"</code> to an individual stroke to keep it editable.</p>
 
 <div class="callout">
   <span class="label">Not yet</span>

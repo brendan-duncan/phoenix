@@ -31,7 +31,7 @@
 
 <p class="eyebrow">Animation</p>
 <h1>Behaviors</h1>
-<p class="lead">A behavior moves, turns, scales or fades a symbol instance by itself, frame after frame, with no keyframes: a sign that wiggles, a light that pulses, an antenna that trails the head it is on. Behaviors add to what the instance's keyframes and tweens already do, so you can key the big moves and let behaviors add the life.</p>
+<p class="lead">Use a behavior to make a sign wobble, a light pulse or an antenna swing as a character stops. You can apply a behavior to a still symbol or combine it with keyframes and tweens.</p>
 
 <h2>Add a behavior</h2>
 
@@ -40,32 +40,48 @@
 <ol>
   <li>Select one or more symbol instances on the stage.</li>
   <li>Open <span class="menu-path">Window &rsaquo; Behaviors</span>.</li>
-  <li>Click <b>Add Behavior</b> and pick one. Pointing at a name in the list says what it does.</li>
-  <li>Set what it offers with the sliders, boxes and lists under the list. The stage shows the result as you drag.</li>
+  <li>Click <b>Add Behavior</b>. Hover over a name to see what it does, then click to add it.</li>
+  <li>Select the behavior in the list. Adjust its settings below the list and watch the result on the stage.</li>
 </ol>
 
-<p>To see them move before you choose, click <b>Add Behavior &rsaquo; Browse Presets...</b>. It lists ready-made combinations (Float, Heartbeat, Swing, Flicker, Ring of Copies, Fountain and others) and then every behavior on its own, each playing on a sample star. Double-click one, or click <b>Add to Selection</b>, to add it; the window stays open to add another. With text selected the same command shows the letter animations, played on a sample word; with a shape selected, the shape operators, each with a still beside its name and playing on sample shapes; and on an adjustment layer, the effects, each on a sample picture (transitions and Trim Paths play from start to end so you see them move).</p>
+<p>To preview the motion first, choose <b>Add Behavior &rsaquo; Browse Presets...</b>. Double-click a preset or click <b>Add to Selection</b>. Leave the window open to try another preset.</p>
+
+<p>The previews depend on your selection. A star shows how a symbol will move. A sample word shows letter animations. Select a shape to preview shape operators or an adjustment layer to preview effects.</p>
 
 <figure>
   <img src="assets/shots/behaviors-panel.webp" alt="The Behaviors panel listing Repeat in a Circle and Pulse on a star logo, with the copies, radius, start angle and sweep settings, and the star drawn as a ring of eight copies on the stage" width="1100" height="454">
   <figcaption>The Behaviors panel with two behaviors on a logo. The settings shown are those of the behavior picked in the list.</figcaption>
 </figure>
 
-<p>Play the timeline, or use Test Movie, to see the motion. Behaviors show the same way on the stage, in Test Movie and in every export.</p>
+<p>Play the timeline or choose Test Movie to check the motion. Before sharing an editable FLA with someone who uses another editor, see <a href="#bake">Bake to keyframes</a>.</p>
 
 <ul>
   <li>The box beside a behavior turns it off and on again.</li>
   <li>The arrows change the order behaviors apply in; <b>Remove</b> takes one away.</li>
   <li>Every change is a step you can undo. Dragging a slider is one step.</li>
-  <li>With several instances selected, a behavior you add goes on each, and a setting you change changes on each instance that has that behavior in that place in its list.</li>
+  <li>When you select several instances, Phoenix adds the behavior to all of them. A setting changes together only on instances that have the same behavior at the same position in their lists.</li>
   <li>An instance copied to a new keyframe keeps its behaviors, and they carry on smoothly from one keyframe to the next as long as the same symbol stays in the same place on the layer.</li>
 </ul>
 
 <h2>The behaviors</h2>
 
+<p>To try the examples below, select a symbol instance that appears for several frames. For behaviors that follow another object, give the other instance a name in Properties so you can select it as the target.</p>
+
 <table>
   <thead><tr><th>Behavior</th><th>What it does</th></tr></thead>
   <tbody>
+    <tr><td>Comic Impact</td><td class="wrap">Stretch, recoil and shake at the start of the span. Set <b>Frames</b> for the duration and <b>Direction</b> for the shake. Try it on a ball as it lands.</td></tr>
+    <tr><td>Speed Lines</td><td class="wrap">Draw a horizontal slash with its left end at the symbol's registration point. Place the instance at the center of the burst. Increase <b>Clear radius</b> to keep lines off the subject.</td></tr>
+    <tr><td>Ink Ribbon</td><td class="wrap">Join copies of a horizontal mark into a waving strip. Set <b>Source length</b> to the mark's width in pixels to avoid gaps. Use the end offsets or choose a named end instance. Switch <b>Motion</b> from Fabric to Electric for a flickering arc.</td></tr>
+    <tr><td>Throw and Bounce</td><td class="wrap">Launch the instance from its keyed position. A negative <b>Down</b> speed throws it upward. Set <b>Floor below start</b> to the distance to the floor and lower <b>Bounce</b> to make it settle faster.</td></tr>
+    <tr><td>Inertial Swing</td><td class="wrap">Swing a hanging object as its keyed motion speeds up or slows down. Choose horizontal or vertical velocity. Increase <b>Damping</b> to stop the swing sooner.</td></tr>
+    <tr><td>Animation Layer</td><td class="wrap">Choose a named instance as the <b>Motion source</b>. <b>Add</b> applies the change in its motion. <b>Replace</b> blends toward its pose. Choose <b>Rotation</b> under Channels to borrow just the turn.</td></tr>
+    <tr><td>Two-Point Constraint</td><td class="wrap">Choose named instances for <b>From</b> and <b>To</b>. Set <b>Between</b> to 50% to center the pivot. To stretch a horizontal connector between the two, turn on <b>Aim along line</b> and enter its original <b>Art width</b> in pixels.</td></tr>
+    <tr><td>Spiral and Radial Cloner</td><td class="wrap">Arrange copies in a sunflower pattern, spiral or rings. Use <b>Cycle frames</b> to alternate drawings from a graphic symbol.</td></tr>
+    <tr><td>Spatial Field</td><td class="wrap">Place this after a cloner in the behavior list. Choose a named instance as the <b>Center</b> and move it across the copies. Adjust <b>Reach</b> and <b>Soft edge</b> to control which copies lift, turn or grow.</td></tr>
+    <tr><td>Flow Layout</td><td class="wrap">Enter comma-separated <b>Item widths</b> in pixels. Copies wrap into rows as you change <b>Available width</b>. Turn on <b>Use consecutive drawings</b> to show a different graphic frame for each item.</td></tr>
+    <tr><td>Data Bars</td><td class="wrap">Put the pivot at the bottom of a bar and enter <code>12, 30, -8, 20</code> in <b>Values</b>. In Columns mode, negative values extend below the baseline. Animate <b>Reveal</b> from 0% to 100% to draw the chart.</td></tr>
+    <tr><td>Beat Pulse</td><td class="wrap">Scale or turn an instance when a frequency band rises sharply. Try Bass for a kick drum. Lower <b>Rise threshold</b> if beats are missed, or increase <b>Release</b> for a slower return.</td></tr>
     <tr><td>Wiggle</td><td class="wrap">Shakes the instance about at random, smoothly: its place, turn and size, as many times a second as you choose.</td></tr>
     <tr><td>Oscillate</td><td class="wrap">Swings it back and forth evenly: up and down, side to side, turning, growing or fading.</td></tr>
     <tr><td>Spin</td><td class="wrap">Turns it steadily about its transformation point.</td></tr>
@@ -218,7 +234,7 @@
 
 <h2 id="text">Letter animators</h2>
 
-<p>A text field's letters can move one by one while the text stays text you can edit. Select a text field (with no symbol instance or shape selected), and the Behaviors panel shows its letter animators: <b>Add Animator</b> offers them. Those that play by themselves count from the first frame of the keyframes the text is on.</p>
+<p>Select just the text field and open <span class="menu-path">Window &rsaquo; Behaviors</span>. Click <b>Add Animator</b> to animate individual letters while keeping the words editable. Animators that play automatically start when the text first appears in the span.</p>
 
 <table>
   <thead><tr><th>Animator</th><th>What it does</th></tr></thead>
@@ -230,8 +246,9 @@
     <tr><td>Scramble</td><td class="wrap">Letters flicker through random letters, digits or symbols until each settles on its own, left to right.</td></tr>
     <tr><td>Flip In</td><td class="wrap">Each letter turns in from edge-on, in depth, a little after the one before: tipped over its level line, or swung round like a door.</td></tr>
     <tr><td>Blur In</td><td class="wrap">Each letter comes into focus and fades up, a little after the one before.</td></tr>
+    <tr><td>Number Counter</td><td class="wrap">Animate <b>Value</b> to count up or down. Choose up to six decimal places and add a prefix or suffix. See <a href="text.html#number-counter">Animate a percentage</a>.</td></tr>
     <tr><td>Source Text</td><td class="wrap">Changes the words the field shows: key <b>Text</b> to other words at other frames, for a countdown, a changing caption or a list. The letter animators after it work on the new words.</td></tr>
-    <tr><td>Text on a Path</td><td class="wrap">Lays the letters along the line of the motion guide the text's layer is under, each turned with the line (or upright). Key <b>First margin</b> to send the text along the line; <b>Above the line</b> lifts it off; with <b>Wrap round</b>, letters that run past the end carry on from the start, otherwise they are hidden. The letters stay on the line as a shape tween on the guide changes it. Vertical text runs along the line too, its letters following each other down the line as they do down the column, standing as they stand in it, their tops toward where the line comes from.</td></tr>
+    <tr><td>Text on a Path</td><td class="wrap">Place the text layer under a <a href="masks-guides.html#motion-guides">motion guide</a> and draw a line on the guide layer. If there's no line to follow, check the message in the Behaviors panel. Animate <b>First margin</b> to move the letters along the line. <b>Above the line</b> changes their distance from it. Turn on <b>Wrap round</b> to bring letters back to the start when they pass the end. The text follows the line even as a shape tween bends it. See <a href="tutorial-dashes-and-text-path.html">Dashes and text on a path</a>.</td></tr>
     <tr><td>Wiggly</td><td class="wrap">Shakes each letter about on its own, smoothly at random: moving, turning, growing and fading as much as you set. <b>Together</b> makes them move more alike, up to all as one.</td></tr>
     <tr><td>Wave</td><td class="wrap">A wave runs through the letters, lifting and tilting them, for as long as the text shows.</td></tr>
     <tr><td>Animate Letters</td><td class="wrap">Moves, turns, sizes, fades, spaces out, colors and blurs the letters (or words, or lines) a range covers, the range's edge square, ramped, rounded or in random order. Key its Offset to sweep the change from one end of the text to the other: any effect the others do, and more.</td></tr>
@@ -316,7 +333,7 @@
 
 <h3 id="effects">Adjustment effects</h3>
 
-<p>An adjustment layer can have any number of these, applied top to bottom, each with an <b>Amount</b> where it makes sense; so can a single instance (see <a href="#instance-effects">Effects on one instance</a>). Generators and transitions are at their most useful with art on the layer: a Gradient Ramp then fills just that art, and a wipe takes away just what is under it.</p>
+<p>Phoenix applies effects from top to bottom. Where available, <b>Amount</b> controls how much of the effect you see. To apply an effect to just one symbol, see <a href="#instance-effects">Effects on one instance</a>. If an adjustment layer contains artwork, a Gradient Ramp fills that artwork and a wipe affects only the area beneath it.</p>
 
 <table>
   <thead><tr><th>Effect</th><th>What it does</th></tr></thead>
@@ -348,6 +365,7 @@
     <tr><td>Hue/Saturation</td><td class="wrap">Turns the hues, and sets how strong and how light the colors are; Colorize makes it all one hue.</td></tr>
     <tr><td>Tritone</td><td class="wrap">Darks, middles and lights mapped to three colors.</td></tr>
     <tr><td>Vignette</td><td class="wrap">Darkens toward the edges.</td></tr>
+    <tr><td>Comic Print</td><td class="wrap">Turn colors into angled patterns of ink dots. Increase <b>Dot spacing</b> for larger dots. Set <b>Plate offset</b> to zero to align colors, or increase it for a misprinted edge. Adjust <b>Ink edges</b>, <b>Hatched shadows</b> and <b>Paper grain</b> separately. Try it in <a href="tutorial-sunset.html">Draw a city at sunset</a>.</td></tr>
     <tr><td>Grain</td><td class="wrap">Film grain, still or changing every frame.</td></tr>
     <tr><td>Chromatic Aberration</td><td class="wrap">Pulls the red and blue apart, as a cheap lens or a glitch does.</td></tr>
     <tr><td colspan="2"><b>Transitions</b></td></tr>
@@ -360,7 +378,7 @@
 
 <h3 id="instance-effects">Effects on one instance</h3>
 
-<p>A symbol instance can have the same effects on its own picture, rather than on everything below a layer: an outline round one character, a glow on one sign, a ripple through one picture. Select the instance, click <b>Effects</b> at the top of the Behaviors panel (beside <b>Behaviors</b>), and use <b>Add Effect</b> as for an adjustment layer. With several instances selected, an effect added goes on each.</p>
+<p>To add an outline to one character or a glow to one sign, select the symbol instance on the stage. In <span class="menu-path">Window &rsaquo; Behaviors</span>, click <b>Effects</b>, then <b>Add Effect</b>. If you select several instances, each gets its own copy of the effect.</p>
 
 <ul>
   <li>The effects work on the instance as drawn with its color effect, before its filters, so a Drop Shadow falls from the outline an Outline adds.</li>

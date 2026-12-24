@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Drawing tools · Phoenix User Guide</title>
-<meta name="description" content="Every drawing and painting tool in Phoenix and its options: pen, anchor point tools, line, width tool, rectangle and oval with corner radius and angles, primitives, PolyStar, paint brush and making your own brushes, pencil modes, the Brush, Nib Brush and Ink Brush with brush modes and presets, eraser modes and faucet, paint bucket gap sizes, ink bottle and eyedropper, plus symmetry drawing, drawing guides with perspective, stabilizers and tool hints.">
+<meta name="description" content="Draw paths and shapes, choose a vector or bitmap brush, adjust pressure and texture, and use the eraser, fill tools, symmetry and perspective guides in Phoenix.">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Phoenix">
 <meta property="og:title" content="Drawing tools · Phoenix User Guide">
-<meta property="og:description" content="Every drawing and painting tool in Phoenix and its options: pen, anchor point tools, line, width tool, rectangle and oval with corner radius and angles, primitives, PolyStar, paint brush and making your own brushes, pencil modes, the Brush, Nib Brush and Ink Brush with brush modes and presets, eraser modes and faucet, paint bucket gap sizes, ink bottle and eyedropper, plus symmetry drawing, drawing guides with perspective, stabilizers and tool hints.">
+<meta property="og:description" content="Draw paths and shapes, choose a vector or bitmap brush, adjust pressure and texture, and use the eraser, fill tools, symmetry and perspective guides in Phoenix.">
 <meta property="og:url" content="https://phoenixanimate.com/drawing-tools.html">
 <meta property="og:image" content="https://phoenixanimate.com/assets/shots/hero.webp">
 <meta property="og:image:type" content="image/webp">
@@ -31,9 +31,11 @@
 
 <p class="eyebrow">Drawing</p>
 <h1>Drawing tools</h1>
-<p class="lead">Every tool's settings live on the Properties panel's <strong>Tool</strong> tab, which appears when you pick the tool. The panel stays on the Tool tab while you draw, even though the shape you just drew is selected; it switches to the <strong>Object</strong> tab only when you select something with a selection tool. Phoenix remembers the brushes' settings and the Eraser's nib between sessions; the other tools keep their settings until you quit and start from their defaults next time.</p>
+<p class="lead">Choose a tool in the toolbox, then open the <strong>Tool</strong> tab in the Properties panel to change its settings. To change a mark you've already drawn, select it with the Selection tool and use the <strong>Object</strong> tab.</p>
 
-<p>Whether new artwork merges with what is beneath it or stays an object of its own is set by <strong>Object Drawing</strong> (<kbd>J</kbd>), the button under the colors in the toolbox. See <a href="drawing-models.html">Drawing models</a>. Snapping to the grid, guides and objects, set in the View menu, applies to the shape tools, the Line and the Pen; see <a href="stage.html#grid-and-snapping">Grid and snapping</a>.</p>
+<p>Phoenix remembers your brush settings and Eraser nib between sessions. Other drawing tools return to their defaults when you restart Phoenix.</p>
+
+<p>Press <kbd>J</kbd> to toggle <a href="drawing-models.html">Object Drawing</a>. Turn it on to keep new shapes separate, or off to merge them with artwork on the same layer. To align shapes, lines and pen paths as you draw, use the <a href="stage.html#grid-and-snapping">snapping options</a> in the View menu.</p>
 
 <h2>Color and style</h2>
 
@@ -203,6 +205,8 @@
 
 <h2>Pencil</h2>
 
+<p>Use the Pencil tool to draw a path with the current stroke style. For graphite shading, choose a <a href="brushes.html#compare-pencil-grades">pencil preset</a> in the Ink Brush or bitmap brush.</p>
+
 <div data-demos="pencil"></div>
 
 <p>Press <kbd>Shift</kbd>+<kbd>Y</kbd> and draw freehand. Phoenix shows how your line will be fitted as you draw, and fits it when you release.</p>
@@ -230,7 +234,11 @@
 
 <div data-demos="brush nib-brush ink-brush bitmap-brush"></div>
 
-<p>The brush slot holds three brushes that paint fills: the Brush (<kbd>B</kbd>), the Nib Brush (<kbd>Shift</kbd>+<kbd>B</kbd>) and the Ink Brush, which has no key until you give it one. It also holds the <a href="#paint-brush">Paint Brush</a> (<kbd>Y</kbd>), which draws strokes. The three fill brushes paint filled shapes in the current fill, solid, gradient or bitmap, use your tablet's pen pressure, and keep their own settings. Hold <kbd>Shift</kbd> with a pen or mouse to paint a straight stroke across or down. The first three screen pixels of movement choose the direction. Pen pressure and tilt still affect the stroke.</p>
+<p>Open the brush flyout to choose a tool. The <strong>Brush</strong> (<kbd>B</kbd>), <strong>Nib Brush</strong> (<kbd>Shift</kbd>+<kbd>B</kbd>) and <strong>Ink Brush</strong> draw filled shapes by default. They use the current fill color, gradient or bitmap. Each remembers its own settings. The <a href="#paint-brush">Paint Brush</a> (<kbd>Y</kbd>) draws a path with artwork along it.</p>
+
+<p>Use a pen or mouse and hold <kbd>Shift</kbd> to draw horizontally or vertically. The first three pixels of movement set the direction. You can still vary pressure and tilt with a pen.</p>
+
+<p>For shading, see <a href="brushes.html">Pencils and dry brushes</a>. The guide compares vector and bitmap marks and includes two editable drawings.</p>
 
 <p>Turn on <strong>Auto fill</strong> in the Tool tab to fill a closed brush stroke. Each symmetry copy fills separately.</p>
 
@@ -266,11 +274,11 @@
 
 <h3>Nib Brush</h3>
 
-<p>A brush with a shaped nib, set by <strong>Size</strong> and <strong>Nib shape</strong>: Round, Oval, Square, Rectangle, Vertical line, or one of two diagonals. <strong>Use pressure</strong> lets pen pressure vary the width, <strong>Use tilt</strong> turns the nib the way the pen leans, <strong>Smoothing</strong> takes out hand wobble, and <strong>Stabilizer</strong> steadies the line as the Ink Brush's does.</p>
+<p>Choose a <strong>Size</strong> and <strong>Nib shape</strong>. Try an oval or a diagonal nib for lettering. Turn on <strong>Use pressure</strong> to vary the width and <strong>Use tilt</strong> to turn the nib as you lean the pen. <strong>Smoothing</strong> reduces wobble in the finished line. The <a href="#stabilizer">Stabilizer</a> steadies the tip while you draw.</p>
 
 <h3>Ink Brush</h3>
 
-<p>A brush for confident inked lines, unique to Phoenix. Besides <strong>Size</strong>, <strong>Smoothing</strong> and <strong>Precision</strong>, it has:</p>
+<p>Use the Ink Brush for line work and shading. Set <strong>Size</strong>, <strong>Smoothing</strong> and <strong>Precision</strong>, then adjust how the brush responds to your pen.</p>
 
 <dl class="defs">
   <dt>Stabilizer</dt><dd>0 to 60 pixels. The line trails behind the cursor as if pulled on a string, which irons out shaky strokes. Higher values give smoother, slower lines. See <a href="#stabilizer">Steady lines with the stabilizer</a>.</dd>
@@ -305,7 +313,19 @@
   <img src="assets/shots/brush-properties.webp" alt="Brush Properties dialog: a list of presets with their strokes, a stroke preview, and the Tip page with shape, size, roundness and angle" width="697" height="666">
 </figure>
 
-<p><strong>Presets</strong> are named brushes. Each brush keeps its own list, and the bitmap brush keeps another. Each preset shows the stroke it paints: choose <strong>Small Thumbnails</strong>, <strong>Large Thumbnails</strong> or <strong>Stroke View</strong> above the list. Click a preset to use it. <strong>New...</strong> keeps the brush as it is now as a preset; <strong>Rename...</strong> and <strong>Delete</strong> do what they say. <strong>Export...</strong> writes the list to a <code>.phxbrushes</code> file to share, and <strong>Import...</strong> adds the presets in one. A preset holds the tip and its dynamics, and also the texture, the bitmap brush's settings and the painting options.</p>
+<p>Each brush has its own <strong>Presets</strong> list. Turn on <strong>Bitmap brush</strong> to see the bitmap presets. Choose <strong>Small Thumbnails</strong>, <strong>Large Thumbnails</strong> or <strong>Stroke View</strong> above the list, then click a preset to use it.</p>
+
+<p>Try these built-in presets as starting points.</p>
+
+<dl class="defs">
+  <dt>Brush</dt><dd>Use <strong>Tapered Ink</strong> for fine ends, <strong>Calligraphy</strong> for a tip that turns with the line or <strong>Marker</strong> for a broad, even band.</dd>
+  <dt>Nib Brush</dt><dd>Try <strong>Round</strong> for an even tip, <strong>Chisel</strong> for an angled edge or <strong>Star Stamp</strong> for a star-shaped tip.</dd>
+  <dt>Ink Brush</dt><dd>Choose <strong>Fine Liner</strong> for detail, <strong>Bold Outline</strong> for tapered contours and <strong>Dry India Ink</strong> for a broken edge. Try <strong>Screen Tone</strong> or <strong>Etching</strong> for patterned shading.</dd>
+  <dt>Ink Brush and bitmap brush</dt><dd>Choose a <a href="brushes.html#compare-pencil-grades">pencil grade from 4H to 8B</a> for sketching and shading. Try <strong>Mechanical Pencil</strong> for a steady width, <strong>Animation Blue</strong> or <strong>Animation Red</strong> for rough drawings and corrections, or <a href="brushes.html#paint-feathers-with-dry-bristle">Dry Bristle</a> for streaks of paint that thin out as you draw.</dd>
+  <dt>Bitmap brush</dt><dd>Use <strong>Soft Round</strong> for soft edges, <strong>Hard Round</strong> for sharp edges or <strong>Airbrush</strong> to build up color gradually. Try <strong>Chalk</strong>, <strong>Newsprint Wash</strong> and <strong>Dot Shading</strong> for texture.</dd>
+</dl>
+
+<p>Click <strong>New...</strong> to save the current tip, dynamics, texture and painting options as a preset. Use <strong>Rename...</strong> or <strong>Delete</strong> to manage your list. To share presets, click <strong>Export...</strong> and send the resulting <code>.phxbrushes</code> file. Click <strong>Import...</strong> to add the presets from a file to your list.</p>
 
 <dl class="defs">
   <dt>Tip</dt><dd><strong>Size</strong>, <strong>Roundness</strong> and <strong>Angle</strong>. <strong>Shape</strong>: Ellipse, Rectangle, Triangle, Diamond, Hexagon, Star, or Custom. <strong>Tip from Library Bitmap...</strong> traces a library bitmap's outline as a custom tip; the bitmap brush stamps the image itself. <strong>Angle follows</strong>: nothing; the stroke's direction (heading), as a calligraphy pen held to the line; the way the pen leans (azimuth); or the turn of an art pen's barrel (twist). <strong>Tilt stretch</strong> lengthens the tip as the pen leans. <strong>Size follows the camera</strong> keeps the tip's size on screen while a camera zooms, so the line looks the same width in the shot.</dd>
@@ -317,9 +337,17 @@
 
 <h3>Textured brushes</h3>
 
-<p>A brush can paint with a grain, as chalk takes the tooth of the paper. Choose the <strong>Texture</strong> on the Tool tab: one of Phoenix's own, such as Paper, Watercolor Paper, Chalk, Charcoal, Crayon, Sponge, Canvas or Halftone, or a library bitmap. <strong>Grain size</strong> and <strong>Grain strength</strong> set how large it is and how much paint it takes away where it is lightest. In Brush Properties you can also move the grain (<strong>Offset X</strong>, <strong>Offset Y</strong>) and turn it (<strong>Rotation</strong>) so neighboring strokes don't share it. <strong>Pressure sets the strength</strong> shows more grain at a light touch. <strong>Fixed to the frame</strong> keeps the grain the same size in the rendered frame as a camera zooms or the art is scaled. Without it, the grain scales with the art.</p>
+<p>Choose a <strong>Texture</strong> on the Tool tab. Try Rough Paper for a broken edge, Canvas for a woven pattern or Halftone for dots. You can also choose a bitmap from the library.</p>
 
-<p>A textured stroke stays an object of its own, so merging never spreads its grain. To change the grain of a stroke already painted, or to give any shape one, select it and use the <strong>Texture</strong> section of the Object tab. In an FLA file the grain is kept for Phoenix and also baked for other programs that open the file: for them the stroke is filled with a small repeating bitmap of the grain in its color, so it looks the same. Opened in Phoenix again, it is the textured stroke you can still change. A grain that keeps its size in the frame is baked at the art's scale, and a grain taken from a JPEG library bitmap shows as plain paint in other programs.</p>
+<ul>
+  <li>Increase <strong>Grain size</strong> to enlarge the pattern. Increase <strong>Grain strength</strong> to let more of the background show through.</li>
+  <li>In Brush Properties, use <strong>Offset X</strong>, <strong>Offset Y</strong> and <strong>Rotation</strong> to shift or turn the pattern. Turn on <strong>Pressure sets the strength</strong> to show more grain when you press lightly.</li>
+  <li>For a repeating vector texture, <strong>Fixed to the frame</strong> keeps the grain the same size as you zoom the camera or scale the art. This option is unavailable for bitmap paint, pencil presets, Dry Bristle and textures that respond to pressure.</li>
+</ul>
+
+<p>Each textured vector mark stays separate. To change its grain or add texture to another shape, select it and open <strong>Texture</strong> on the Object tab.</p>
+
+<p>FLA and XFL files keep the editable texture for Phoenix and include a bitmap fill for other editors. In those editors, fixed grain scales with the artwork, and a texture made from a JPEG library bitmap appears as a plain fill.</p>
 
 <h3>Bitmap brush</h3>
 
@@ -330,7 +358,7 @@
 <p>Any of the three brushes can paint this way, with its own tip and dynamics. The Tool tab also has <strong>Softness</strong>, <strong>Opacity</strong> and <strong>Erase pixels</strong>; every setting is on the <strong>Bitmap</strong> page of Brush Properties:</p>
 
 <dl class="defs">
-  <dt>Flow</dt><dd>How much paint each dab lays down. At 100% the paint does not build up where a stroke overlaps itself; below that it does, as an airbrush's.</dd>
+  <dt>Flow</dt><dd>Controls how much paint each dab leaves. Lower it for an airbrush effect that builds up where dabs overlap. For an even coat within a single stroke, set Flow to 100% and turn off <strong>Pressure sets the flow</strong>. Lift and paint again to add a second coat.</dd>
   <dt>Spacing</dt><dd>How far apart the dabs are, as a percentage of the tip. Wide spacing leaves a trail of separate stamps.</dd>
   <dt>Hardness and Softness</dt><dd>Softness is how wide the soft edge is; hardness is how firmly it holds before it falls away.</dd>
   <dt>Opacity</dt><dd>How strong each stroke is. <strong>Pressure sets the opacity</strong> and <strong>Pressure sets the flow</strong> let a light touch lay less paint.</dd>

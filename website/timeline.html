@@ -29,7 +29,7 @@
 
 <p class="eyebrow">Animation</p>
 <h1>Timeline and layers</h1>
-<p class="lead">The timeline lays out your animation in two directions: layers stacked from top to bottom, and frames running from left to right.</p>
+<p class="lead">Read the timeline from left to right to see when the artwork changes. Read it from top to bottom to see which layers appear in front. The playhead marks the frame on the stage.</p>
 
 <figure>
   <img src="assets/shots/timeline-folders.webp" alt="The timeline with a list of layers on the left, including an open HATS folder with four hat layers, and the frame grid on the right" width="1266" height="335">
@@ -112,7 +112,7 @@
 <p>Each layer row has, from left to right:</p>
 
 <dl class="defs">
-  <dt>Name</dt><dd>Double-click to rename. Click to make it the current layer. Small colored badges at the end of the name show the effects the layer has on: <b>motion blur</b>, <b>echo or posterize time</b>, a <b>layer mode</b>, a mask's <b>edge</b>, an <b>effect layer</b>, and a <b>node graph</b> Layer node taking the layer. Hover over one for what it does; click the echo, mask edge or effect badge to change its settings. Where there is little room they overlap, and hovering lists them all.</dd>
+  <dt>Name</dt><dd>Click a layer name to select the row. Double-click to rename it, then press <kbd>Enter</kbd> to finish without starting playback. Small colored badges at the end of the name show the effects the layer has on: <b>motion blur</b>, <b>echo or posterize time</b>, a <b>layer mode</b>, a mask's <b>edge</b>, an <b>effect layer</b>, and a <b>node graph</b> Layer node taking the layer. Hover over one for what it does; click the echo, mask edge or effect badge to change its settings. Where there is little room they overlap, and hovering lists them all.</dd>
   <dt>Pencil</dt><dd>Marks the current layer, where new artwork goes.</dd>
   <dt>Eye</dt><dd>Shows or hides the layer on the stage. Hidden layers show a red cross.</dd>
   <dt>Lock</dt><dd>Protects the layer from changes.</dd>
@@ -132,7 +132,7 @@
 <ul>
   <li>The buttons below the layer list add a <strong>new layer</strong> or a <strong>new folder</strong>, and <strong>delete</strong> the layers selected. <span class="menu-path">Insert &rsaquo; Timeline &rsaquo; Layer</span> and <span class="menu-path">Layer Folder</span> add them too.</li>
   <li><kbd>Ctrl</kbd>-click or <kbd>Shift</kbd>-click layer names to select several layers at once.</li>
-  <li>Drag a layer up or down to change the stacking order. Drop it onto a folder to move it inside.</li>
+  <li>Drag a layer up or down to change the stacking order. Drop it <em>on</em> a folder, guide or mask to put it inside, even if the target is directly above it. Drop it <em>between</em> rows to reorder it.</li>
   <li>Right-click a layer for <strong>Insert Layer</strong>, <strong>Insert Folder</strong>, <strong>Delete Layer</strong>, the layer clipboard commands below, <strong>Guide</strong>, <strong>Mask</strong>, <strong>Track Matte</strong>, <strong>Adjustment Layer</strong>, <strong>Layer Mode</strong>, <strong>Echo and Posterize Time...</strong>, <strong>Motion Blur</strong>, <strong>Parent Layer</strong>, <strong>Show All</strong>, <strong>Hide Others</strong>, <strong>Lock Others</strong> and <strong>Properties...</strong>. A mask layer adds <strong>Mask Edge...</strong>, a masked one <strong>Also Masked By</strong>, and an effect layer <strong>Effect Settings...</strong>.</li>
   <li>A timeline always keeps at least one layer that can hold frames, so the last one cannot be deleted.</li>
 </ul>
@@ -190,7 +190,7 @@
 <p>The <span class="menu-path">Window</span> menu has panels that show the same layers another way:</p>
 
 <dl class="defs">
-  <dt>X-Sheet</dt><dd>Each layer's exposures frame by frame, typed in by drawing number. See <a href="rigging.html#x-sheet">X-sheet</a>.</dd>
+  <dt>X-Sheet</dt><dd>Set how long drawings stay on screen by typing drawing numbers into a grid. See <a href="rigging.html#x-sheet">X-sheet</a>.</dd>
   <dt>Function Curves</dt><dd>Any property of the current layer as a curve over time. See <a href="rigging.html#function-curves">Function curves</a>.</dd>
   <dt>Layer Depth</dt><dd>How far each layer sits from the multiplane camera. See <a href="rigging.html#multiplane-camera">Multiplane camera</a>.</dd>
   <dt>Scene</dt><dd>The document's scenes, each with its own timeline. See <a href="documents.html#scenes">Scenes</a>.</dd>

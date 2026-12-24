@@ -29,7 +29,7 @@
 
 <p class="eyebrow">Drawing</p>
 <h1>Merge and object drawing</h1>
-<p class="lead">Phoenix draws in two ways. In <strong>merge drawing</strong>, shapes on the same layer behave like wet paint: they cut into and join each other. In <strong>object drawing</strong>, each shape keeps to itself. Knowing which one you are in explains almost everything about how your drawing reacts.</p>
+<p class="lead">In <strong>merge drawing</strong>, shapes on the same layer cut into each other, and adjacent fills of the same color join. In <strong>object drawing</strong>, you can move overlapping shapes independently.</p>
 
 <h2>Switching between them</h2>
 
@@ -95,6 +95,8 @@
 <p>With Object Drawing on, each shape you draw becomes a <strong>drawing object</strong>: a self-contained shape that never cuts or joins anything else. When selected, it shows a thin box rather than the dot pattern. You can stack drawing objects freely and change their order with <span class="menu-path">Modify &rsaquo; Arrange</span>.</p>
 
 <h3>Primitives</h3>
+
+<p><a href="drawing-tools.html#textured-brushes">Textured vector brush marks</a> stay separate so each can keep its own grain. A <a href="drawing-tools.html#bitmap-brush">bitmap brush</a> paints pixels into the frame’s paint canvas. Pressing <kbd>J</kbd> does not turn those pixels into vector objects.</p>
 
 <p>The <strong>Rectangle Primitive</strong> and <strong>Oval Primitive</strong> tools always make objects, in either mode. Unlike plain shapes, primitives stay editable: you can change a rectangle's corner radii, or an oval's start and end angles and inner radius, on the Object tab of the Properties panel at any time. See <a href="drawing-tools.html#shapes-and-primitives">Shapes and primitives</a>.</p>
 

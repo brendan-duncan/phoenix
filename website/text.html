@@ -236,7 +236,16 @@
 
 <div data-demos="typewriter bounce-in cascade-in fade-by-word scramble flip-in blur-in"></div>
 
-<p>A text field can be tweened like any other object: move, rotate, scale and fade it with a <a href="tweens.html">classic or motion tween</a>. To animate the letters one by one while the words stay editable (typewriter, cascade, wave, scramble, text on a path and more), add letter animators in the Behaviors panel. See <a href="behaviors.html#text">Letter animators</a> and the <a href="tutorial-animated-title.html">animated title</a> lesson.</p>
+<p>Use a <a href="tweens.html">classic or motion tween</a> to move, rotate, scale or fade a whole text field. To animate individual letters while keeping the words editable, use <a href="behaviors.html#text">letter animators</a>. Try the <a href="tutorial-animated-title.html">animated title lesson</a>.</p>
+
+<h3 id="number-counter">Animate a percentage with Number Counter</h3>
+
+<ol>
+  <li>Create a text field wide enough for <code>100%</code>. Select frame 24 on its layer and press <kbd>F5</kbd> to extend the span.</li>
+  <li>Return to frame 1. Select the text field, open <span class="menu-path">Window &rsaquo; Behaviors</span> and choose <strong>Add Animator &rsaquo; Number Counter</strong>.</li>
+  <li>Enter <code>%</code> in <strong>Suffix</strong>. Set <strong>Decimal places</strong> to 0. Set <strong>Value</strong> to 0 and click the diamond beside it to add a key.</li>
+  <li>Go to frame 24 and set <strong>Value</strong> to 100. Scrub the timeline to check the count. Adjust the distance between the two keys to change its speed.</li>
+</ol>
 
 <h2 id="break-text-apart">Break text apart</h2>
 

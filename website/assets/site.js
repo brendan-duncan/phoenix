@@ -66,6 +66,7 @@ const NAV = [
   { group: "Drawing", pages: [
     { href: "drawing-models.html", title: "Merge and object drawing" },
     { href: "drawing-tools.html", title: "Drawing tools" },
+    { href: "brushes.html", title: "Pencils and dry brushes" },
     { href: "selecting.html", title: "Selecting and transforming" },
     { href: "3d.html", title: "3D rotation and translation" },
     { href: "color.html", title: "Color, fills and strokes" },
@@ -268,19 +269,25 @@ function buildFooter(content) {
 // Search: every page's headings, loaded once from the pages themselves.
 let searchIndex = null;
 
-async function loadSearchIndex() {
-  if (searchIndex) return searchIndex;
+function loadSearchIndex() {
+  // Share the pending request when someone types while the pages load.
+  if (!searchIndex) searchIndex = buildSearchIndex();
+  return searchIndex;
+}
+
+async function buildSearchIndex() {
   const pages = NAV.flatMap(g => g.pages);
   const entries = [];
   await Promise.all(pages.map(async p => {
-    entries.push({ title: p.title, page: p.title, href: p.href, text: p.title.toLowerCase() });
+    const page = { title: p.title, page: p.title, href: p.href, text: p.title.toLowerCase() };
+    entries.push(page);
     try {
       const html = await (await fetch(p.href)).text();
       const doc = new DOMParser().parseFromString(html, "text/html");
       const main = doc.querySelector("main");
       if (!main) return;
       const keywords = (doc.querySelector('meta[name="keywords"]')?.content || "").toLowerCase();
-      entries[entries.length - 1].text += " " + keywords;
+      page.text += " " + keywords;
       for (const h of main.querySelectorAll("h2, h3")) {
         if (h.closest(".card")) continue;
         const id = h.id || slug(h.textContent);
@@ -290,7 +297,6 @@ async function loadSearchIndex() {
       }
     } catch { /* opened from disk: titles only */ }
   }));
-  searchIndex = entries;
   return entries;
 }
 
@@ -304,10 +310,15 @@ function setupSearch() {
     if (!q) { results.hidden = true; return; }
     const words = q.split(/\s+/);
     const index = await loadSearchIndex();
+    if (input.value.trim().toLowerCase() !== q || document.activeElement !== input) return;
     const scored = index
       .filter(e => words.every(w => e.text.includes(w)))
-      .map(e => ({ e, score: words.reduce((s, w) => s + (e.title.toLowerCase().includes(w) ? 10 : 1), 0) }))
-      .sort((a, b) => b.score - a.score)
+      .map(e => {
+        const title = e.title.toLowerCase();
+        const phrase = title.includes(q) ? 3 : e.text.includes(q) ? 2 : 1;
+        return { e, phrase, titleHits: words.filter(w => title.includes(w)).length };
+      })
+      .sort((a, b) => b.phrase - a.phrase || b.titleHits - a.titleHits || a.e.href.localeCompare(b.e.href))
       .slice(0, 12);
     selected = 0;
     results.innerHTML = scored.length

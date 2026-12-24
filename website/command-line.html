@@ -176,9 +176,17 @@ Phoenix play game.fla --frames 300 --tree --click-all</code></pre>
 Phoenix benchmark episode.fla --frames 120 --json episode.phoenix.json
 Phoenix benchmark episode.fla --against episode.animate.json</code></pre>
 
-<p>Times each step of working with a document: reading it, opening it in the editor, drawing its frames at the stage's size (first with nothing cached, then again cached, with the frame rate that gives), saving it as FLA, PHX and XFL, and reopening the PHX. It also reports peak memory. <code>--frames</code> sets how many frames are drawn (240 by default). <code>--json</code> writes the numbers to a file, to track them over time or between machines. Use a Release build for numbers worth comparing.</p>
+<p>Use a Release build and the same document for each run. <code>benchmark</code> measures reading and opening the document, drawing frames at the document size, saving temporary FLA, PHX and XFL copies, and reopening the PHX copy. It also reports peak memory.</p>
 
-<p>To compare with an editor that runs JSFL scripts, run <a href="benchmark.jsfl"><code>benchmark.jsfl</code></a> in it on the same file: it opens the file, exports every frame as a PNG and saves a copy, timing each, and writes <code><em>file</em>.animate.json</code> beside it. <code>--against</code> that file prints both sets of times side by side.</p>
+<p>The first drawing pass builds the caches. The second reuses them. <code>--frames</code> limits each pass to the number of available frames, up to 240 by default. A single-frame drawing gives you one timing per pass. For a playback comparison, use a scene with several frames. Save results with <code>--json</code>.</p>
+
+<p>To compare with an editor that runs JSFL, run <a href="benchmark.jsfl"><code>benchmark.jsfl</code></a> in that editor. It opens the document, exports each frame as a PNG and saves a copy. Pass the resulting <code>.animate.json</code> file to <code>--against</code> to see both reports. The JSFL frame time includes PNG export.</p>
+
+<h3>Measure stage playback</h3>
+
+<pre><code>Phoenix benchmark-stage episode.phx --start 0 --frames 48 --size 1600x1000</code></pre>
+
+<p><code>benchmark-stage</code> opens an editor window, draws the range once to warm up, then times a second pass. <code>--start</code> counts from zero. <code>--size</code> sets the window size in pixels. Compare the reported renderer and stage dimensions as well as the median and slowest frame times. At 24 frames per second, each frame has about 42 milliseconds to draw.</p>
 
 <h2>Export a movie</h2>
 

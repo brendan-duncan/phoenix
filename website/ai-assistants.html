@@ -29,7 +29,7 @@
 
 <p class="eyebrow">Studio pipeline</p>
 <h1>AI assistants</h1>
-<p class="lead">An AI assistant can work with Phoenix: look at your document, tell you what is in it or wrong with it, and make changes for you, such as adding layers, drawing shapes, setting up tweens or tidying the library. Every change goes into the undo history, so one <kbd>Ctrl</kbd>+<kbd>Z</kbd> takes back what you did not want.</p>
+<p class="lead">An AI assistant can inspect the open document, explain how a scene is organized, add layers, draw shapes and set up tweens. Review its changes in Phoenix. Use <span class="menu-path">Edit &rsaquo; Undo</span> to reverse the latest edit or group of edits.</p>
 
 <div class="callout" id="your-artwork">
   <span class="label">Your artwork and AI</span>
@@ -89,7 +89,7 @@
 <dl class="defs">
   <dt>It asks first</dt><dd>The first time an assistant connects, Phoenix names it and asks whether to allow it. Nothing happens until you say yes, and you are asked again after you stop it.</dd>
   <dt>You see it working</dt><dd>While an assistant is connected, the status bar says so and shows what it is doing. Click <strong>Stop</strong> there to disconnect it at once.</dd>
-  <dt>Everything can be undone</dt><dd>Each change is named <strong>AI: ...</strong> in <span class="menu-path">Edit &rsaquo; Undo</span>. When an assistant makes several changes for one request, it can group them so they undo together.</dd>
+  <dt>Undo document edits</dt><dd>Each change is named <strong>AI: ...</strong> in <span class="menu-path">Edit &rsaquo; Undo</span>. When an assistant makes several changes for one request, it can group them so they undo together.</dd>
   <dt>Your files are safe</dt><dd>An assistant works on the open document only. Before it writes a file anywhere, such as an exported image, Phoenix asks you. It cannot save over your document; you save when you are happy.</dd>
   <dt>Read-only documents stay that way</dt><dd>A document opened from a newer Phoenix, shown as read-only, cannot be changed by an assistant.</dd>
   <dt>A record is kept</dt><dd>Every request is written to <code>mcp.log</code> in Phoenix's local application data folder, with the assistant's name and whether it worked.</dd>

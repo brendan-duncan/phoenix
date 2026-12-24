@@ -33,7 +33,7 @@
 
 <div class="callout">
   <span class="label">Try it in Phoenix</span>
-  <p>This page is also a lesson inside Phoenix: choose <span class="menu-path">Help &rsaquo; Tutorials...</span> and start <strong>Your first animation</strong>, and Phoenix points at each control as you go. See <a href="tutorials.html">Interactive tutorials</a>.</p>
+  <p>In standard Phoenix, choose <span class="menu-path">Help &rsaquo; Tutorials...</span> and start <strong>Your first animation</strong> for on-screen prompts. In <a href="get-started.html#phoenix-studio">Phoenix Studio</a>, follow the steps on this page.</p>
 </div>
 
 <h2>1. Create a document</h2>
@@ -45,7 +45,7 @@
   <li>Under <strong>Character Animation</strong>, click <strong>HD</strong> (1280&times;720 at 24 frames per second), then <strong>Create</strong>.</li>
 </ol>
 
-<p>The rectangle in the middle of the window is the <strong>stage</strong>. Everything on it appears in your video. Everything else is the <a href="workspace.html">workspace</a>.</p>
+<p>The rectangle in the middle of the window is the <strong>stage</strong>. Keep the ball inside it so it stays in view throughout the video.</p>
 
 <h2>2. Draw a ball</h2>
 
@@ -62,10 +62,10 @@
 
 <h2>3. Turn the ball into a symbol</h2>
 
-<p>Tweens move whole objects, so the ball needs to become a <a href="symbols.html">symbol</a>.</p>
+<p>For this classic tween, convert the ball to a <a href="symbols.html">symbol</a> so you can animate the same drawing between two positions.</p>
 
 <ol class="steps">
-  <li>Press <kbd>V</kbd> for the <strong>Selection</strong> tool and double-click the ball, which selects its fill and its outline together.</li>
+  <li>Press <kbd>V</kbd> for the <strong>Selection</strong> tool. Drag a selection box around the entire ball to select both the fill and any outline.</li>
   <li>Press <kbd>F8</kbd>. In <strong>Convert to Symbol</strong>, name it <em>Ball</em>, set <strong>Type</strong> to <strong>Graphic</strong>, and click <strong>OK</strong>. Phoenix remembers the type you choose for next time.</li>
 </ol>
 
@@ -93,11 +93,6 @@
 
 <figure>
   <img src="assets/shots/timeline-tweens.webp" alt="Timeline rows with lilac classic tween spans, each ending in a keyframe" width="1266" height="195">
-  <figcaption>Classic tween spans in the timeline: a keyframe at each end and an arrow between.</figcaption>
-</figure>
-
-<figure>
-  <img src="assets/shots/timeline-tweens.webp" alt="Timeline rows with lilac classic tween spans, each ending in a keyframe" width="1266" height="195">
   <figcaption>A classic tween shows as a lilac span with an arrow, from one keyframe to the next.</figcaption>
 </figure>
 
@@ -117,11 +112,11 @@
 <h2>8. Save and export</h2>
 
 <ol class="steps">
-  <li>Choose <span class="menu-path">File &rsaquo; Save</span> (<kbd>Ctrl</kbd>+<kbd>S</kbd>). New documents save as Phoenix documents (<code>.phx</code>) unless you choose another format under <span class="menu-path">File &rsaquo; Default Save Format</span>. To share it as an FLA file, use <span class="menu-path">File &rsaquo; Save As...</span> and choose FLA.</li>
-  <li>Choose <span class="menu-path">File &rsaquo; Export &rsaquo; Export Movie...</span>, set <strong>Format</strong> to <strong>Video</strong> and <strong>Codec</strong> to <strong>H.264 (MP4)</strong>, and click <strong>Export</strong>.</li>
+  <li>Choose <span class="menu-path">File &rsaquo; Save As...</span> and save the animation as <code>Ball.phx</code>. This keeps the original landscape file intact if you started with it. Press <kbd>Ctrl</kbd>+<kbd>S</kbd> to save later changes.</li>
+  <li>In the desktop app, choose <span class="menu-path">File &rsaquo; Export &rsaquo; Export Movie...</span>. Set <strong>Format</strong> to Video and <strong>Codec</strong> to H.264 (MP4). Choose a file name and click <strong>Export</strong>.</li>
 </ol>
 
-<p>Phoenix encodes the video itself, with the copy of ffmpeg that comes with it. See <a href="export.html">Exporting and Publishing</a> for GIF, PNG sequences and the other formats.</p>
+<p>Phoenix includes FFmpeg to encode the video. See <a href="export.html">Exporting and publishing</a> for GIF, PNG sequences and other formats.</p>
 
 <figure class="narrow">
   <img src="assets/shots/export-movie.webp" alt="Export Movie dialog with format, codec, file, size, frame range, options, area, GIF colors, SVG options, layers and scenes" width="341" height="562">

@@ -635,6 +635,8 @@ dl.defs dd { margin: 0; color: var(--text); }
   }
   body.nav-open .sidebar { transform: none; }
   main { padding: 28px 16px 60px; }
+  .content .menu-path { white-space: normal; }
+  .content :not(pre) > code { overflow-wrap: anywhere; }
   h1, .hero h1 { font-size: 32px; }
   .brand span { display: none; }
   .search { width: auto; flex: 1; min-width: 0; }
