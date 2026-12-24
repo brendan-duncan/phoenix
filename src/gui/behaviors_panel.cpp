@@ -16,6 +16,8 @@
 #include "../edit/property_command.h"
 #include "../edit/shape_operators.h"
 #include "../edit/text_animators.h"
+#include "../edit/guide_path.h"
+#include "../data/frame.h"
 #include "../edit/adjustments.h"
 #include "../data/layer.h"
 #include "../data/static_text.h"
@@ -512,6 +514,35 @@ private:
 
 } // namespace
 
+namespace {
+
+/// Why Text on a Path has no line to lay \a text along at \a frame; empty
+/// when it has one.
+QString missingLine(const fla::DOMElement* text, int frame)
+{
+    const fla::Layer* layer = nullptr;
+    for (const fla::DOMElement* at = text; at && !layer; at = at->parent)
+        layer = dynamic_cast<const fla::Layer*>(at);
+    const fla::Layer* guide = layer ? layer->parentLayer : nullptr;
+    if (!guide || guide->layerType != fla::Layer::Type::Guide)
+        return "No line to follow: drop this text's layer onto a guide layer, and draw the line on the guide.";
+    std::vector<const fla::Shape*> shapes;
+    for (const fla::Frame* each : guide->frames)
+        if (each && frame >= each->index && frame < each->index + std::max(1, each->duration))
+            for (const fla::Element* element : each->elements)
+                if (const auto* shape = dynamic_cast<const fla::Shape*>(element))
+                    shapes.push_back(shape);
+    fla::GuidePath path;
+    path.build(shapes);
+    if (!path.empty())
+        return QString();
+    return QString("No line to follow: the guide layer %1 has no stroke on this frame. Draw the line there, or cut it "
+                   "from its layer and use Edit > Paste in Place on the guide.")
+        .arg(QString::fromStdString(guide->name));
+}
+
+} // namespace
+
 BehaviorsPanel::BehaviorsPanel(BehaviorsLinks links, QWidget* parent)
     : QWidget(parent)
     , _links(std::move(links))
@@ -891,8 +922,12 @@ void BehaviorsPanel::fillSettings()
         _description->setText("This behavior's file is missing; its settings are kept.");
         return;
     }
-    _description->setText(QString::fromStdString(definition->description));
     const int now = frame();
+    QString about = QString::fromStdString(definition->description);
+    if (mode() == Mode::Texts && applied.type == "path")
+        if (const QString missing = missingLine(targets().front(), now); !missing.isEmpty())
+            about = missing + "\n\n" + about;
+    _description->setText(about);
     if (mode() == Mode::Behaviors)
     {
         auto* mix = new QPushButton("Mix, group and inspect...", _settings);

@@ -342,6 +342,7 @@ set(HEADERS
     src/gui/document_view.h
     src/gui/timeline_view.h
     src/gui/layer_role.h
+    src/gui/enter_in_fields.h
     src/gui/layers_panel.h
     src/gui/timelines_panel.h
     src/gui/player.h

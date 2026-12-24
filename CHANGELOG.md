@@ -2,6 +2,11 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.32.2 (Unreleased)
+
+- Press Enter to finish renaming a layer without starting playback
+- Text on a Path says in the Behaviors panel when it has no line to follow, and how to give it one
+
 ## 0.32.1
 
 - The selected layer's row is highlighted across the timeline

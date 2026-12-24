@@ -233,6 +233,7 @@
 #include <QMenu>
 #include <QInputDialog>
 #include <QLineEdit>
+#include "enter_in_fields.h"
 
 #include <memory>
 #include <filesystem>
@@ -453,6 +454,14 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
     const QIcon phoenixIcon(":/phoenix.png");
     setWindowIcon(phoenixIcon);
     QApplication::setWindowIcon(phoenixIcon);
+
+    // One for the application, however many windows it opens.
+    static QPointer<EnterInFields> enterInFields;
+    if (!enterInFields)
+    {
+        enterInFields = new EnterInFields(qApp);
+        qApp->installEventFilter(enterInFields);
+    }
 
     loadSettings();
 
