@@ -5,6 +5,7 @@ What changed in each release of Phoenix, newest first.
 ## 0.32.1 (Unreleased)
 
 - The selected layer's row is highlighted across the timeline
+- Drop a layer onto the guide, mask or folder just above it to put it inside
 
 ## 0.32.0
 

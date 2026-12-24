@@ -281,6 +281,20 @@ TEST(a_layer_becomes_masked_under_the_mask_above_and_a_mask_lets_go)
     CHECK(named(*timeline, 'Y')->layerType == fla::Layer::Type::Normal);
 }
 
+TEST(a_layer_just_below_a_guide_goes_under_it_without_changing_place)
+{
+    std::unique_ptr<fla::Timeline> timeline = lettered("GtX");
+    fla::Layer* guide = named(*timeline, 'G');
+    guide->layerType = fla::Layer::Type::Guide;
+    fla::LayerSnapshot after = fla::snapshotLayers(*timeline);
+    CHECK(fla::layers::moveLayer(after, named(*timeline, 't'), named(*timeline, 'X'), guide));
+    fla::LayerEditCommand::apply(*timeline, after);
+    CHECK(order(*timeline) == "GtX");
+    CHECK(named(*timeline, 't')->parentLayer == guide);
+    CHECK(named(*timeline, 'X')->parentLayer == nullptr);
+    CHECK(fla::layers::kindOf(after, named(*timeline, 't')) == fla::layers::Kind::Guided);
+}
+
 #include "../src/edit/camera.h"
 
 TEST(multiplane_camera_pans_near_layers_more_than_far)

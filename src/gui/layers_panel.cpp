@@ -1669,7 +1669,13 @@ void LayersPanel::dropLayer(QTreeWidgetItem* dragged, QTreeWidgetItem* target, i
         break;
     }
     if (before == layer)
-        return;
+    {
+        // Already in that place: only what holds it can change, as for a layer
+        // just below a guide dropped onto it.
+        if (parent == layer->parentLayer)
+            return;
+        before = layerAfterBlock(dragged);
+    }
     if (!fla::layers::moveLayer(after, layer, before, parent))
         return;
     emit layerEditRequested(timeline, after, "Move Layer");
