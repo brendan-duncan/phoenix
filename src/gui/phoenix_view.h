@@ -1997,9 +1997,11 @@ private:
     const fla::SymbolInstance* _correctionsPaused = nullptr;
 
     /// The path of the motion guide a frame's layer is guided by, from the
-    /// guide layer's strokes as shown now; null when it has none.
-    const fla::GuidePath* guidePathOf(const fla::Frame* frame);
-    std::map<const fla::Frame*, std::pair<std::vector<const fla::Shape*>, std::shared_ptr<fla::GuidePath>>> _guideCache;
+    /// guide layer's strokes as shown at frame \a at of its timeline; null
+    /// when it has none. Good until the next call.
+    const fla::GuidePath* guidePathOf(const fla::Frame* frame, double at);
+    std::map<std::pair<const fla::Layer*, double>, std::pair<std::vector<const fla::Element*>, std::shared_ptr<fla::GuidePath>>>
+        _guideCache;
 
     /// A classic tween's \a tweened transform, carried along the motion
     /// guide of its layer, when it has one, from \a start's place to \a end's

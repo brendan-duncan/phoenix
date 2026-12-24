@@ -6,6 +6,7 @@
 
 namespace fla {
 
+class Layer;
 class Shape;
 
 /// A motion guide's path: the stroked lines of a guide layer's shapes,
@@ -44,5 +45,15 @@ private:
     /// How far along the path each point is.
     std::vector<double> _lengths;
 };
+
+/// The line on the guide layer \a guide at frame \a at (part of a frame
+/// too), as it shows there: part way along a shape tween, the shape in
+/// between. Through a tween, and on the keyframe it ends on, the line runs the
+/// way it does on the tween's first keyframe. Empty when there is none.
+GuidePath guidePathAt(const Layer& guide, double at);
+
+/// Whether a shape tween on \a guide changes its line anywhere from frame
+/// \a first to \a last.
+bool guideTweens(const Layer& guide, int first, int last);
 
 } // namespace fla

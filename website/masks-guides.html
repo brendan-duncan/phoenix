@@ -136,7 +136,7 @@
   <li>The object travels from the point on the path nearest where it starts to the point nearest where it ends, so it lands on the path whether or not you placed it exactly. It can stop part way along, or run along the path backward.</li>
   <li>The tween's ease sets the speed along the path.</li>
   <li>Only strokes make the path; fills on the guide layer are ignored. Strokes whose ends meet, within half a pixel, join into one path. If they don't all join, the longest joined line is used and the rest are ignored.</li>
-  <li>The path is read from the guide layer's frame under the playhead, so the guide layer can have keyframes of its own and change its path over time.</li>
+  <li>The path is read from the guide layer's frame under the playhead, so the guide layer can have keyframes of its own and change its path over time, with a <a href="tweens.html#shape-tweens">shape tween</a> between them if you like.</li>
   <li>Several layers can be guided by the same guide, each following the path with its own tween.</li>
   <li>Only classic tweens follow a motion guide. A <a href="tweens.html#motion-tweens">motion tween</a> has its own path on the stage, which you bend by dragging.</li>
 </ul>

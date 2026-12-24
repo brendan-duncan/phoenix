@@ -6,6 +6,7 @@ What changed in each release of Phoenix, newest first.
 
 - Press Enter to finish renaming a layer without starting playback
 - Text on a Path says in the Behaviors panel when it has no line to follow, and how to give it one
+- Text on a Path, guided classic tweens and path behaviors follow a guide as a shape tween changes its line
 
 ## 0.32.1
 

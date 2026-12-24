@@ -9,6 +9,8 @@
 #include "../src/data/solid_color.h"
 #include "../src/data/stroke_style.h"
 #include "../src/edit/shape_tween.h"
+#include "../src/edit/guide_path.h"
+#include "../src/data/layer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -415,4 +417,83 @@ TEST(built_morph_pairs_outlines_of_thousands_of_pieces)
     }
     CHECK(onA);
     CHECK(onB);
+}
+
+namespace {
+
+/// A stroked line through \a points.
+fla::Shape* strokedLine(const std::vector<Point>& points)
+{
+    fla::Shape* shape = filled(0, 0, 0, 1.0).release();
+    fla::Edge* edge = new fla::Edge(shape);
+    edge->strokeStyle = 1;
+    fla::Path* path = new fla::Path(edge);
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        path->segments.push_back(new fla::PathSegment(
+            i == 0 ? fla::PathSegment::Command::Move : fla::PathSegment::Command::Line, {points[i]}, path));
+    }
+    edge->paths.push_back(path);
+    shape->edges.push_back(edge);
+    return shape;
+}
+
+/// A guide layer of lines ten frames apart, shape tweened from each to the
+/// next.
+std::unique_ptr<fla::Layer> tweenedGuide(const std::vector<std::vector<Point>>& lines)
+{
+    std::unique_ptr<fla::Layer> layer(new fla::Layer(nullptr));
+    layer->layerType = fla::Layer::Type::Guide;
+    for (size_t i = 0; i < lines.size(); ++i)
+    {
+        fla::Frame* frame = new fla::Frame(layer.get());
+        frame->index = static_cast<int>(i) * 10;
+        frame->duration = 10;
+        fla::Shape* shape = strokedLine(lines[i]);
+        shape->parent = frame;
+        frame->elements.push_back(shape);
+        if (i + 1 < lines.size())
+            frame->tweenType = fla::TweenType::Shape;
+        layer->frames.push_back(frame);
+    }
+    return layer;
+}
+
+} // namespace
+
+TEST(a_guides_line_follows_its_shape_tween)
+{
+    // Level, moving down 100 and then back up; the second and third are drawn
+    // right to left, and still run left to right as the first does.
+    const auto guide = tweenedGuide({{Point(0, 0), Point(200, 0)}, {Point(200, 100), Point(0, 100)}, {Point(200, 0), Point(0, 0)}});
+    CHECK(near(fla::guidePathAt(*guide, 0).at(50).y, 0.0) && near(fla::guidePathAt(*guide, 0).at(50).x, 50.0, 0.01));
+    for (const auto& [frame, y] : std::vector<std::pair<double, double>>{{2, 20}, {5, 50}, {5.5, 55}, {9, 90}, {10, 100}, {15, 50}, {20, 0}, {25, 0}})
+    {
+        const fla::GuidePath path = fla::guidePathAt(*guide, frame);
+        CHECK(near(path.length(), 200.0, 0.01));
+        CHECK(near(path.at(50).x, 50.0, 0.01) && near(path.at(50).y, y, 0.01));
+        CHECK(near(path.angleAt(50), 0.0, 0.01));
+    }
+    CHECK(fla::guidePathAt(*guide, 30).empty());
+    CHECK(fla::guideTweens(*guide, 5, 8) && !fla::guideTweens(*guide, 20, 30));
+
+    // Without the tween the line holds until the next keyframe, which runs
+    // the way it was drawn.
+    guide->frames[0]->tweenType = fla::TweenType::None;
+    CHECK(near(fla::guidePathAt(*guide, 9).at(50).y, 0.0));
+    CHECK(near(fla::guidePathAt(*guide, 10).at(50).x, 150.0, 0.01));
+}
+
+TEST(a_closed_guide_keeps_its_start_and_way_round_through_a_shape_tween)
+{
+    // A square, then one 100 across drawn the other way from another corner.
+    const auto guide = tweenedGuide({{Point(0, 0), Point(100, 0), Point(100, 100), Point(0, 100), Point(0, 0)},
+        {Point(200, 100), Point(200, 0), Point(100, 0), Point(100, 100), Point(200, 100)}});
+    Point before = fla::guidePathAt(*guide, 0).at(50);
+    for (int frame = 1; frame <= 10; ++frame)
+    {
+        const Point now = fla::guidePathAt(*guide, frame).at(50);
+        CHECK(std::hypot(now.x - before.x, now.y - before.y) < 30.0);
+        before = now;
+    }
 }

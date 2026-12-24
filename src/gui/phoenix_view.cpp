@@ -4470,33 +4470,30 @@ fla::behaviors::Copies PhoenixView::behaviorCopies(const fla::SymbolInstance& in
     return copies;
 }
 
-const fla::GuidePath* PhoenixView::guidePathOf(const fla::Frame* frame)
+const fla::GuidePath* PhoenixView::guidePathOf(const fla::Frame* frame, double at)
 {
     const fla::Layer* layer = frame ? dynamic_cast<const fla::Layer*>(frame->parent) : nullptr;
     const fla::Layer* guide = layer ? layer->parentLayer : nullptr;
     if (!guide || guide->layerType != fla::Layer::Type::Guide)
         return nullptr;
-    const fla::Frame* guideFrame = resolveLayerFrame(guide, fla::LoopType::PlayOnce, 0).frame;
-    if (!guideFrame)
+    // Kept for each frame asked for while the guide's elements are the same
+    // ones: a tween on it takes in more than one keyframe.
+    std::vector<const fla::Element*> elements;
+    for (const fla::Frame* each : guide->frames)
+        if (each)
+            elements.insert(elements.end(), each->elements.begin(), each->elements.end());
+    if (elements.empty())
         return nullptr;
-    std::vector<const fla::Shape*> shapes;
-    for (const fla::Element* element : guideFrame->elements)
+    // Played through with motion blur, a long movie adds a good many.
+    if (_guideCache.size() > 4096)
+        _guideCache.clear();
+    auto& entry = _guideCache[{guide, at}];
+    if (!entry.second || entry.first != elements)
     {
-        if (element && element->elementType() == fla::Element::Type::Shape)
-            shapes.push_back(static_cast<const fla::Shape*>(element));
+        entry.first = std::move(elements);
+        entry.second = std::make_shared<fla::GuidePath>(fla::guidePathAt(*guide, at));
     }
-    if (shapes.empty())
-        return nullptr;
-    // Kept per guide frame while its shapes are the same ones.
-    auto& entry = _guideCache[guideFrame];
-    if (!entry.second || entry.first != shapes)
-    {
-        auto path = std::make_shared<fla::GuidePath>();
-        path->build(shapes);
-        entry.first = shapes;
-        entry.second = path->empty() ? nullptr : path;
-    }
-    return entry.second.get();
+    return entry.second->empty() ? nullptr : entry.second.get();
 }
 
 fla::Transform PhoenixView::guidedTransform(const LayerFrame& state, const fla::Element& start,
@@ -4504,7 +4501,8 @@ fla::Transform PhoenixView::guidedTransform(const LayerFrame& state, const fla::
 {
     if (!state.frame || state.frame->tweenType != fla::TweenType::Motion)
         return tweened;
-    const fla::GuidePath* path = guidePathOf(state.frame);
+    const double now = state.frame->index + state.offset + _subframe;
+    const fla::GuidePath* path = guidePathOf(state.frame, now);
     if (!path)
         return tweened;
     // The transformation point rides the guide from the place on it nearest
@@ -4513,8 +4511,23 @@ fla::Transform PhoenixView::guidedTransform(const LayerFrame& state, const fla::
     const auto placed = [&pivot](const fla::Transform& t) {
         return fla::Point(t.m11 * pivot.x + t.m21 * pivot.y + t.tx, t.m12 * pivot.x + t.m22 * pivot.y + t.ty);
     };
-    const double from = path->nearest(placed(start.transform));
-    const double to = path->nearest(placed(end.transform));
+    double from = path->nearest(placed(start.transform));
+    double to = path->nearest(placed(end.transform));
+    // On a guide that a shape tween changes meanwhile, the ends are places
+    // on the line as it is at each end of this tween, as parts of its length.
+    const int first = state.frame->index;
+    const int last = first + std::max(1, state.frame->duration);
+    if (fla::guideTweens(*static_cast<const fla::Layer*>(state.frame->parent)->parentLayer, first, last))
+    {
+        const double length = path->length();
+        const auto partAt = [&](int at, const fla::Transform& t, double otherwise) {
+            const fla::GuidePath* there = guidePathOf(state.frame, at);
+            return there && there->length() > 0.0 ? there->nearest(placed(t)) / there->length() * length : otherwise;
+        };
+        from = partAt(first, start.transform, from);
+        to = partAt(last, end.transform, to);
+        path = guidePathOf(state.frame, now);
+    }
     const double along = from + (to - from) * state.tweenProgress;
     const fla::Point on = path->at(along);
     const fla::Point at = placed(tweened);
@@ -5573,7 +5586,7 @@ void PhoenixView::drawFrame(QPainter& painter, const fla::Frame* frame, const fl
     // So does a classic tween along a motion guide.
     const bool moving = _drawnState && _drawnState->frame == frame &&
                         (motionOf(frame) || symbolArmatureOf(frame) ||
-                            (nextTweenFrame && frame->tweenType == fla::TweenType::Motion && guidePathOf(frame)));
+                            (nextTweenFrame && frame->tweenType == fla::TweenType::Motion && guidePathOf(frame, frame->index + _drawnState->offset)));
     const LayerFrame* motionState = moving ? _drawnState : nullptr;
     // A group's members are drawn by its frame's playhead, as it is.
     ElapsedScope elapsed(_elapsed, _drawnState && _drawnState->frame == frame ? _drawnState->offset : _elapsed);
@@ -8410,7 +8423,7 @@ std::vector<fla::textanim::Change> PhoenixView::textChanges(const fla::StaticTex
     // The motion guide's line, for Text on a Path, in the field's own space.
     fla::textanim::PathInText inText;
     const fla::textanim::PathInText* path = nullptr;
-    if (const fla::GuidePath* guide = guidePathOf(frame))
+    if (const fla::GuidePath* guide = guidePathOf(frame, at + _subframe))
     {
         const fla::Transform& t = text.transform;
         const double det = t.m11 * t.m22 - t.m12 * t.m21;

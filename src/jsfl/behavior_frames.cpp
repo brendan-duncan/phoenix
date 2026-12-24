@@ -166,22 +166,12 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
         Transform ignored;
         return keyedOn(*layer, index, symbol, at, ignored, out);
     };
-    // The motion guide the layer is under: the strokes on its keyframe at
-    // this frame.
+    // The motion guide the layer is under: its line as it shows at this
+    // frame.
     GuidePath path;
     const Layer* guide = layer->parentLayer;
     if (guide && guide->layerType == Layer::Type::Guide)
-    {
-        if (const Frame* guideFrame = keyframeAt(*guide, frame))
-        {
-            std::vector<const Shape*> shapes;
-            for (const Element* element : guideFrame->elements)
-                if (element && element->elementType() == Element::Type::Shape)
-                    shapes.push_back(static_cast<const Shape*>(element));
-            if (!shapes.empty())
-                path.build(shapes);
-        }
-    }
+        path = guidePathAt(*guide, frame);
     if (!path.empty())
         moment.path = &path;
 
