@@ -1010,6 +1010,16 @@ phoenix_ship_ffmpeg()
 enable_testing()
 add_subdirectory(tests)
 
+# Exercise the same window and shortcuts as the desktop build. Compile the
+# test driver only in QA builds so it never ships with the editor.
+option(PHOENIX_INTERACTION_TESTS "Enable offscreen editor interaction tests" OFF)
+if(PHOENIX_INTERACTION_TESTS)
+    target_sources(Phoenix PRIVATE tests/authoring/interaction/check.cpp)
+    set_property(SOURCE src/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS PHOENIX_INTERACTION_TESTS)
+    add_test(NAME phoenix_interactions COMMAND Phoenix --test-interactions "${CMAKE_CURRENT_SOURCE_DIR}")
+    set_tests_properties(phoenix_interactions PROPERTIES TIMEOUT 120)
+endif()
+
 # Copy Qt DLLs to build directory
 if(WIN32)
     # windeployqt lives with the build tools, which for a cross kit (arm64

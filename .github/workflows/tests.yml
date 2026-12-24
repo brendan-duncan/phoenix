@@ -62,6 +62,7 @@ jobs:
         run: |
           cmake -S . -B build ${{ matrix.generator }} \
             -DPHOENIX_USE_SYSTEM_QT=OFF \
+            -DPHOENIX_INTERACTION_TESTS=ON \
             -DCMAKE_BUILD_TYPE=Release
           # A job count, always: with no number, --parallel on macOS's
           # Makefiles means `make -j` with no limit (see release.yml).
@@ -73,4 +74,4 @@ jobs:
         shell: bash
         env:
           PHOENIX_PYTHON: ${{ runner.os == 'macOS' && 'off' || '' }}
-        run: ctest --test-dir build -C Release -R phoenix_tests --output-on-failure
+        run: ctest --test-dir build -C Release -R '^phoenix_(tests|interactions)$' --output-on-failure

@@ -131,8 +131,17 @@ void releaseOwnConsole()
 void releaseOwnConsole() {}
 #endif
 
+#ifdef PHOENIX_INTERACTION_TESTS
+int checkInteractions(int argc, char** argv);
+#endif
+
 int main(int argc, char *argv[])
 {
+#ifdef PHOENIX_INTERACTION_TESTS
+    if (argc == 3 && std::strcmp(argv[1], "--test-interactions") == 0)
+        return checkInteractions(argc, argv);
+#endif
+
     // A crash leaves a dump to find out from what (Windows).
     CrashDump::install();
 

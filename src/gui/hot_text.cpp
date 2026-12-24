@@ -283,6 +283,21 @@ void HotText::changeEvent(QEvent* event)
         closeEditor(false);
 }
 
+bool HotText::event(QEvent* event)
+{
+    // F2 edits the focused value. Elsewhere it opens the Output panel.
+    if (event->type() == QEvent::ShortcutOverride)
+    {
+        const auto* key = static_cast<QKeyEvent*>(event);
+        if (key->key() == Qt::Key_F2 && key->modifiers() == Qt::NoModifier)
+        {
+            event->accept();
+            return true;
+        }
+    }
+    return QWidget::event(event);
+}
+
 void HotText::keyPressEvent(QKeyEvent* event)
 {
     switch (event->key())

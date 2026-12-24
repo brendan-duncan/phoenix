@@ -2,6 +2,10 @@
 #include "theme.h"
 
 #include "../data/document.h"
+#include "../data/bitmap_fill.h"
+#include "../data/linear_gradient.h"
+#include "../data/radial_gradient.h"
+#include "../data/solid_color.h"
 #include "../data/frame.h"
 #include "../data/layer.h"
 #include "../data/shape.h"
@@ -48,9 +52,36 @@ fla::Frame* keyAt(fla::Layer& layer, int index)
     return nullptr;
 }
 
+// Paint is part of a drawing even when every point stayed in place.
+void appendPaint(std::string& signature, const fla::FillStyle* fill)
+{
+    if (!fill)
+        return;
+    const auto color = [&](const uint8_t* rgba) {
+        signature.append(reinterpret_cast<const char*>(rgba), 4);
+    };
+    const auto stops = [&](const auto& entries) {
+        signature += std::to_string(entries.size()) + ":";
+        for (const auto& entry : entries)
+        {
+            signature += std::to_string(entry.ratio) + ":";
+            color(entry.color);
+        }
+    };
+    signature += std::to_string(static_cast<int>(fill->type())) + ":";
+    if (const auto* solid = dynamic_cast<const fla::SolidColor*>(fill))
+        color(solid->color);
+    else if (const auto* linear = dynamic_cast<const fla::LinearGradient*>(fill))
+        stops(linear->entries);
+    else if (const auto* radial = dynamic_cast<const fla::RadialGradient*>(fill))
+        stops(radial->entries);
+    else if (const auto* bitmap = dynamic_cast<const fla::BitmapFill*>(fill))
+        signature += bitmap->bitmapPath + ";";
+}
+
 /// What a keyframe's art is, so that keyframes showing the same drawing
 /// (one exposed again) are known as one: each element's kind, place and
-/// geometry or symbol.
+/// paint and geometry or symbol.
 std::string signatureOf(const fla::Frame& frame)
 {
     std::string signature;
@@ -64,14 +95,32 @@ std::string signatureOf(const fla::Frame& frame)
                      std::to_string(t.tx) + "," + std::to_string(t.ty) + ";";
         if (const auto* shape = dynamic_cast<const fla::Shape*>(element))
         {
+            for (const auto& [index, fill] : shape->fillsMap)
+            {
+                signature += "f" + std::to_string(index) + ":";
+                appendPaint(signature, fill);
+            }
+            for (const auto& [index, stroke] : shape->strokesMap)
+            {
+                if (!stroke)
+                    continue;
+                signature += "s" + std::to_string(index) + ":" + std::to_string(stroke->weight) + ":";
+                appendPaint(signature, stroke->fill);
+            }
             // The geometry as it is now, not as it was read.
             std::size_t hash = shape->edges.size();
             for (const fla::Edge* edge : shape->edges)
-                for (const fla::Path* path : edge ? edge->paths : std::vector<fla::Path*>())
+            {
+                if (!edge)
+                    continue;
+                for (int style : {edge->fillStyle0, edge->fillStyle1, edge->strokeStyle})
+                    hash = (hash * 1000003u) ^ static_cast<std::size_t>(style);
+                for (const fla::Path* path : edge->paths)
                     for (const fla::PathSegment* segment : path ? path->segments : std::vector<fla::PathSegment*>())
                         for (const fla::Point& point : segment ? segment->points : std::vector<fla::Point>())
                             hash = (hash * 1000003u) ^ static_cast<std::size_t>(std::llround(point.x * 20.0) * 73856093 ^
                                                                                 std::llround(point.y * 20.0) * 19349663);
+            }
             signature += std::to_string(hash) + ";";
         }
         else if (const auto* instance = dynamic_cast<const fla::SymbolInstance*>(element))
@@ -271,10 +320,17 @@ void XSheetGrid::mousePressEvent(QMouseEvent* event)
     const std::vector<fla::Layer*> layers = columns();
     if (at.y() < kHeader || layers.empty())
         return;
-    _row = std::max(0, (at.y() - kHeader) / kRow);
-    _column = std::clamp((at.x() - kFrameColumn) / kColumnWidth, 0, static_cast<int>(layers.size()) - 1);
-    _typed.clear();
     setFocus();
+    selectCell((at.y() - kHeader) / kRow, (at.x() - kFrameColumn) / kColumnWidth, layers);
+}
+
+void XSheetGrid::selectCell(int row, int column, const std::vector<fla::Layer*>& layers)
+{
+    // Pending digits belong to the old cell. Both mouse and keyboard
+    // navigation must also move the target of timeline commands like F6.
+    _typed.clear();
+    _row = std::max(0, row);
+    _column = std::clamp(column, 0, static_cast<int>(layers.size()) - 1);
     if (_links.setCurrentFrame)
         _links.setCurrentFrame(_row);
     if (_links.setCurrentLayer)
@@ -289,11 +345,7 @@ void XSheetGrid::keyPressEvent(QKeyEvent* event)
         return;
     const QString text = event->text();
     const auto move = [this, &layers](int rows, int cols) {
-        _row = std::max(0, _row + rows);
-        _column = std::clamp(_column + cols, 0, static_cast<int>(layers.size()) - 1);
-        if (_links.setCurrentFrame)
-            _links.setCurrentFrame(_row);
-        update();
+        selectCell(_row + rows, _column + cols, layers);
     };
     if (!text.isEmpty() && text.at(0).isDigit())
     {
@@ -315,11 +367,9 @@ void XSheetGrid::keyPressEvent(QKeyEvent* event)
     case Qt::Key_Enter:
         if (!_typed.isEmpty())
             expose(_typed.toInt());
-        _typed.clear();
         move(1, 0);
         return;
     case Qt::Key_X:
-        _typed.clear();
         expose(0);
         move(1, 0);
         return;

@@ -159,6 +159,7 @@
 #include "../edit/brush_presets.h"
 #include "image_export.h"
 #include "timeline_view.h"
+#include "layers_panel.h"
 #include "paper_import_dialog.h"
 #include "../data/frame.h"
 #include "../data/group.h"
@@ -9265,6 +9266,10 @@ void MainWindow::saveToPath(const QString& filePath, std::function<void()> saved
         modal::information(this, "No Document", "No FLA document is currently loaded.");
         return;
     }
+
+    if (_timelineView)
+        if (auto* layers = _timelineView->findChild<LayersPanel*>())
+            layers->finishRename();
 
     // A group being edited is a group again in the file.
     if (_phoenixView)

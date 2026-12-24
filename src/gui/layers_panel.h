@@ -58,6 +58,9 @@ public:
     /// with what names) no longer match the document, as after an undo.
     void refreshIfStale();
 
+    /// Commit the inline editor and apply its deferred rename before saving.
+    void finishRename();
+
     /// The layers picked in the list (Ctrl and Shift pick several), in
     /// timeline order; the current layer when none are. Empty with no
     /// timeline.
@@ -210,6 +213,7 @@ private:
 
     /// A drag down a toggle column: which column, and the state it sets.
     int _dragColumn = -1;
+    int _dragY = 0;
     bool _dragValue = false;
     bool _pressTaken = false;
     /// Sets a toggle column of \a layer, and says so.

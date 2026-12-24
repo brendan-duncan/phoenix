@@ -1245,6 +1245,7 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
             return true;
         }
         _dragColumn = column;
+        _dragY = at.y();
         _dragValue = !toggleOf(*layer, column);
         setToggle(item, column, _dragValue);
         return true;
@@ -1287,11 +1288,31 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
             emit parentLayerRequested(timeline, layer, parent);
         return true;
     }
-    if (event->type() == QEvent::MouseMove && _dragColumn >= 0)
+    if (_dragColumn >= 0 && (event->type() == QEvent::MouseMove || event->type() == QEvent::MouseButtonRelease))
     {
-        if (QTreeWidgetItem* item = _treeWidget->itemAt(QPoint(_treeWidget->columnViewportPosition(_dragColumn) + 4, at.y())))
+        // A fast drag can skip entire rows between pointer events. Walk
+        // their visible rectangles, including a final jump on release.
+        const int x = _treeWidget->columnViewportPosition(_dragColumn) + 4;
+        const int last = std::max(0, _treeWidget->viewport()->height() - 1);
+        const int end = std::clamp(at.y(), 0, last);
+        const int step = end >= _dragY ? 1 : -1;
+        for (int y = _dragY; step * (end - y) >= 0;)
+        {
+            QTreeWidgetItem* item = _treeWidget->itemAt(QPoint(x, y));
+            if (!item)
+            {
+                if (step > 0)
+                    break;
+                --y;
+                continue;
+            }
+            const QRect row = _treeWidget->visualItemRect(item);
             setToggle(item, _dragColumn, _dragValue);
-        return true;
+            y = (step > 0 ? row.bottom() : row.top()) + step;
+        }
+        _dragY = end;
+        if (event->type() == QEvent::MouseMove)
+            return true;
     }
     if (event->type() == QEvent::MouseButtonRelease && _pressTaken)
     {
@@ -1541,6 +1562,17 @@ void LayersPanel::onItemDoubleClicked(QTreeWidgetItem* item, int column)
     // Only the name is typed into; the other columns are toggles.
     if (column == NameColumn && layerFor(item))
         _treeWidget->editItem(item, NameColumn);
+}
+
+void LayersPanel::finishRename()
+{
+    // Enter can leave the delegate's commit queued. Focus loss commits the
+    // text synchronously. Only deliver work posted to this panel, so the
+    // rename below runs after the tree handler and before serialization.
+    auto* edit = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+    if (edit && _treeWidget->isAncestorOf(edit))
+        edit->clearFocus();
+    QCoreApplication::sendPostedEvents(this, QEvent::MetaCall);
 }
 
 void LayersPanel::onItemChanged(QTreeWidgetItem* item, int column)

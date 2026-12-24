@@ -85,6 +85,8 @@ The installer and portable ZIP for distribution go to `releases/studio/downloads
 
 ## Tests
 
+For the [pre-release QA pass](../tests/authoring/interaction/README.md), configure with `-DPHOENIX_INTERACTION_TESTS=ON`, build both targets and run `python tools/qa_check.py`. The guide also covers both local web editors and manual pointer checks.
+
 `phoenix_tests` holds the unit and round-trip tests:
 
 ```sh

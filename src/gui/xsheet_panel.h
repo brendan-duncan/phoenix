@@ -62,6 +62,7 @@ private:
     /// drawn art its place among the layer's drawn keyframes.
     QString drawingOf(const fla::Layer& layer, const fla::Frame& key) const;
 
+    void selectCell(int row, int column, const std::vector<fla::Layer*>& layers);
     /// Exposes drawing \a number (0 for none) on the selected cell.
     void expose(int number);
     void clearCell();
