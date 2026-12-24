@@ -2,6 +2,16 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.33.0
+
+- Sketch and shade with pencil grades from 4H to 8B, Mechanical Pencil, Animation Blue and Animation Red. Choose a preset in the Ink Brush or bitmap brush. Press harder to darken a mark or tilt a graphite pencil to shade a wider area
+- Paint with Dry Bristle. The bristles follow the curve of the stroke and leave more gaps toward the end. Lift the pen to reload
+- Download [Brush Studies and Kingfisher](https://phoenixanimate.com/brushes.html) to compare pressure, tilt and repeated passes, then explore the layers of a finished drawing
+- Paint an even coat with the bitmap brush at 100% flow with pressure control for flow turned off. Lift and paint again to build up color
+- Edit textured drawings faster. Phoenix reuses unchanged brush marks and draws large strokes across multiple processor cores
+- Save textured artwork faster as FLA or XFL. Other editors can display the shading as bitmap fills, and Phoenix keeps the vector marks editable
+- Find tools and settings more easily with improved [guide search](https://phoenixanimate.com/), expanded behavior descriptions and a [Python painting example](https://phoenixanimate.com/scripting.html#paint-stroke)
+
 ## 0.32.2
 
 - Press Enter to finish renaming a layer without starting playback
