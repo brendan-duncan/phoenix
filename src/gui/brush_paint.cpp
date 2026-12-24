@@ -198,6 +198,7 @@ QImage bitmapLayer(const fla::DrawingStyle& style, const std::vector<fla::BrushD
         if (!buildsUp)
             paint.end();
         QImage scratch;
+        QPainter imprint;
         for (size_t start = 0; count && start < dabs.size(); start += count)
         {
             for (const auto& dab : fla::material::stamps(dabs.data() + start, count, spacing))
@@ -227,18 +228,24 @@ QImage bitmapLayer(const fla::DrawingStyle& style, const std::vector<fla::BrushD
                 const QRect box = stamp.mapRect(QRectF(tip.rect())).toAlignedRect().intersected(layer.rect());
                 if (box.isEmpty())
                     continue;
+                // Reuse the raster painter across stamps. Restore identity and
+                // full opacity before clearing the previous sample.
                 if (scratch.width() < box.width() || scratch.height() < box.height())
+                {
+                    if (imprint.isActive())
+                        imprint.end();
                     scratch = QImage(box.size().expandedTo(scratch.size()), layer.format());
-                if (scratch.isNull())
-                    return {};
-                QPainter imprint(&scratch);
-                imprint.setCompositionMode(QPainter::CompositionMode_Source);
+                    if (scratch.isNull() || !imprint.begin(&scratch))
+                        return {};
+                    imprint.setCompositionMode(QPainter::CompositionMode_Source);
+                    imprint.setRenderHint(QPainter::SmoothPixmapTransform);
+                }
+                imprint.resetTransform();
+                imprint.setOpacity(1.0);
                 imprint.fillRect(QRect(QPoint(), box.size()), Qt::transparent);
-                imprint.setRenderHint(QPainter::SmoothPixmapTransform);
                 imprint.setWorldTransform(stamp * QTransform::fromTranslate(-box.x(), -box.y()));
                 imprint.setOpacity(std::clamp(alpha, 0.0, 1.0));
                 imprint.drawImage(QPointF(), tip);
-                imprint.end();
                 for (int y = 0; y < box.height(); ++y)
                 {
                     auto* dest = reinterpret_cast<QRgb*>(layer.scanLine(box.y() + y)) + box.x();

@@ -1277,7 +1277,7 @@ struct BrushTool::PaintTiles
                     it->constScanLine(y - at.y()) + (visible.left() - at.x()) * sizeof(uint32_t),
                     visible.width() * sizeof(uint32_t));
         }
-        return fla::encodeLosslessBitmap(size.width(), size.height(), pixels);
+        return fla::encodeLosslessBitmap(size.width(), size.height(), pixels, fla::BitmapCompression::Balanced);
     }
 };
 

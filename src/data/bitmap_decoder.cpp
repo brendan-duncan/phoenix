@@ -124,7 +124,8 @@ bool decodeLosslessBitmap(const std::vector<uint8_t>& data, DecodedBitmap& out)
     return true;
 }
 
-std::vector<uint8_t> encodeLosslessBitmap(int width, int height, const std::vector<uint32_t>& pixels)
+std::vector<uint8_t> encodeLosslessBitmap(int width, int height, const std::vector<uint32_t>& pixels,
+                                         BitmapCompression compression)
 {
     std::vector<uint8_t> out;
     if (width <= 0 || height <= 0 || width > 0xffff / 4 || height > 0xffff ||
@@ -143,9 +144,13 @@ std::vector<uint8_t> encodeLosslessBitmap(int width, int height, const std::vect
     }
     uLongf packedSize = compressBound(static_cast<uLong>(rows.size()));
     std::vector<uint8_t> packed(packedSize);
-    if (compress2(packed.data(), &packedSize, rows.data(), static_cast<uLong>(rows.size()), Z_BEST_COMPRESSION) != Z_OK)
+    // Level 4 keeps the sparse runs in brush images compact without the
+    // longest match search on every stroke.
+    const int level = compression == BitmapCompression::Balanced ? 4 : Z_BEST_COMPRESSION;
+    if (compress2(packed.data(), &packedSize, rows.data(), static_cast<uLong>(rows.size()), level) != Z_OK)
         return out;
     packed.resize(packedSize);
+    out.reserve(28 + packedSize + 2 * ((packedSize + 2047) / 2048));
 
     const auto u16 = [&out](uint32_t v) {
         out.push_back(static_cast<uint8_t>(v));

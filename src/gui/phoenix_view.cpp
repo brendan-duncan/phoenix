@@ -3,6 +3,7 @@
 #include "behavior_library.h"
 #include "brush_library_store.h"
 #include "brush_material.h"
+#include <QDataStream>
 #include "../edit/motion_blur.h"
 #include "../edit/shape_operators.h"
 #include "../edit/adjustments.h"
@@ -586,6 +587,7 @@ void PhoenixView::setDocument(const fla::FLADocument* document)
     _paddedFills.clear();
     _bitmapsByName.clear();
     _textureTiles.clear();
+    _materialBrushes.clear();
     _motionCache.clear();
     _armatureCache.clear();
     clearCaches();
@@ -7653,7 +7655,7 @@ void PhoenixView::drawOverlayPoints(QPainter& painter, const fla::Shape* shape)
 std::map<int, QPainterPath> PhoenixView::fillRegions(const fla::Shape& shape)
 {
     PathCacheList entries;
-    buildShapePaths(&shape, entries);
+    buildShapePaths(&shape, entries, true);
     std::map<int, QPainterPath> regions;
     for (const PathCacheEntry& entry : entries)
     {
@@ -7670,7 +7672,7 @@ std::map<int, QPainterPath> PhoenixView::fillRegions(const fla::Shape& shape)
     return regions;
 }
 
-void PhoenixView::buildShapePaths(const fla::Shape* shape, PathCacheList& cacheEntries)
+void PhoenixView::buildShapePaths(const fla::Shape* shape, PathCacheList& cacheEntries, bool fillsOnly)
 {
     // Helper to get start/end points of a path
     auto getPathEndpoints = [](const fla::Path* path) -> std::pair<fla::Point, fla::Point>
@@ -7870,6 +7872,15 @@ void PhoenixView::buildShapePaths(const fla::Shape* shape, PathCacheList& cacheE
         }
     }
 
+    // Hit testing only needs the contours, even for textured or bitmap fills.
+    if (fillsOnly)
+    {
+        for (const auto& [index, path] : fillPaths)
+            if (shape->getFillStyleByIndex(index))
+                cacheEntries.push_back({Qt::NoBrush, Qt::NoPen, path, nullptr, index});
+        return;
+    }
+
     // Where two fills meet, each is smoothed against what is behind it and
     // the two halves leave a faint line of the background. The fill drawn
     // first (the lower index) also strokes the edges it shares, a pixel
@@ -7919,13 +7930,32 @@ void PhoenixView::buildShapePaths(const fla::Shape* shape, PathCacheList& cacheE
             bool profiled = false;
             if (spec.valid())
             {
-                const auto path = fla::material::of(*shape);
-                if (!path.dabs.empty())
+                const auto& encoded = fla::material::encoded(*shape);
+                if (!encoded.empty())
                 {
-                    const auto material = brushpaint::materialBrush(brush.color(), spec, path, textureTile(spec.name));
-                    profiled = material.style() != Qt::NoBrush;
-                    if (profiled)
-                        brush = material;
+                    const QImage tile = textureTile(spec.name);
+                    // The tile identity also changes when a library image is replaced.
+                    QByteArray key;
+                    QDataStream stream(&key, QIODevice::WriteOnly);
+                    stream << tile.cacheKey() << brush.color().rgba() << QByteArray::fromStdString(spec.name)
+                           << spec.scale << spec.strength << spec.offsetX << spec.offsetY << spec.rotation;
+                    stream.writeRawData(encoded.data(), int(encoded.size()));
+                    if (const auto* cached = _materialBrushes.object(key))
+                    {
+                        brush = *cached;
+                        profiled = true;
+                    }
+                    else
+                    {
+                        auto material = brushpaint::materialBrush(brush.color(), spec, fla::material::of(*shape), tile);
+                        profiled = material.style() != Qt::NoBrush;
+                        if (profiled)
+                        {
+                            brush = material;
+                            const auto bytes = key.size() + material.textureImage().sizeInBytes();
+                            _materialBrushes.insert(key, new QBrush(material), (bytes + 1023) / 1024);
+                        }
+                    }
                 }
                 if (!profiled)
                     brush = texturedBrush(brush.color(), spec);

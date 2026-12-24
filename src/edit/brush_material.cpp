@@ -1,8 +1,10 @@
 #include "brush_material.h"
 
 #include "../data/dom_element.h"
+#include "../util/parallel.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <locale>
 #include <sstream>
@@ -97,40 +99,62 @@ void set(DOMElement& shape, const Profile& path)
     attrs.emplace_back(kPath, out.str());
 }
 
-Profile of(const DOMElement& shape)
+const std::string& encoded(const DOMElement& shape)
 {
     for (const auto& attr : shape.extraAttributes)
+        if (attr.first == kPath && attr.second.size() <= 16000000)
+            return attr.second;
+    static const std::string empty;
+    return empty;
+}
+
+Profile of(const DOMElement& shape)
+{
+    const auto& text = encoded(shape);
+    const char* at = text.data();
+    const char* end = at + text.size();
+    const auto skip = [&] {
+        while (at != end && (*at == ' ' || (*at >= '\t' && *at <= '\r')))
+            ++at;
+    };
+    const auto read = [&](auto& value) {
+        skip();
+        if (at != end && *at == '+' && at + 1 != end && at[1] >= '0' && at[1] <= '9')
+            ++at;
+        const auto result = std::from_chars(at, end, value);
+        at = result.ptr;
+        return result.ec == std::errc{};
+    };
+    Profile path;
+    int version, pressure, fill;
+    if (!read(version) || version != 1 || !read(path.count) || !path.count || path.count > kMaxDabs ||
+        !read(pressure) || pressure < 0 || pressure > 1 || !read(fill) || fill < 0 || fill > 1)
+        return {};
+    path.pressure = pressure != 0;
+    path.fill = fill != 0;
+    path.dabs.reserve(std::min(kMaxDabs, text.size() / 24));
+    skip();
+    while (at != end)
     {
-        if (attr.first != kPath || attr.second.size() > 16000000)
-            continue;
-        std::istringstream in(attr.second);
-        in.imbue(std::locale::classic());
-        Profile path;
-        int version;
-        if (!(in >> version >> path.count >> path.pressure >> path.fill) || version != 1 || !path.count ||
-            path.count > kMaxDabs)
+        int x, y, width, height, angle, force;
+        if (path.dabs.size() >= kMaxDabs || !read(x) || !read(y) || !read(width) || !read(height) ||
+            !read(angle) || !read(force))
             return {};
-        while (in >> std::ws && !in.eof())
-        {
-            int x, y, width, height, angle, pressure;
-            if (path.dabs.size() >= kMaxDabs || !(in >> x >> y >> width >> height >> angle >> pressure))
-                return {};
-            BrushDab d;
-            d.x = x * .01;
-            d.y = y * .01;
-            d.width = width * .01;
-            d.height = height * .01;
-            d.angle = angle * .001;
-            d.pressure = pressure * .001;
-            if (!valid(d))
-                return {};
-            path.dabs.push_back(d);
-        }
-        if (path.dabs.size() % path.count)
+        BrushDab d;
+        d.x = x * .01;
+        d.y = y * .01;
+        d.width = width * .01;
+        d.height = height * .01;
+        d.angle = angle * .001;
+        d.pressure = force * .001;
+        if (!valid(d))
             return {};
-        return path;
+        path.dabs.push_back(d);
+        skip();
     }
-    return {};
+    if (path.dabs.size() % path.count)
+        return {};
+    return path;
 }
 
 std::vector<BrushDab> stamps(const BrushDab* dabs, size_t count, double spacing)
@@ -201,110 +225,161 @@ Mask render(const Profile& path, const texture::Spec& spec, const texture::Tile&
     {
         float radius2 = 2, pressure = 0, across = 0, along = 0, lean = 0;
     };
-    std::vector<Contact> hits(size_t(mask.width) * mask.height);
-    double along = 0;
-    for (size_t i = 0; i < dabs.size(); ++i)
+    // Curved and diagonal strokes can leave most of the bounding box
+    // untouched. Pack only the span crossed by tips on each scanline.
+    struct Row
     {
-        if (i % path.count == 0)
+        int first, last;
+        size_t offset;
+    };
+    std::vector<Row> rows(mask.height, {mask.width, 0, 0});
+    const auto visitSegments = [&](auto visit) {
+        for (size_t i = 0; i < dabs.size(); ++i)
         {
-            along = 0;
-            if (path.count > 1)
+            if (path.count > 1 && i % path.count == 0)
                 continue;
+            const auto& a = dabs[i - (path.count > 1 ? 1 : 0)];
+            const auto& b = dabs[i];
+            const double r = .5 * std::max({a.width, a.height, b.width, b.height});
+            const int x0 = std::max(0, int((std::min(a.x, b.x) - r - mask.x) / step));
+            const int y0 = std::max(0, int((std::min(a.y, b.y) - r - mask.y) / step));
+            const int x1 = std::min(mask.width, 1 + int((std::max(a.x, b.x) + r - mask.x) / step));
+            const int y1 = std::min(mask.height, 1 + int((std::max(a.y, b.y) + r - mask.y) / step));
+            visit(i, a, b, x0, y0, x1, y1);
         }
-        const auto& a = dabs[i - (path.count > 1 ? 1 : 0)];
-        const auto& b = dabs[i];
-        const double dx = b.x - a.x, dy = b.y - a.y, len = distance(a, b);
-        const double r = .5 * std::max({a.width, a.height, b.width, b.height});
-        const int x0 = std::max(0, int((std::min(a.x, b.x) - r - mask.x) / step));
-        const int y0 = std::max(0, int((std::min(a.y, b.y) - r - mask.y) / step));
-        const int x1 = std::min(mask.width, 1 + int((std::max(a.x, b.x) + r - mask.x) / step));
-        const int y1 = std::min(mask.height, 1 + int((std::max(a.y, b.y) + r - mask.y) / step));
-        // Project onto the segment in tip space, accounting for the
-        // azimuth and elongated contact patch of a pencil on its side.
-        const double turn = a.angle + .5 * std::remainder(b.angle - a.angle, kTau);
-        const double c = std::cos(turn), s = std::sin(turn);
-        const double u = dx * c + dy * s, v = dy * c - dx * s;
-        const double ratio = (a.width + b.width) / (a.height + b.height);
-        const double v2 = v * ratio * ratio;
-        const double denom = u * u + v * v2;
-        const double axis = std::sqrt(denom);
+    };
+    visitSegments([&](size_t, const BrushDab&, const BrushDab&, int x0, int y0, int x1, int y1) {
         for (int y = y0; y < y1; ++y)
-            for (int x = x0; x < x1; ++x)
-            {
-                const double px = mask.x + (x + .5) * step - a.x, py = mask.y + (y + .5) * step - a.y;
-                const double ex = px * c + py * s, ey = py * c - px * s;
-                const double t = denom > 1e-12 ? unit((ex * u + ey * v2) / denom) : 0;
-                const double width = a.width + t * (b.width - a.width);
-                const double height = a.height + t * (b.height - a.height);
-                const double nx = 2 * (ex - t * u) / width, ny = 2 * (ey - t * v) / height;
-                const double radius2 = nx * nx + ny * ny;
-                auto& hit = hits[size_t(y) * mask.width + x];
-                if (radius2 >= hit.radius2)
-                    continue;
-                hit.radius2 = float(radius2);
-                hit.pressure = float(a.pressure + t * (b.pressure - a.pressure));
-                hit.along = float(along + t * len);
-                hit.across = float(axis > 1e-6 ? (ny * u - nx * v * ratio) / axis : ny);
-                hit.lean = float(nx * unit(1 - height / width));
-            }
-        along += len;
+        {
+            rows[y].first = std::min(rows[y].first, x0);
+            rows[y].last = std::max(rows[y].last, x1);
+        }
+    });
+    size_t total = 0;
+    for (auto& row : rows)
+    {
+        row.offset = total;
+        total += std::max(0, row.last - row.first);
     }
-
     const double angle = spec.rotation * kTau / 360;
-    const double c = std::cos(angle) / spec.scale, s = std::sin(angle) / spec.scale;
+    const double grainCos = std::cos(angle) / spec.scale, grainSin = std::sin(angle) / spec.scale;
     const auto tile = [&grain](double x, double y) {
         const auto wrap = [&](double value) {
-            int i = int(std::fmod(std::floor(value), grain.size));
+            const auto cell = int64_t(std::floor(value));
+            if (grain.size == 256)
+                return int(uint64_t(cell) & 255);
+            const int i = int(cell % grain.size);
             return i < 0 ? i + grain.size : i;
         };
         return grain.coverage[size_t(wrap(y)) * grain.size + wrap(x)] / 255.;
     };
-    mask.alpha.resize(hits.size());
+    const bool sparse = (lead || bristles) && !path.fill;
+    const uint8_t outside = uint8_t(std::lround(255 * (1 - spec.strength)));
+    mask.alpha.resize(size_t(mask.width) * mask.height, outside);
     const double phase = 128 * noise(int(std::round(dabs[0].x * 10)), int(std::round(dabs[0].y * 10)));
-    for (size_t i = 0; i < hits.size(); ++i)
-    {
-        const Contact& hit = hits[i];
-        if ((lead || bristles) && hit.radius2 > 1 && !path.fill)
-        {
-            mask.alpha[i] = uint8_t(std::lround(255 * (1 - spec.strength)));
-            continue;
-        }
-        const double x = mask.x + (i % mask.width + .5) * step - spec.offsetX;
-        const double y = mask.y + (i / mask.width + .5) * step - spec.offsetY;
-        const double gx = x * c + y * s, gy = y * c - x * s;
-        const double p = path.pressure ? hit.pressure : 1;
-        const double paper = tile(gx, gy);
-        double alpha = paper, strength = spec.strength;
-        if ((lead || bristles) && hit.radius2 <= 1)
-        {
-            const double grit =
-                noise(int(std::fmod(std::floor(2 * gx), 1e9)), int(std::fmod(std::floor(2 * gy), 1e9)));
-            if (lead)
+    const Contact empty;
+
+    // Each band sees the same segments in the same order, so overlaps
+    // and paint depletion are independent of how many threads run.
+    // Keep small strokes serial and bound repeated path traversal.
+    const int bands = std::clamp(int(work / (step * step * 250000)), 1, 8);
+    parallelFor(rows.size(), (rows.size() + bands - 1) / bands, [&](size_t first, size_t last) {
+        const size_t base = rows[first].offset;
+        const size_t limit = last < rows.size() ? rows[last].offset : total;
+        std::vector<Contact> hits(limit - base);
+        double along = 0;
+        visitSegments([&](size_t i, const BrushDab& a, const BrushDab& b, int x0, int y0, int x1, int y1) {
+            if (path.count == 1 || i % path.count == 1)
+                along = 0;
+            const double len = distance(a, b);
+            const double start = along;
+            along += len;
+            y0 = std::max(y0, int(first));
+            y1 = std::min(y1, int(last));
+            if (y0 >= y1)
+                return;
+            const double dx = b.x - a.x, dy = b.y - a.y;
+            // Project onto the segment in tip space, accounting for the
+            // azimuth and elongated contact patch of a pencil on its side.
+            const double turn = a.angle + .5 * std::remainder(b.angle - a.angle, kTau);
+            const double c = std::cos(turn), s = std::sin(turn);
+            const double u = dx * c + dy * s, v = dy * c - dx * s;
+            const double ratio = (a.width + b.width) / (a.height + b.height);
+            const double v2 = v * ratio * ratio;
+            const double denom = u * u + v * v2;
+            const double axis = std::sqrt(denom);
+            for (int y = y0; y < y1; ++y)
             {
-                const double soft = lead->softness;
-                const double edge = unit(1 - hit.radius2 * hit.radius2);
-                const double load = unit((.03 + .14 * soft + (.38 + .68 * soft) * std::pow(p, 1.2 - .6 * soft)) *
-                                         edge * (1 - .45 * hit.lean));
-                const double drag = tile(hit.along * .12, hit.across * 18);
-                const double tooth = .56 * paper + .32 * grit + .12 * drag;
-                alpha = unit(2.6 * (tooth + .84 * load - .58)) * (.08 + .92 * std::sqrt(load)) * unit(7 * edge);
+                const auto& row = rows[y];
+                const double py = mask.y + (y + .5) * step - a.y;
+                for (int x = x0; x < x1; ++x)
+                {
+                    const double px = mask.x + (x + .5) * step - a.x;
+                    const double ex = px * c + py * s, ey = py * c - px * s;
+                    const double t = denom > 1e-12 ? unit((ex * u + ey * v2) / denom) : 0;
+                    const double width = a.width + t * (b.width - a.width);
+                    const double height = a.height + t * (b.height - a.height);
+                    const double nx = 2 * (ex - t * u) / width, ny = 2 * (ey - t * v) / height;
+                    const double radius2 = nx * nx + ny * ny;
+                    auto& hit = hits[row.offset - base + (x - row.first)];
+                    if (radius2 >= hit.radius2)
+                        continue;
+                    hit.radius2 = float(radius2);
+                    hit.pressure = float(a.pressure + t * (b.pressure - a.pressure));
+                    hit.along = float(start + t * len);
+                    hit.across = float(axis > 1e-6 ? (ny * u - nx * v * ratio) / axis : ny);
+                    hit.lean = float(nx * unit(1 - height / width));
+                }
             }
-            else
+        });
+
+        for (int iy = int(first); iy < int(last); ++iy)
+        {
+            const auto& row = rows[iy];
+            const double y = mask.y + (iy + .5) * step - spec.offsetY;
+            const int end = sparse ? row.last : mask.width;
+            for (int ix = sparse ? row.first : 0; ix < end; ++ix)
             {
-                const double b = 64 + phase + hit.across * 24 + .52 * std::sin(hit.along * .06 + hit.across * 3);
-                const double track =
-                    .65 * tile(hit.along * .36 + phase, b) + .35 * tile(hit.along * .045, b * 2.6);
-                const double progress = hit.along / std::max(1., length);
-                const double load = .1 + .37 * p - .76 * progress * progress - .32 * hit.radius2 * hit.radius2;
-                alpha = unit(2.25 * (track + load + .28 * (grit - .5) - .22)) * (.8 + .2 * grit);
+                const auto& hit = ix >= row.first && ix < row.last ? hits[row.offset - base + (ix - row.first)] : empty;
+                if (sparse && hit.radius2 > 1)
+                    continue;
+                const double x = mask.x + (ix + .5) * step - spec.offsetX;
+                const double gx = x * grainCos + y * grainSin, gy = y * grainCos - x * grainSin;
+                const double p = path.pressure ? hit.pressure : 1;
+                const double paper = bristles && hit.radius2 <= 1 ? 0 : tile(gx, gy);
+                double alpha = paper, strength = spec.strength;
+                if ((lead || bristles) && hit.radius2 <= 1)
+                {
+                    const auto cell = [](double coord) { return int(int64_t(std::floor(2 * coord)) % 1000000000); };
+                    const double grit = noise(cell(gx), cell(gy));
+                    if (lead)
+                    {
+                        const double soft = lead->softness;
+                        const double edge = unit(1 - hit.radius2 * hit.radius2);
+                        const double load = unit((.03 + .14 * soft + (.38 + .68 * soft) * std::pow(p, 1.2 - .6 * soft)) *
+                                                 edge * (1 - .45 * hit.lean));
+                        const double drag = tile(hit.along * .12, hit.across * 18);
+                        const double tooth = .56 * paper + .32 * grit + .12 * drag;
+                        alpha = unit(2.6 * (tooth + .84 * load - .58)) * (.08 + .92 * std::sqrt(load)) * unit(7 * edge);
+                    }
+                    else
+                    {
+                        const double b = 64 + phase + hit.across * 24 + .52 * std::sin(hit.along * .06 + hit.across * 3);
+                        const double track =
+                            .65 * tile(hit.along * .36 + phase, b) + .35 * tile(hit.along * .045, b * 2.6);
+                        const double progress = hit.along / std::max(1., length);
+                        const double load = .1 + .37 * p - .76 * progress * progress - .32 * hit.radius2 * hit.radius2;
+                        alpha = unit(2.25 * (track + load + .28 * (grit - .5) - .22)) * (.8 + .2 * grit);
+                    }
+                }
+                else if (lead || bristles)
+                    alpha = path.fill ? paper : 0;
+                else if (path.pressure)
+                    strength = unit(strength * (1.75 - 1.5 * p));
+                mask.alpha[size_t(iy) * mask.width + ix] = uint8_t(std::lround(255 * (1 - strength + strength * alpha)));
             }
         }
-        else if (lead || bristles)
-            alpha = path.fill ? paper : 0;
-        else if (path.pressure)
-            strength = unit(strength * (1.75 - 1.5 * p));
-        mask.alpha[i] = uint8_t(std::lround(255 * (1 - strength + strength * alpha)));
-    }
+    });
     return mask;
 }
 

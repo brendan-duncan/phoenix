@@ -2048,6 +2048,9 @@ private:
 
     /// Brush texture tiles by name, within a budget like the bitmaps'.
     QCache<QString, QImage> _textureTiles{64 * 1024};
+    // Share the path cache's implicitly shared brushes across edits. Keys
+    // describe the paint, never pointers into the undo history. Cost in KiB.
+    QCache<QByteArray, QBrush> _materialBrushes{256 * 1024};
 
     bool _editMultiple = false;
     /// While the other keyframes of Edit Multiple Frames draw: only layers
@@ -2195,7 +2198,7 @@ private:
 
     /// Builds a shape's fill and stroke paths without a painter, so drawing and
     /// hit-testing work from the same geometry.
-    void buildShapePaths(const fla::Shape* shape, PathCacheList& cacheEntries);
+    void buildShapePaths(const fla::Shape* shape, PathCacheList& cacheEntries, bool fillsOnly = false);
 
     /// The shape's paths in its own coordinate space, building and caching them
     /// on first use.

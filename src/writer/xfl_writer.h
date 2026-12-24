@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace tinyxml2 {
@@ -95,6 +97,7 @@ public:
         std::vector<uint8_t> data;
     };
     const std::vector<BakedTexture>& bakedTextures() const { return _baked; }
+    std::vector<BakedTexture> takeBakedTextures() { return std::move(_baked); }
 
     /// \a documentXml (DOMDocument.xml as written) with a library bitmap for
     /// each baked tile; unchanged when there are none.
@@ -141,6 +144,10 @@ private:
     /// The shape whose fills are being written, when it is textured.
     const Shape* _texturedShape = nullptr;
     std::vector<BakedTexture> _baked;
+    // Uncompressed pixels for the last few entries, in the same order.
+    std::vector<std::vector<uint32_t>> _pendingTextures;
+    size_t _pendingPixels = 0;
+    void encodePendingTextures();
 };
 
 } // namespace fla

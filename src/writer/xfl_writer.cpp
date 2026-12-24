@@ -24,6 +24,7 @@
 #include "../edit/brush_texture.h"
 #include "../edit/brush_material.h"
 #include "../edit/shape_tween.h"
+#include "../util/parallel.h"
 
 #include "../third_party/tinyxml2/tinyxml2.h"
 
@@ -511,15 +512,22 @@ std::string XFLWriter::bakeTexture(const Shape& shape, const uint8_t rgba[4], Tr
     const bool profiled = !mask.alpha.empty();
     if (profiled)
         placement = Transform(20*mask.step, 0, 0, 20*mask.step, mask.x, mask.y);
-    std::vector<uint32_t> pixels(profiled ? mask.alpha.size() : tile.coverage.size());
-    for (size_t i = 0; i < pixels.size(); ++i)
+    const auto& coverage = profiled ? mask.alpha : tile.coverage;
+    uint32_t palette[256];
+    for (int i = 0; i < 256; ++i)
     {
-        const double cover = profiled ? mask.alpha[i] / 255.0 :
-            1.0 - spec.strength + spec.strength * tile.coverage[i] / 255.0;
+        const double cover = profiled ? i / 255.0 : 1.0 - spec.strength + spec.strength * i / 255.0;
         const uint32_t a = static_cast<uint32_t>(std::lround(rgba[3] * cover));
         const auto pre = [a](uint8_t c) { return static_cast<uint32_t>((c * a + 127) / 255); };
-        pixels[i] = (a << 24) | (pre(rgba[0]) << 16) | (pre(rgba[1]) << 8) | pre(rgba[2]);
+        palette[i] = (a << 24) | (pre(rgba[0]) << 16) | (pre(rgba[1]) << 8) | pre(rgba[2]);
     }
+    // Limit queued ARGB to 12 MiB. A larger library bitmap runs alone.
+    constexpr size_t batchPixels = 3 * 1024 * 1024;
+    if (_pendingPixels + coverage.size() > batchPixels || _pendingTextures.size() >= 32)
+        encodePendingTextures();
+    std::vector<uint32_t> pixels(coverage.size());
+    for (size_t i = 0; i < coverage.size(); ++i)
+        pixels[i] = palette[coverage[i]];
     if (spec.fixed)
         note("textured paint whose grain keeps its size in the frame (other apps scale it with the art)");
     BakedTexture baked;
@@ -527,9 +535,30 @@ std::string XFLWriter::bakeTexture(const Shape& shape, const uint8_t rgba[4], Tr
     baked.dataFile = std::string(kBakedDataPrefix) + std::to_string(_baked.size() + 1) + ".dat";
     baked.width = profiled ? mask.width : tile.size;
     baked.height = profiled ? mask.height : tile.size;
-    baked.data = encodeLosslessBitmap(baked.width, baked.height, pixels);
     _baked.push_back(std::move(baked));
+    _pendingPixels += pixels.size();
+    _pendingTextures.push_back(std::move(pixels));
+    if (_pendingPixels >= batchPixels)
+        encodePendingTextures();
     return item;
+}
+
+void XFLWriter::encodePendingTextures()
+{
+    // Keep XML, file names and order on the writing thread. Each worker
+    // fills a distinct, already allocated entry before writing resumes.
+    const size_t first = _baked.size() - _pendingTextures.size();
+    const size_t grain = _pendingPixels < 65536 ? _pendingTextures.size() : 1;
+    parallelFor(_pendingTextures.size(), grain, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i)
+        {
+            auto& baked = _baked[first + i];
+            baked.data = encodeLosslessBitmap(baked.width, baked.height, _pendingTextures[i],
+                                              BitmapCompression::Balanced);
+        }
+    });
+    _pendingTextures.clear();
+    _pendingPixels = 0;
 }
 
 std::string XFLWriter::withBakedMedia(const std::string& documentXml) const
@@ -1591,6 +1620,7 @@ std::string XFLWriter::writeDocument(const Document& document)
     }
 
     doc.InsertEndChild(root);
+    encodePendingTextures();
     return toText(doc);
 }
 
@@ -1632,6 +1662,7 @@ std::string XFLWriter::writeSymbol(const Symbol& symbol)
         appendRawXml(xml, root);
 
     doc.InsertEndChild(root);
+    encodePendingTextures();
     return toText(doc);
 }
 

@@ -31,6 +31,8 @@ bool decodeLosslessBitmap(const std::vector<uint8_t>& data, DecodedBitmap& out);
 /// Encodes pixels (0xAARRGGBB, premultiplied, top row first) as the FLA's
 /// lossless .dat: the header, then the rows deflated and stored in pieces
 /// of 2048 bytes, as FLA files store them.
-std::vector<uint8_t> encodeLosslessBitmap(int width, int height, const std::vector<uint32_t>& pixels);
+enum class BitmapCompression { Smallest, Balanced };
+std::vector<uint8_t> encodeLosslessBitmap(int width, int height, const std::vector<uint32_t>& pixels,
+                                         BitmapCompression compression = BitmapCompression::Smallest);
 
 } // namespace fla

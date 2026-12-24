@@ -139,6 +139,9 @@ TEST(lossless_bitmaps_encode_as_animate_reads_them)
     CHECK(fla::decodeLosslessBitmap(data, decoded));
     CHECK(decoded.width == 3 && decoded.height == 2);
     CHECK(decoded.pixels == pixels);
+    const auto balanced = fla::encodeLosslessBitmap(3, 2, pixels, fla::BitmapCompression::Balanced);
+    CHECK(fla::decodeLosslessBitmap(balanced, decoded));
+    CHECK(decoded.pixels == pixels);
 }
 
 TEST(gif_writer_writes_a_gif_with_its_colors_exact)

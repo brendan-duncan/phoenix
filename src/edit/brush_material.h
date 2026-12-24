@@ -31,6 +31,8 @@ struct Profile
 
 bool needsProfile(const texture::Spec& spec, bool pressure);
 void set(DOMElement& shape, const Profile& path);
+// Borrowed until the shape's attributes change. Empty if no profile is stored.
+const std::string& encoded(const DOMElement& shape);
 Profile of(const DOMElement& shape);
 
 // One bounded, non-square coverage image, shared by the canvas and XFL.

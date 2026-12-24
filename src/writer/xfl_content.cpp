@@ -110,11 +110,11 @@ bool XFLContent::buildUnguarded(const Document& document, const std::string& pro
     // Textured paint baked for other apps, its tiles in the library: the
     // document lists them once every symbol has been written.
     entries.front().text = writer.withBakedMedia(entries.front().text);
-    for (const XFLWriter::BakedTexture& baked : writer.bakedTextures())
+    for (auto& baked : writer.takeBakedTextures())
     {
         XFLEntry entry;
         entry.path = "bin/" + baked.dataFile;
-        entry.owned = std::make_shared<const std::vector<uint8_t>>(baked.data);
+        entry.owned = std::make_shared<const std::vector<uint8_t>>(std::move(baked.data));
         entry.binary = entry.owned.get();
         entries.push_back(std::move(entry));
     }

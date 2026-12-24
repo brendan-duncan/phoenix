@@ -625,6 +625,46 @@ TEST(brush_material_does_not_bridge_symmetry_copies)
     CHECK(pressure.alpha[(y+1) * pressure.width - 8] > 180);
 }
 
+TEST(brush_material_empty_rows_retain_grain_and_strength)
+{
+    using namespace fla;
+    BrushDab dab;
+    dab.width = dab.height = 4;
+    dab.y = -40;
+    auto other = dab;
+    other.y = 40;
+    material::Profile path{{dab, other}, 1, true};
+    texture::Spec spec;
+    spec.name = "HB Pencil";
+    spec.strength = .75;
+    const texture::Tile paper{3, {10, 20, 30, 40, 50, 60, 70, 80, 90}};
+    const auto mask = material::render(path, spec, paper);
+    CHECK(!mask.alpha.empty());
+    const int middle = mask.height / 2 * mask.width;
+    CHECK(mask.alpha[middle] == 64);
+    path.fill = true;
+    const auto filled = material::render(path, spec, paper);
+    // At (-3.75, .25), the paper wraps to column 2 of row 0.
+    CHECK(filled.alpha[middle] == 86);
+    CHECK(filled.alpha[middle + 2] == 71);
+}
+
+TEST(brush_material_profile_validates_fixed_point_readings)
+{
+    using namespace fla;
+    Shape shape(nullptr);
+    shape.extraAttributes.emplace_back("phoenixBrushPath", "1 1 1 0\n -250 +100 30 40 0 500\t");
+    const auto path = material::of(shape);
+    CHECK(path.dabs.size() == 1);
+    CHECK(path.dabs.front().x == -2.5 && path.dabs.front().y == 1);
+    for (const char* bad : {"1 1 2 0 0 0 30 40 0 500", "1 1 0 0 0 0 30 40 0 500x",
+                            "1 1 0 0 0 0 30 40 0", "1 1 0 0 99999999999 0 30 40 0 500"})
+    {
+        shape.extraAttributes.back().second = bad;
+        CHECK(material::of(shape).dabs.empty());
+    }
+}
+
 TEST(brush_drops_readings_that_are_not_numbers)
 {
     // A tablet glitch reports a reading that is not a number, or is off the
