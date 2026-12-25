@@ -1,5 +1,6 @@
 #pragma once
 
+#include "arrange.h"
 #include "painted3d.h"
 
 #include <cstddef>
@@ -93,6 +94,12 @@ public:
     /// The color at a point: the paint's, or the model's own where it is bare.
     bool colorAt(const Camera& view, double x, double y, Color& color) const;
 
+    /// Another step: the model had \a gone taken out, with the paint on it,
+    /// and more put after the rest, with \a added on that. The numbers in
+    /// \a added are from before anything was taken out. The painting is then
+    /// to take() that model, and after an undo the one before.
+    void arrange(std::vector<SurfaceStroke> added, Gone gone);
+
     bool canUndo() const { return _done > 0; }
     bool canRedo() const { return _done < _steps.size(); }
     /// Give the first stroke that is different after it, to hand over again.
@@ -115,7 +122,14 @@ private:
         size_t added = 0;
         std::vector<SurfaceStroke> kept;
         std::vector<size_t> erased;
+        /// What the model lost, the strokes that went with it, and those
+        /// that lost only some of their dabs, as they were.
+        Gone gone;
+        std::vector<std::pair<size_t, SurfaceStroke>> taken;
+        std::vector<std::pair<size_t, SurfaceStroke>> cut;
     };
+    void takeOut(Step& step);
+    void putBack(Step& step);
     void did(Step step);
     Color colorUnder(const Camera& view, const fla::BrushSample& sample, double size) const;
     void repaint();

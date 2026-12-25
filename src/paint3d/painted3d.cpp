@@ -191,8 +191,8 @@ uint32_t Model::build(uint32_t from, uint32_t to)
 
 bool Placement::operator==(const Placement& o) const
 {
-    return at == o.at && turn == o.turn && tilt == o.tilt && lean == o.lean && scale == o.scale && shown == o.shown && clip == o.clip
-        && start == o.start && speed == o.speed && loop == o.loop && blend == o.blend
+    return at == o.at && turn == o.turn && tilt == o.tilt && lean == o.lean && scale == o.scale && stretch == o.stretch
+        && shown == o.shown && clip == o.clip && start == o.start && speed == o.speed && loop == o.loop && blend == o.blend
         && inStep == o.inStep && byGround == o.byGround;
 }
 
@@ -200,8 +200,8 @@ bool ItemPose::alike(const ItemPose& o) const
 {
     const Placement& a = place;
     const Placement& b = o.place;
-    return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale && a.shown == b.shown
-        && a.clip == b.clip
+    return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale
+        && a.stretch == b.stretch && a.shown == b.shown && a.clip == b.clip
         && std::equal(before.begin(), before.end(), o.before.begin(), o.before.end(), [](const auto& x, const auto& y) { return x.clip == y.clip; });
 }
 
@@ -276,7 +276,7 @@ void Model::place(const Item& item, const ItemPose& pose, Vec3* out) const
         std::copy(_rest.begin() + item.firstPosition, _rest.begin() + item.firstPosition + item.positionCount, out);
     const double unit = at.scale * (played ? item.unit : 1.0);
     const bool turned = at.turn != 0.0 || at.tilt != 0.0 || at.lean != 0.0;
-    if (unit == 1.0 && !turned && at.at == Vec3())
+    if (unit == 1.0 && !turned && at.at == Vec3() && at.stretch == Vec3{1.0, 1.0, 1.0})
         return;
     const auto about = [](double degrees, int axis) {
         double turn[4] = {0.0, 0.0, 0.0, std::cos(degrees * kPi / 360.0)};
@@ -285,7 +285,7 @@ void Model::place(const Item& item, const ItemPose& pose, Vec3* out) const
     };
     double none[4] = {0.0, 0.0, 0.0, 1.0};
     const Matrix whole = Matrix::of(at.at, none, {1.0, 1.0, 1.0}) * about(at.turn, 1) * about(at.tilt, 0) * about(at.lean, 2)
-        * Matrix::of({}, none, {unit, unit, unit});
+        * Matrix::of({}, none, at.stretch * unit);
     for (uint32_t i = 0; i < item.positionCount; ++i)
         out[i] = whole.map(out[i]);
 }

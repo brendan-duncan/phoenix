@@ -5,7 +5,9 @@
 #include <QColorDialog>
 #include <QComboBox>
 #include <QCursor>
+#include <QDoubleSpinBox>
 #include <QLabel>
+#include <QMenu>
 #include <QSlider>
 #include <QStatusBar>
 #include <QToolBar>
@@ -28,7 +30,7 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     _paint = act("Paint", Qt::Key_B, "Paint on the model", [this] { setTool(Paint3DCanvas::Tool::Paint); });
     _erase = act("Erase", Qt::Key_E, "Rub out the strokes on top", [this] { setTool(Paint3DCanvas::Tool::Erase); });
     _place = act("Place", Qt::Key_M,
-        "Move the scene's models: drag along the ground, Shift-drag up and down, Ctrl-drag to turn", [this] { setTool(Paint3DCanvas::Tool::Place); });
+        "Lay out the scene: pick its models, move, turn, resize and copy them, and add shapes", [this] { setTool(Paint3DCanvas::Tool::Place); });
     _place->setCheckable(true);
     _paint->setCheckable(true);
     _erase->setCheckable(true);
@@ -37,8 +39,11 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     _bar->widgetForAction(_erase)->setObjectName("paint3DErase");
     _undo = act("Undo", QKeySequence::Undo, "Undo", [this] { undo(); });
     _redo = act("Redo", QKeySequence(Qt::CTRL | Qt::Key_Y), "Redo", [this] { redo(); });
+    _bar->widgetForAction(_undo)->setObjectName("paint3DUndo");
+    _bar->widgetForAction(_redo)->setObjectName("paint3DRedo");
     _bar->addSeparator();
 
+    const qsizetype brushesFrom = _bar->actions().size();
     auto* kind = new QComboBox;
     kind->setObjectName("paint3DKind");
     kind->addItems({"Bristles", "Flat", "Grass and fur"});
@@ -66,6 +71,8 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
         [this](int v) { _canvas->brush.opacity = static_cast<float>(v) / 100.0f; });
     check("One object", "Keep each stroke to the object it begins on", true,
         [this](bool on) { _canvas->brush.keepToObject = on; });
+    for (qsizetype i = brushesFrom; i < _bar->actions().size(); ++i)
+        _brushes.push_back(_bar->actions()[i]);
     _guide = check("Guide", "Show the unpainted model under the paint (G)", true, [this](bool on) {
         _canvas->guide = on;
         _canvas->update();
@@ -78,6 +85,7 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     });
     _materials->setObjectName("paint3DMaterials");
     _spin = check("Spin", "Turn the model round (Space)", false, [this](bool on) { _canvas->setSpinning(on); });
+    _brushes.push_back(_bar->actions().back());
 
     const auto key = [&](const QKeySequence& sequence, const std::function<void()>& run) {
         auto* action = new QAction(this);
@@ -91,7 +99,12 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     key(QKeySequence(Qt::SHIFT | Qt::Key_G), [this] { _materials->toggle(); });
     key(Qt::Key_T, [this] { _modelColor->toggle(); });
     key(Qt::Key_Space, [this] { _spin->toggle(); });
-    key(Qt::Key_F, [this] { _canvas->focusOn(_canvas->mapFromGlobal(QPointF(QCursor::pos()))); });
+    key(Qt::Key_F, [this] {
+        if (_canvas->tool() == Paint3DCanvas::Tool::Place && !_canvas->picked().empty())
+            _canvas->focusOnPicked();
+        else
+            _canvas->focusOn(_canvas->mapFromGlobal(QPointF(QCursor::pos())));
+    });
     key(Qt::Key_Home, [this] { _canvas->fit(); });
     key(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), [this] { redo(); });
 
@@ -131,6 +144,178 @@ void Paint3DWindow::whilePlacing(QAction* action)
     refresh();
 }
 
+QAction* Paint3DWindow::placingKey(const QKeySequence& key, const std::function<void()>& run)
+{
+    auto* action = new QAction(this);
+    action->setShortcut(key);
+    connect(action, &QAction::triggered, this, run);
+    addAction(action);
+    _placing.push_back(action);
+    return action;
+}
+
+void Paint3DWindow::setLayout3D(Layout layout)
+{
+    _layout3D = std::move(layout);
+    using Handles = Paint3DCanvas::Handles;
+    QAction* before = nullptr;
+    for (QAction* action : _bar->actions())
+        if (_bar->widgetForAction(action) == _guide)
+            before = action;
+    const auto button = [&](const char* name, QAction* action) {
+        _bar->widgetForAction(action)->setObjectName(name);
+        _placing.push_back(action);
+        return action;
+    };
+    const auto widget = [&](QWidget* made) {
+        QAction* action = _bar->insertWidget(before, made);
+        _placing.push_back(action);
+        return action;
+    };
+    _handles[0] = button("paint3DMove", act("Move", Qt::Key_W, "Handles that move the models picked", [this] { setHandles(Handles::Move); }, before));
+    _handles[1] = button("paint3DTurn", act("Turn", Qt::Key_R, "Rings that turn the models picked", [this] { setHandles(Handles::Turn); }, before));
+    _handles[2] = button("paint3DResize", act("Resize", Qt::Key_S,
+        "Handles that resize the models picked: the middle all of them, the ends one model along its own width, height or depth",
+        [this] { setHandles(Handles::Size); }, before));
+    for (QAction* action : _handles)
+        action->setCheckable(true);
+    const auto box = [&](const char* name, const QString& text, const QString& tip, bool on, const std::function<void(bool)>& run) {
+        auto* made = new QCheckBox(text);
+        made->setObjectName(name);
+        made->setToolTip(tip);
+        made->setChecked(on);
+        made->setFocusPolicy(Qt::NoFocus);
+        connect(made, &QCheckBox::toggled, this, run);
+        widget(made);
+        return made;
+    };
+    auto* own = box("paint3DOwnAxes", "Own axes", "The handles go along the model's own axes, as it is turned, and not the scene's (X)", false,
+        [this](bool on) {
+            _canvas->ownAxes = on;
+            _canvas->update();
+        });
+    _snap = box("paint3DSnap", "Snap", "Move onto a grid, turn by 15\u00b0 and resize by whole steps (N). Ctrl on a handle turns this round", false,
+        [this](bool on) {
+            _canvas->snap = on;
+            _canvas->update();
+        });
+    _step = new QDoubleSpinBox;
+    _step->setObjectName("paint3DStep");
+    _step->setDecimals(3);
+    _step->setRange(0.001, 100000.0);
+    _step->setFocusPolicy(Qt::ClickFocus);
+    _step->setKeyboardTracking(false);
+    _step->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    _step->setFixedWidth(58);
+    _step->setToolTip("The grid's step, in the scene's units");
+    connect(_step, &QDoubleSpinBox::valueChanged, this, [this](double value) {
+        _canvas->step = value;
+        _canvas->update();
+    });
+    widget(_step);
+    auto* surfaces = box("paint3DSurfaces", "On surfaces", "A model you drag stands on whatever is under it, such as a hill or a roof (V)", false,
+        [this](bool on) { _canvas->onSurfaces = on; });
+
+    auto* add = new QToolButton;
+    add->setObjectName("paint3DAdd");
+    add->setText("Add");
+    add->setToolTip("Put a plain shape or another model in the scene");
+    add->setPopupMode(QToolButton::InstantPopup);
+    add->setFocusPolicy(Qt::NoFocus);
+    auto* shapes = new QMenu(add);
+    for (int i = 0; i < painted3d::kShapes; ++i)
+        shapes->addAction(painted3d::shapeName(static_cast<painted3d::Shape>(i)), this, [this, i] { _layout3D.addShape(i); });
+    shapes->addSeparator();
+    shapes->addAction("Model from File...", this, [this] { _layout3D.addModel(); });
+    add->setMenu(shapes);
+    widget(add);
+    QAction* twin = button("paint3DDuplicate", act("Duplicate", QKeySequence(Qt::CTRL | Qt::Key_D),
+        "Copy the models picked with their paint. After you move a copy, Duplicate again carries on in the same way", [this] { _layout3D.duplicate(); }, before));
+    _needPicked.push_back(twin);
+    _stamp = act("Stamp", Qt::Key_D, "Click or drag to put copies of the models picked where you point, with their paint",
+        [this] { setTool(_canvas->tool() == Paint3DCanvas::Tool::Stamp ? Paint3DCanvas::Tool::Place : Paint3DCanvas::Tool::Stamp); }, before);
+    _stamp->setCheckable(true);
+    button("paint3DStamp", _stamp);
+    _needPicked.push_back(_stamp);
+    auto* vary = new QCheckBox("Vary");
+    vary->setObjectName("paint3DVary");
+    vary->setToolTip("Turn and size each stamped copy a little differently");
+    vary->setChecked(_canvas->vary);
+    vary->setFocusPolicy(Qt::NoFocus);
+    connect(vary, &QCheckBox::toggled, this, [this](bool on) { _canvas->vary = on; });
+    _vary = _bar->insertWidget(before, vary);
+    auto* spacing = new QSlider(Qt::Horizontal);
+    spacing->setObjectName("paint3DSpacing");
+    spacing->setRange(20, 400);
+    spacing->setValue(100);
+    spacing->setFixedWidth(80);
+    spacing->setToolTip("How far apart the copies are while you drag");
+    spacing->setFocusPolicy(Qt::NoFocus);
+    connect(spacing, &QSlider::valueChanged, this, [this](int value) { _canvas->spacing = value / 100.0; });
+    _spacing = _bar->insertWidget(before, spacing);
+
+    auto* more = new QToolButton;
+    more->setObjectName("paint3DMore");
+    more->setText("Arrange");
+    more->setToolTip("More to do with the models picked");
+    more->setPopupMode(QToolButton::InstantPopup);
+    more->setFocusPolicy(Qt::NoFocus);
+    auto* menu = new QMenu(more);
+    const auto item = [&](const char* name, const QString& text, const QKeySequence& key, const std::function<void()>& run, bool needs = true) {
+        QAction* action = menu->addAction(text);
+        action->setObjectName(name);
+        action->setShortcut(key);
+        connect(action, &QAction::triggered, this, run);
+        // On the window as well, or the key only works with the menu open.
+        addAction(action);
+        _placing.push_back(action);
+        if (needs)
+            _needPicked.push_back(action);
+    };
+    item("paint3DDrop", "Drop onto What Is Below", Qt::Key_End, [this] {
+        if (!_canvas->drop())
+            statusBar()->showMessage("There is nothing under it to stand on.", 4000);
+    });
+    item("paint3DJoin", "Join into One", QKeySequence(Qt::CTRL | Qt::Key_J), [this] { _layout3D.join(); });
+    item("paint3DSeparate", "Separate into Objects", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_J), [this] { _layout3D.separate(); });
+    item("paint3DHide", "Hide", Qt::Key_H, [this] { _layout3D.hide(); });
+    item("paint3DLock", "Lock", Qt::Key_L, [this] { _layout3D.lock(true); });
+    item("paint3DUnlockAll", "Unlock All", QKeySequence(Qt::SHIFT | Qt::Key_L), [this] { _layout3D.lock(false); }, false);
+    menu->addSeparator();
+    item("paint3DSelectAll", "Select All", QKeySequence::SelectAll, [this] { _canvas->pickAll(); }, false);
+    item("paint3DSelectNone", "Select None", Qt::Key_Escape, [this] {
+        _canvas->tool() == Paint3DCanvas::Tool::Stamp ? setTool(Paint3DCanvas::Tool::Place) : _canvas->setPicked({});
+    }, false);
+    menu->addSeparator();
+    item("paint3DDelete", "Delete", Qt::Key_Delete, [this] { _layout3D.remove(); });
+    more->setMenu(menu);
+    widget(more);
+
+    placingKey(Qt::Key_X, [own] { own->toggle(); });
+    placingKey(Qt::Key_N, [this] { _snap->toggle(); });
+    placingKey(Qt::Key_V, [surfaces] { surfaces->toggle(); });
+    placingKey(Qt::Key_Left, [this] { _canvas->nudge(-1.0, 0.0, 0.0); });
+    placingKey(Qt::Key_Right, [this] { _canvas->nudge(1.0, 0.0, 0.0); });
+    placingKey(Qt::Key_Up, [this] { _canvas->nudge(0.0, 0.0, -1.0); });
+    placingKey(Qt::Key_Down, [this] { _canvas->nudge(0.0, 0.0, 1.0); });
+    placingKey(Qt::Key_PageUp, [this] { _canvas->nudge(0.0, 1.0, 0.0); });
+    placingKey(Qt::Key_PageDown, [this] { _canvas->nudge(0.0, -1.0, 0.0); });
+    refresh();
+}
+
+void Paint3DWindow::setHandles(Paint3DCanvas::Handles handles)
+{
+    _canvas->end();
+    _canvas->handles = handles;
+    setTool(Paint3DCanvas::Tool::Place);
+}
+
+void Paint3DWindow::fitStep()
+{
+    if (_step)
+        _step->setValue(_canvas->fittingStep());
+}
+
 void Paint3DWindow::setMaterials(bool on)
 {
     // Not through the box when it is so already: the guide may be hidden.
@@ -151,13 +336,32 @@ void Paint3DWindow::refresh()
     _undo->setEnabled(canUndo && canUndo());
     _redo->setEnabled(canRedo && canRedo());
     _paint->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Paint);
-    _hint->setText(_canvas->tool() == Paint3DCanvas::Tool::Place
-            ? "Drag a model along the ground, Shift-drag up and down, Ctrl-drag to turn it; right-drag turns the view, middle-drag moves it"
+    const bool stamping = _canvas->tool() == Paint3DCanvas::Tool::Stamp;
+    const bool placing = _canvas->tool() == Paint3DCanvas::Tool::Place || stamping;
+    _hint->setText(stamping ? "Click to put a copy there, or drag for a row of them; Esc goes back to placing"
+            : placing
+            ? "Click picks a model, Shift-click one more. Drag it along the ground, Shift-drag up and down, Ctrl-drag to turn, or use the handles"
             : "Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color");
-    _place->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Place);
+    _place->setChecked(placing);
     _place->setVisible(static_cast<bool>(_canvas->placed));
     for (QAction* action : _placing)
-        action->setVisible(_canvas->tool() == Paint3DCanvas::Tool::Place && _canvas->placed);
+        action->setVisible(placing && _canvas->placed);
+    for (QAction* action : _brushes)
+        action->setVisible(!placing);
+    // Keys that aren't shown on the bar would work all the same.
+    for (QAction* action : _placing)
+        action->setEnabled(placing);
+    for (QAction* action : _needPicked)
+        action->setEnabled(placing && !_canvas->picked().empty());
+    for (int i = 0; i < 3; ++i)
+        if (_handles[i])
+            _handles[i]->setChecked(!stamping && static_cast<int>(_canvas->handles) == i);
+    if (_stamp)
+    {
+        _stamp->setChecked(stamping);
+        _vary->setVisible(stamping);
+        _spacing->setVisible(stamping);
+    }
     _erase->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Erase);
     const painted3d::Color& c = _canvas->brush.color;
     QPixmap swatch(28, 16);
@@ -197,6 +401,8 @@ QCheckBox* Paint3DWindow::check(const QString& text, const QString& tip, bool on
 
 void Paint3DWindow::setTool(Paint3DCanvas::Tool tool)
 {
+    if (tool == Paint3DCanvas::Tool::Place || tool == Paint3DCanvas::Tool::Stamp)
+        _spin->setChecked(false);
     _canvas->setTool(tool);
     refresh();
 }

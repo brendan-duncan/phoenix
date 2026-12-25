@@ -8,6 +8,8 @@
 #include <QWidget>
 
 #include <functional>
+#include <random>
+#include <vector>
 
 class QPointerEvent;
 
@@ -20,13 +22,24 @@ public:
     {
         Paint,
         Erase,
-        /// Moves the scene's models about.
-        Place
+        /// Picks the scene's models and moves, turns and resizes them.
+        Place,
+        /// Puts copies of those picked where it goes.
+        Stamp
+    };
+    /// What the handles on the models picked do.
+    enum class Handles
+    {
+        Move,
+        Turn,
+        Size
     };
 
     std::function<void()> changed;
-    /// A model was put somewhere else.
-    std::function<void(size_t item, const painted3d::Placement& placement)> placed;
+    /// Models were put somewhere else: one step to undo.
+    std::function<void(const fla::scene3d::Placements& to)> placed;
+    /// Copies of models are to be made.
+    std::function<void(const std::vector<fla::scene3d::Copy>& copies)> stamped;
     /// A stroke was painted, or strokes were rubbed out: one step to undo.
     std::function<void(const char* what)> painted;
     std::function<void(const QString&)> say;
@@ -36,6 +49,19 @@ public:
     bool materials = false;
     /// The stage's width over its height, to mark what a camera takes in.
     double aspect = 0.0;
+    Handles handles = Handles::Move;
+    /// The handles go along the model's own axes and not the scene's.
+    bool ownAxes = false;
+    /// Moves go by whole steps of \a step, turns by 15 degrees and sizes by
+    /// whole steps or tenths. Ctrl on a handle turns that round.
+    bool snap = false;
+    double step = 1.0;
+    /// A model that is dragged stands on whatever is under it.
+    bool onSurfaces = false;
+    /// Stamped copies are turned and sized at random.
+    bool vary = true;
+    /// How far apart they are, against how wide they are.
+    double spacing = 1.0;
 
     Paint3DCanvas();
 
@@ -52,8 +78,22 @@ public:
         std::vector<size_t> keys;
     };
     void setWays(std::vector<Way> ways);
-    /// The model last taken hold of.
-    size_t lastPlaced() const { return _carried; }
+    /// The models picked, the one last taken hold of at the end.
+    const std::vector<size_t>& picked() const { return _picked; }
+    void setPicked(std::vector<size_t> items);
+    void pickAll();
+    /// Those that can't be picked in the window.
+    void setLocked(std::vector<size_t> items);
+    /// Where one stands, and the box around those given.
+    const painted3d::Pose& pose() const { return _pose; }
+    painted3d::Bounds boundsOf(const std::vector<size_t>& items) const;
+    /// Lets each model picked down, or up, onto what is under it. False when
+    /// there is nothing under any of them.
+    bool drop();
+    /// Moves them by so many steps along the scene's axes.
+    void nudge(double x, double y, double z);
+    /// The steps to begin with in a scene of this size.
+    double fittingStep() const;
     /// How the models stand and what moment of their clips it is.
     void setPose(const painted3d::Pose& pose);
     Tool tool() const { return _tool; }
@@ -65,6 +105,7 @@ public:
     bool spinning() const { return _spin.isActive(); }
     /// Looks at what is under the pointer.
     void focusOn(const QPointF& at);
+    void focusOnPicked();
     void fit();
     /// Lets go of whatever the pointer is doing.
     void end();
@@ -90,7 +131,39 @@ private:
         Erase,
         Turn,
         Pan,
-        Place
+        /// Pressed on a model, not moved yet; then moving it.
+        Hold,
+        Place,
+        Handle,
+        /// Pressed beside the models: a frame around some.
+        Frame,
+        Stamp
+    };
+    /// One of the handles: an axis (0 to 2) it goes along or about.
+    struct Grip
+    {
+        enum class Kind
+        {
+            None,
+            Axis,
+            /// Over the two axes that are not its own.
+            Level,
+            Ring,
+            Stretch,
+            /// The size as a whole.
+            Whole
+        };
+        Kind kind = Kind::None;
+        int axis = 0;
+        bool operator==(const Grip& o) const { return kind == o.kind && axis == o.axis; }
+    };
+    struct Lever
+    {
+        painted3d::Vec3 at;
+        painted3d::Vec3 axes[3];
+        /// How long they are, and how many units a pixel is there.
+        double reach = 1.0;
+        double pixel = 1.0;
     };
 
     painted3d::Camera view() const;
@@ -104,8 +177,30 @@ private:
 
     /// The ray through a point of the window, ahead by one.
     painted3d::Vec3 rayAt(const QPointF& at) const;
-    void pickUp(const QPointF& at);
+    void pickUp(const QPointF& at, Qt::KeyboardModifiers held);
     void carry(const QPointF& at, Qt::KeyboardModifiers held);
+    void pull(const QPointF& at, Qt::KeyboardModifiers held);
+    /// Where a point is in the window; false when it is behind the eye.
+    bool onScreen(const painted3d::Vec3& p, QPointF& at) const;
+    /// The nearest place along a ray that isn't on a model picked, or when
+    /// copies are stamped on one like it.
+    painted3d::Hit under(const painted3d::Vec3& from, const painted3d::Vec3& ray, double least) const;
+    bool isLikePicked(size_t item) const;
+    bool isLocked(size_t item) const;
+    bool isPicked(size_t item) const;
+    /// The foot of the models picked, that they are turned and sized about.
+    painted3d::Vec3 footOfPicked() const;
+    bool lever(Lever& out) const;
+    Grip gripAt(const QPointF& at) const;
+    double toStep(double value) const;
+    void stampAt(const QPointF& at);
+    void frame(const QPointF& at, bool add);
+    void hand(const std::vector<painted3d::Placement>& before);
+    void drawPicked(QPainter& painter) const;
+    void drawLever(QPainter& painter) const;
+    void drawGrid(QPainter& painter) const;
+    void drawStamps(QPainter& painter) const;
+    void line(QPainter& painter, const painted3d::Vec3& a, const painted3d::Vec3& b) const;
 
     /// The stroke in hand, as far as it has come.
     void handOverStroke() { _scene->changed(_scene->painting.strokeStart()); }
@@ -118,11 +213,31 @@ private:
     painted3d::Pose _pose;
     std::vector<Way> _ways;
 
-    /// The model being moved: where it stood and where it was taken hold of.
-    size_t _carried = 0;
-    painted3d::Placement _stood;
+    std::vector<size_t> _picked;
+    std::vector<size_t> _locked;
+    /// While they are moved: where they stood and where they were taken hold
+    /// of, by the surface, by the foot or by a handle.
+    std::vector<painted3d::Placement> _stood;
     painted3d::Vec3 _hold;
+    painted3d::Vec3 _foot;
     QPointF _heldAt;
+    size_t _touched = 0;
+    bool _adding = false;
+    Grip _grip;
+    Grip _hot;
+    Lever _lever;
+    double _along = 0.0;
+    double _turnedBy = 0.0;
+    /// What it comes to so far, to read beside the pointer.
+    QString _saying;
+    struct Stamp
+    {
+        fla::scene3d::Copy copy;
+        painted3d::Vec3 at;
+        double radius = 0.0;
+    };
+    std::vector<Stamp> _stamps;
+    std::mt19937 _chance{std::random_device{}()};
 
     Tool _tool = Tool::Paint;
     Drag _drag = Drag::None;

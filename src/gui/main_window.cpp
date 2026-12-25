@@ -29,6 +29,7 @@
 #include "autosave.h"
 #include "timeline_audio.h"
 #include "updater.h"
+#include "../paint3d/arrange.h"
 #include "../data/bitmap.h"
 #include "../data/bitmap_fill.h"
 #include "../data/radial_gradient.h"
@@ -7850,6 +7851,13 @@ void MainWindow::setupMenus()
     QAction* add3DModelAction = scene3DMenu->addAction("&Add Model to Scene...");
     add3DModelAction->setStatusTip("Another 3D model (glTF) in the current layer's scene, to place among the rest");
     connect(add3DModelAction, &QAction::triggered, this, &MainWindow::add3DModel);
+    QMenu* shape3DMenu = scene3DMenu->addMenu("Add &Shape");
+    for (int i = 0; i < painted3d::kShapes; ++i)
+    {
+        QAction* shapeAction = shape3DMenu->addAction(painted3d::shapeName(static_cast<painted3d::Shape>(i)));
+        shapeAction->setStatusTip("A plain shape to paint on, in the current layer's 3D scene or in a new one");
+        connect(shapeAction, &QAction::triggered, this, [this, i] { add3DShape(i); });
+    }
     QAction* paint3DAction = scene3DMenu->addAction("&Paint...");
     paint3DAction->setStatusTip("Turn the current layer's 3D model and paint brush strokes on it");
     connect(paint3DAction, &QAction::triggered, this, &MainWindow::paint3DScene);

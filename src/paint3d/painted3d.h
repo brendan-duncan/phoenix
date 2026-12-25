@@ -82,6 +82,8 @@ struct Placement
     double tilt = 0.0;
     double lean = 0.0;
     double scale = 1.0;
+    /// How many times longer than that it is along its own three axes.
+    Vec3 stretch{1.0, 1.0, 1.0};
     bool shown = true;
     /// The clip that plays, or -1; the frame it begins on, how fast it goes
     /// (1 as made, under 0 backward) and whether it goes round again.

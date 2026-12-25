@@ -28,6 +28,27 @@ public:
     /// Called at the end of every refresh().
     std::function<void()> refreshed;
 
+    /// What laying out a scene needs its owner for: adding one of the shapes
+    /// (painted3d::Shape) or a model from a file, and what is done to the
+    /// models picked. Without them there is no Place on the bar.
+    struct Layout
+    {
+        std::function<void(int shape)> addShape;
+        std::function<void()> addModel;
+        std::function<void()> duplicate;
+        std::function<void()> join;
+        std::function<void()> separate;
+        std::function<void()> remove;
+        std::function<void()> hide;
+        /// Locks them, or with false unlocks all there are.
+        std::function<void(bool on)> lock;
+    };
+    void setLayout3D(Layout layout);
+    /// Sets the grid's step to suit the scene.
+    void fitStep();
+    /// Goes to placing models.
+    void startPlacing() { setTool(Paint3DCanvas::Tool::Place); }
+
     Paint3DCanvas* canvas() const { return _canvas; }
     QToolBar* toolBar() const { return _bar; }
     /// A button on the bar, before \a before or at its end.
@@ -48,6 +69,9 @@ private:
     QSlider* slider(const QString& name, const QString& tip, int least, int most, int value, const std::function<void(int)>& run);
     QCheckBox* check(const QString& text, const QString& tip, bool on, const std::function<void(bool)>& run);
     void setTool(Paint3DCanvas::Tool tool);
+    void setHandles(Paint3DCanvas::Handles handles);
+    /// Has a key work only while models are placed.
+    QAction* placingKey(const QKeySequence& key, const std::function<void()>& run);
     void chooseColor();
 
     Paint3DCanvas* _canvas = nullptr;
@@ -56,6 +80,17 @@ private:
     QAction* _erase = nullptr;
     QAction* _place = nullptr;
     std::vector<QAction*> _placing;
+    /// The brush's things on the bar, which make room for them.
+    std::vector<QAction*> _brushes;
+    Layout _layout3D;
+    QAction* _stamp = nullptr;
+    QAction* _handles[3] = {};
+    QAction* _spacing = nullptr;
+    QAction* _vary = nullptr;
+    /// Those that need models picked, and what they need of them.
+    std::vector<QAction*> _needPicked;
+    QCheckBox* _snap = nullptr;
+    class QDoubleSpinBox* _step = nullptr;
     class QLabel* _hint = nullptr;
     QAction* _undo = nullptr;
     QAction* _redo = nullptr;

@@ -28,6 +28,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialog>
@@ -185,6 +186,11 @@ void answer(QWidget* dialog, const Answer& answer, QStringList& problems, StageR
         const QString label = pair.section('=', 0, 0);
         const QString value = pair.section('=', 1);
         bool done = false;
+        if (auto* colors = qobject_cast<QColorDialog*>(dialog); colors && label.compare("color", Qt::CaseInsensitive) == 0)
+        {
+            colors->setCurrentColor(QColor(value));
+            done = true;
+        }
         for (QFormLayout* form : dialog->findChildren<QFormLayout*>())
         {
             for (int row = 0; row < form->rowCount() && !done; ++row)
@@ -557,6 +563,15 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             if (!action)
                 return fail("no such menu command");
             action->trigger();
+        }
+        else if (step == "target" && first.startsWith("action:"))
+        {
+            // A command by its object's name, in whichever window it is.
+            QAction* action = window.findChild<QAction*>(first.mid(7));
+            if (!action || !action->isEnabled())
+                return fail("no such command, or it is off");
+            action->trigger();
+            pump(60);
         }
         else if (step == "target")
         {

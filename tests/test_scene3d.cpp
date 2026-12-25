@@ -1317,3 +1317,282 @@ TEST(scene3d_pins_are_kept_in_phoenix_documents_only)
     scene3d::setPin(art->extraAttributes, &pin);
     CHECK(scene3d::pinnedAt(*made.document, *art, 0).transform.m11 == 1.0);
 }
+
+// Laying out ----------------------------------------------------------------
+
+namespace {
+
+/// The scene as its layer shows it on a frame, as a picture.
+Picture shownOn(Made& made, double frame)
+{
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, frame, 24.0));
+    const Camera view = scene3d::shotAt(*made.layer, frame).camera(320, 180);
+    const Color paper{1.0f, 1.0f, 1.0f};
+    return rasterize(render(*made.scene->model, made.scene->painting.strokes(), view, {}), 320, 180, &paper);
+}
+
+/// How many pixels of two pictures are not nearly the same.
+int apart(const Picture& a, const Picture& b)
+{
+    int count = 0;
+    for (size_t i = 0; i < a.rgba.size() && i < b.rgba.size(); i += 4)
+        count += std::abs(a.rgba[i] - b.rgba[i]) + std::abs(a.rgba[i + 1] - b.rgba[i + 1]) + std::abs(a.rgba[i + 2] - b.rgba[i + 2]) > 24;
+    return count;
+}
+
+size_t strokesOn(const Made& made, size_t item)
+{
+    size_t count = 0;
+    for (const SurfaceStroke& stroke : made.scene->painting.strokes())
+        count += !stroke.hidden && made.scene->model->itemOf(stroke.part) == item;
+    return count;
+}
+
+/// All that is kept of the scene and its layer.
+std::string kept(const Made& made)
+{
+    std::string all = encodeModel(*made.scene->model) + encodePainting(made.scene->painting.strokes(), 0);
+    for (const auto& entry : made.layer->extraAttributes)
+        all += entry.first + "=" + entry.second + "\n";
+    for (const fla::Frame* frame : made.layer->frames)
+        for (const auto& entry : frame->extraAttributes)
+            all += std::to_string(frame->index) + entry.first + "=" + entry.second + "\n";
+    return all;
+}
+
+} // namespace
+
+TEST(scene3d_shapes_face_outward_and_stand_on_their_foot)
+{
+    for (int i = 0; i < kShapes; ++i)
+    {
+        const Shape kind = static_cast<Shape>(i);
+        const Model shape = shapeModel(kind, 4.0);
+        const Bounds box = shape.bounds();
+        CLOSE(box.high.x - box.low.x, 4.0, 1e-5);
+        CLOSE(box.high.x + box.low.x, 0.0, 1e-5);
+        if (kind != Shape::Sky)
+            CLOSE(box.low.y, 0.0, 1e-5);
+        // Seen from all round, and the sky from inside.
+        int seen = 0;
+        for (int k = 0; k < 12; ++k)
+        {
+            const double angle = k * 0.5236 + 0.05;
+            const Vec3 out{std::sin(angle), 0.45, std::cos(angle)};
+            const Vec3 middle = mix(box.low, box.high, 0.5) + Vec3{0.03, -0.3, 0.01};
+            const Vec3 aim = kind == Shape::Ring ? Vec3{1.8 * std::sin(angle), 0.2, 1.8 * std::cos(angle)} : middle;
+            const Vec3 eye = kind == Shape::Sky ? Vec3{0.0, 0.5, 0.0} : aim + out * 20.0;
+            seen += shape.raycast(eye, kind == Shape::Sky ? out : out * -1.0, 0.0, 1e3, -1, true).found;
+        }
+        CHECK(seen == 12);
+        // A closed one has as much facing one way as the other.
+        if (kind != Shape::Plane && kind != Shape::Sky)
+        {
+            Vec3 sum;
+            for (const Triangle& t : shape.triangles)
+                sum = sum + cross(shape.positions[t.b] - shape.positions[t.a], shape.positions[t.c] - shape.positions[t.a]);
+            CLOSE(length(sum), 0.0, 1e-4);
+        }
+    }
+}
+
+TEST(scene3d_a_placement_turns_about_any_axis)
+{
+    Placement place;
+    place.at = {3.0, 1.0, -2.0};
+    place.turn = 750.0;
+    place.tilt = 20.0;
+    place.lean = -35.0;
+    place.scale = 1.5;
+    place.stretch = {1.0, 2.0, 0.5};
+    const Vec3 pivot{1.0, 0.5, 0.0};
+    const Vec3 axis = normalized({0.3, 0.8, -0.5});
+    const Placement turnedOnce = rotated(place, pivot, axis, 70.0);
+    CHECK(std::fabs(turnedOnce.turn - place.turn) < 181.0);
+    // Points keep their distance from the pivot and from each other, and
+    // turning back brings them home.
+    const Vec3 point{0.7, -0.4, 1.1};
+    const Vec3 was = placed(place).map(point);
+    CLOSE(length(placed(turnedOnce).map(point) - pivot), length(was - pivot), 1e-6);
+    CLOSE(dot(placed(turnedOnce).map(point) - pivot, axis), dot(was - pivot, axis), 1e-6);
+    CLOSE(length(placed(rotated(turnedOnce, pivot, axis, -70.0)).map(point) - was), 0.0, 1e-5);
+    CLOSE(length(placed(resized(place, pivot, 2.0)).map(point) - (pivot + (was - pivot) * 2.0)), 0.0, 1e-9);
+    // Straight up is no trouble.
+    const Placement up = rotated(Placement(), {}, {1.0, 0.0, 0.0}, -90.0);
+    CLOSE(length(placed(up).map({0.0, 0.0, 1.0}) - Vec3{0.0, 1.0, 0.0}), 0.0, 1e-6);
+}
+
+TEST(scene3d_a_stretch_is_kept_and_tweened)
+{
+    Made made;
+    const Model& model = *made.scene->model;
+    Placement wall = model.items[0].home;
+    wall.stretch = {4.0, 1.0, 0.25};
+    scene3d::setPlacement(made.layer->extraAttributes, 0, wall);
+    CHECK(scene3d::placementOf(*made.layer, model, 0) == wall);
+    scene3d::keyModel(made.stack, *made.layer, model, 0, 0);
+    Placement plain = wall;
+    plain.stretch = {1.0, 1.0, 1.0};
+    scene3d::place(made.stack, *made.layer, model, 0, 12, plain);
+    CHECK(scene3d::placementAt(*made.layer, model, 0, 0) == wall);
+    CLOSE(scene3d::placementAt(*made.layer, model, 0, 6).stretch.x, 2.0, 1e-6);
+    CLOSE(scene3d::placementAt(*made.layer, model, 0, 12).stretch.z, 1.0, 1e-9);
+    made.scene->model->pose(scene3d::poseAt(*made.layer, model, 0, 24.0));
+    const Bounds box = made.scene->model->bounds();
+    CLOSE(box.high.x - box.low.x, 32.0, 1e-4);
+    CLOSE(box.high.z - box.low.z, 2.0, 1e-4);
+}
+
+TEST(scene3d_copies_have_the_paint_and_the_keyframes)
+{
+    Made made;
+    made.paint(90.0);
+    made.paint(100.0);
+    const std::string before = kept(made);
+    const size_t strokes = strokesOn(made, 0);
+    CHECK(strokes > 0);
+    scene3d::keyModel(made.stack, *made.layer, *made.scene->model, 0, 0);
+    Placement there = scene3d::placementAt(*made.layer, *made.scene->model, 0, 0);
+    there.at.x += 5.0;
+    scene3d::place(made.stack, *made.layer, *made.scene->model, 0, 12, there);
+    const std::string moving = kept(made);
+
+    const std::vector<size_t> copies = scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {0.0, 0.0, 9.0}}, {0, {0.0, 0.0, 18.0}, 90.0, 2.0}});
+    CHECK((copies == std::vector<size_t>{1, 2}));
+    const Model& model = *made.scene->model;
+    CHECK(strokesOn(made, 0) == strokes && strokesOn(made, 1) == strokes && strokesOn(made, 2) == strokes);
+    CHECK(model.items[1].name != model.items[2].name && model.materials.size() == 1);
+    for (const double frame : {0.0, 7.0, 12.0})
+    {
+        const Vec3 one = scene3d::placementAt(*made.layer, model, 0, frame).at;
+        CLOSE(length(scene3d::placementAt(*made.layer, model, 1, frame).at - one - Vec3{0.0, 0.0, 9.0}), 0.0, 1e-6);
+        const Placement two = scene3d::placementAt(*made.layer, model, 2, frame);
+        CLOSE(two.at.z - one.z, 18.0, 1e-6);
+        CLOSE(two.scale, 2.0, 1e-9);
+        CLOSE(two.turn, 90.0, 1e-9);
+    }
+    // Paint after it, then all the way back and forth.
+    made.paint(95.0);
+    const std::string after = kept(made);
+    made.stack.undo();
+    made.stack.undo();
+    CHECK(kept(made) == moving);
+    made.stack.undo();
+    made.stack.undo();
+    CHECK(kept(made) == before);
+    for (int i = 0; i < 4; ++i)
+        made.stack.redo();
+    CHECK(kept(made) == after);
+
+    std::string error;
+    const std::string path = (folder() / "copies.phx").string();
+    CHECK(phx::save(*made.document, path, {}, error));
+    std::string warning;
+    bool readOnly = false;
+    std::unique_ptr<fla::FLADocument> opened(phx::load(path, error, warning, readOnly));
+    CHECK(opened && opened->document);
+    if (!opened || !opened->document)
+        return;
+    const scene3d::ScenePtr scene = scene3d::find(*opened->document, *opened->document->timelines[0]->layers[0]);
+    CHECK(scene && same(scene->painting.strokes(), made.scene->painting.strokes()) && scene->model->items.size() == 3);
+}
+
+TEST(scene3d_a_model_is_taken_out_for_good)
+{
+    Made made;
+    made.paint(90.0);
+    // One behind the camera and one far to the side.
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {0.0, 0.0, 90.0}}, {0, {30.0, 0.0, 0.0}}});
+    scene3d::keyModel(made.stack, *made.layer, *made.scene->model, 1, 6);
+    auto* art = new fla::Layer(made.timeline);
+    art->name = "art";
+    made.stack.push(fla::CommandPtr(new fla::AddLayerCommand(made.timeline, 0, art, "Layer")));
+    const uint32_t each = static_cast<uint32_t>(made.scene->model->triangles.size()) / 3;
+    scene3d::Pin pin;
+    pin.layer = made.layer->name;
+    pin.onModel = true;
+    pin.triangle = each * 2 + 3;
+    pin.u = pin.v = 0.25;
+    scene3d::setPin(art->extraAttributes, &pin);
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, 0, 24.0));
+    const std::string before = kept(made);
+    const Picture was = shownOn(made, 0);
+
+    CHECK(!scene3d::remove(made.stack, *made.document, made.scene, {0, 1, 2}));
+    CHECK(scene3d::remove(made.stack, *made.document, made.scene, {1}));
+    const Model& model = *made.scene->model;
+    CHECK(model.items.size() == 3 && !present(model.items[1]) && model.triangles.size() == each * 2);
+    CHECK(strokesOn(made, 1) == 0 && strokesOn(made, 2) == strokesOn(made, 0) && strokesOn(made, 0) > 0);
+    CHECK(!scene3d::modelKeyed(*made.layer, 1) && !frameOn(*made.layer, 6));
+    CHECK(apart(shownOn(made, 0), was) == 0);
+    scene3d::Pin now;
+    CHECK(scene3d::pinOf(*art, now) && now.onModel && now.triangle == each + 3);
+    // What is pinned to one that goes stays where it was.
+    const Triangle t = model.triangles[now.triangle];
+    const Vec3 at = model.positions[t.a] + (model.positions[t.b] - model.positions[t.a]) * 0.25 + (model.positions[t.c] - model.positions[t.a]) * 0.25;
+    CHECK(scene3d::remove(made.stack, *made.document, made.scene, {2}));
+    CHECK(scene3d::pinOf(*art, now) && !now.onModel);
+    CLOSE(length(now.at - at), 0.0, 1e-5);
+    std::string error;
+    Model read;
+    CHECK(decodeModel(encodeModel(*made.scene->model), read, error) && read.items.size() == 3);
+    const std::string after = kept(made);
+    made.stack.undo();
+    made.stack.undo();
+    CHECK(kept(made) == before);
+    CHECK(scene3d::pinOf(*art, now) && now.triangle == pin.triangle);
+    CHECK(apart(shownOn(made, 0), was) == 0);
+    made.stack.redo();
+    made.stack.redo();
+    CHECK(kept(made) == after);
+}
+
+TEST(scene3d_models_are_joined_and_parted_as_they_look)
+{
+    Made made;
+    made.paint(90.0);
+    made.paint(70.0);
+    // Two of them, stretched and turned.
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {1.0, 0.3, 2.0}, 25.0, 0.7}});
+    Placement place = scene3d::placementOf(*made.layer, *made.scene->model, 1);
+    place.tilt = 15.0;
+    place.scale = 0.8;
+    place.stretch = {1.0, 1.4, 1.4};
+    scene3d::setPlacement(made.layer->extraAttributes, 1, place);
+    const Picture was = shownOn(made, 0);
+    const std::string before = kept(made);
+    const size_t strokes = strokesOn(made, 0) + strokesOn(made, 1);
+
+    const std::vector<size_t> one = scene3d::join(made.stack, *made.document, made.scene, {0, 1});
+    CHECK(one == std::vector<size_t>{2});
+    CHECK(made.scene->model->items[2].partCount == 4 && strokesOn(made, 2) == strokes);
+    CHECK(apart(shownOn(made, 0), was) < 40);
+    const std::vector<size_t> four = scene3d::separate(made.stack, *made.document, made.scene, 2);
+    CHECK((four == std::vector<size_t>{3, 4, 5, 6}));
+    CHECK(made.scene->model->items[4].name == "house" && made.scene->model->items[6].name == "house 2");
+    CHECK(apart(shownOn(made, 0), was) < 40);
+    CLOSE(scene3d::footOf(*made.scene->model, 5).y, 0.0, 1e-5);
+    made.stack.undo();
+    made.stack.undo();
+    CHECK(kept(made) == before);
+    // Not what is moved over time, nor what has only one object.
+    CHECK(scene3d::separate(made.stack, *made.document, made.scene, 7).empty());
+    scene3d::keyModel(made.stack, *made.layer, *made.scene->model, 1, 0);
+    CHECK(!scene3d::canRegroup(*made.document, *made.scene, 1) && scene3d::join(made.stack, *made.document, made.scene, {0, 1}).empty());
+}
+
+TEST(scene3d_locks_go_with_their_model)
+{
+    Made made;
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {9.0, 0.0, 0.0}}});
+    scene3d::setModelLocked(made.layer->extraAttributes, 1, true);
+    Placement moved = scene3d::placementOf(*made.layer, *made.scene->model, 1);
+    moved.at.x += 1.0;
+    scene3d::setPlacement(made.layer->extraAttributes, 1, moved);
+    CHECK(scene3d::modelLocked(*made.layer, 1) && !scene3d::modelLocked(*made.layer, 0));
+    CHECK(scene3d::placementOf(*made.layer, *made.scene->model, 1) == moved);
+    CHECK(scene3d::remove(made.stack, *made.document, made.scene, {1}));
+    CHECK(!scene3d::modelLocked(*made.layer, 1));
+    made.stack.undo();
+    CHECK(scene3d::modelLocked(*made.layer, 1));
+}

@@ -80,6 +80,15 @@ class PopupPalette;
 class HintBubble;
 class StartDialog;
 
+namespace painted3d {
+class Model;
+struct Vec3;
+}
+namespace fla::scene3d {
+class Scene;
+struct Copy;
+}
+
 class MainWindow : public QMainWindow
 {
     Q_OBJECT
@@ -441,6 +450,21 @@ private slots:
     /// own when the current layer has none.
     void add3DModel();
     bool import3DModel(const QString& path, QString& error);
+    /// One of the plain shapes (painted3d::Shape), in the current layer's
+    /// scene, or \a painting in the painting window's, or in a new one.
+    void add3DShape(int shape, bool painting = false);
+    bool new3DScene(painted3d::Model model, const QString& base, QString& error);
+    /// Laying out the scene in the painting window: what is done there to
+    /// the models picked.
+    painted3d::Vec3 middleOf3DView(const fla::Layer& layer, fla::scene3d::Scene& scene, double& view) const;
+    void added3DModels(const std::vector<size_t>& items);
+    std::shared_ptr<fla::scene3d::Scene> laidOut3DScene();
+    void duplicate3DModels();
+    void stamp3DModels(const std::vector<fla::scene3d::Copy>& copies);
+    void regroup3DModels(bool join);
+    void delete3DModels();
+    void hide3DModels();
+    void lock3DModels(bool on);
     /// The current layer when it shows a 3D scene, or null.
     fla::Layer* currentScene3DLayer() const;
     /// The painting window's view from the camera, and the camera from it.
@@ -879,6 +903,8 @@ private:
     QPointer<BrushPropertiesDialog> _brushProperties;
     QPointer<class Paint3DWindow> _paint3D;
     fla::Layer* _paint3DLayer = nullptr;
+    /// The last models duplicated there, each with its copy.
+    std::vector<std::pair<size_t, size_t>> _copied3D;
     /// Window > Render Queue, made when first asked for and kept.
     QPointer<class RenderQueue> _renderQueue;
     QPointer<class CommandPalette> _commandPalette;

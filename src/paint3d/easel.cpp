@@ -467,6 +467,83 @@ bool Painting::colorAt(const Camera& view, double x, double y, Color& color) con
     return hit.found;
 }
 
+void Painting::arrange(std::vector<SurfaceStroke> added, Gone gone)
+{
+    finish();
+    Step step;
+    step.added = added.size();
+    std::vector<SurfaceStroke>& strokes = own();
+    std::move(added.begin(), added.end(), std::back_inserter(strokes));
+    step.gone = std::move(gone);
+    takeOut(step);
+    did(std::move(step));
+}
+
+/// Leaves out the strokes on what is gone, and gives the rest their new
+/// numbers.
+void Painting::takeOut(Step& step)
+{
+    const Gone& gone = step.gone;
+    if (gone.parts.empty())
+        return;
+    std::vector<SurfaceStroke>& strokes = own();
+    size_t kept = 0;
+    for (size_t i = 0; i < strokes.size(); ++i)
+    {
+        SurfaceStroke& stroke = strokes[i];
+        const int64_t part = Gone::after(gone.parts, stroke.part);
+        if (part < 0)
+        {
+            step.taken.emplace_back(i, std::move(stroke));
+            continue;
+        }
+        const auto lost = [&](const SurfaceDab& dab) { return Gone::after(gone.triangles, dab.triangle) < 0; };
+        if (std::any_of(stroke.dabs.begin(), stroke.dabs.end(), lost))
+        {
+            step.cut.emplace_back(kept, stroke);
+            std::erase_if(stroke.dabs, lost);
+        }
+        stroke.part = static_cast<uint32_t>(part);
+        for (SurfaceDab& dab : stroke.dabs)
+            dab.triangle = static_cast<uint32_t>(Gone::after(gone.triangles, dab.triangle));
+        if (kept != i)
+            strokes[kept] = std::move(stroke);
+        ++kept;
+    }
+    strokes.resize(kept);
+}
+
+void Painting::putBack(Step& step)
+{
+    const Gone& gone = step.gone;
+    if (gone.parts.empty())
+        return;
+    std::vector<SurfaceStroke>& strokes = own();
+    for (SurfaceStroke& stroke : strokes)
+    {
+        stroke.part = Gone::before(gone.parts, stroke.part);
+        for (SurfaceDab& dab : stroke.dabs)
+            dab.triangle = Gone::before(gone.triangles, dab.triangle);
+    }
+    for (auto& [i, stroke] : step.cut)
+        strokes[i] = std::move(stroke);
+    step.cut.clear();
+    // Those taken say where they were among all of them.
+    std::vector<SurfaceStroke> all;
+    all.reserve(strokes.size() + step.taken.size());
+    size_t next = 0;
+    for (auto& [i, stroke] : step.taken)
+    {
+        while (all.size() < i)
+            all.push_back(std::move(strokes[next++]));
+        all.push_back(std::move(stroke));
+    }
+    while (next < strokes.size())
+        all.push_back(std::move(strokes[next++]));
+    step.taken.clear();
+    strokes = std::move(all);
+}
+
 void Painting::did(Step step)
 {
     // What was undone can't come back now, nor can the state it was saved in
@@ -484,6 +561,7 @@ size_t Painting::undo()
     if (!canUndo())
         return _strokes->size();
     Step& step = _steps[--_done];
+    putBack(step);
     std::vector<SurfaceStroke>& strokes = own();
     size_t first = strokes.size();
     if (step.added > 0)
@@ -497,7 +575,7 @@ size_t Painting::undo()
         strokes[i].hidden = false;
         first = std::min(first, i);
     }
-    return first;
+    return step.gone.parts.empty() ? first : 0;
 }
 
 size_t Painting::redo()
@@ -515,7 +593,8 @@ size_t Painting::redo()
         strokes[i].hidden = true;
         first = std::min(first, i);
     }
-    return first;
+    takeOut(step);
+    return step.gone.parts.empty() ? first : 0;
 }
 
 // Files --------------------------------------------------------------------

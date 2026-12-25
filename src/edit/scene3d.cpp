@@ -170,12 +170,51 @@ void setRecord(Attributes& attributes, size_t item, char kind, const std::string
             attributes.end());
 }
 
+/// How a model is stretched, for the end of a record: nothing when it isn't.
+std::string stretchText(const painted3d::Vec3& stretch)
+{
+    if (stretch == painted3d::Vec3{1.0, 1.0, 1.0})
+        return {};
+    char buffer[80];
+    std::snprintf(buffer, sizeof(buffer), " %.7g %.7g %.7g", stretch.x, stretch.y, stretch.z);
+    return buffer;
+}
+
+bool stretchSound(const painted3d::Vec3& stretch)
+{
+    for (const double v : {stretch.x, stretch.y, stretch.z})
+        if (!(v > 0.0) || !(v < 1e9))
+            return false;
+    return true;
+}
+
+/// Takes away all that is said of a model.
+void forget(Attributes& attributes, size_t item)
+{
+    const std::string* held = attribute(attributes, kItems);
+    if (!held)
+        return;
+    const std::string start = std::to_string(item) + ' ';
+    std::string all;
+    for (size_t at = 0; at < held->size();)
+    {
+        const size_t end = std::min(held->find(';', at), held->size());
+        if (end > at && held->compare(at, start.size(), start) != 0)
+            all += (all.empty() ? "" : ";") + held->substr(at, end - at);
+        at = end + 1;
+    }
+    if (!all.empty())
+        put(attributes, kItems, all);
+    else
+        std::erase_if(attributes, [](const auto& entry) { return entry.first == kItems; });
+}
+
 void setKey(Attributes& attributes, size_t item, const ModelKey& key)
 {
     const painted3d::Placement& p = key.place;
-    char buffer[300];
-    std::snprintf(buffer, sizeof(buffer), "%.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.5g", p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean,
-        p.scale, p.shown ? 1 : 0, key.moves ? 1 : 0, key.ease);
+    char buffer[400];
+    std::snprintf(buffer, sizeof(buffer), "%.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.5g%s", p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean,
+        p.scale, p.shown ? 1 : 0, key.moves ? 1 : 0, key.ease, stretchText(p.stretch).c_str());
     setRecord(attributes, item, 'm', buffer);
 }
 
@@ -213,7 +252,8 @@ bool clipOf(const Frame& frame, size_t item, painted3d::Placement& out)
 /// Whether two stand alike, whatever they play, and the other way about.
 bool standAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 {
-    return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale && a.shown == b.shown;
+    return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale && a.stretch == b.stretch
+        && a.shown == b.shown;
 }
 bool playAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 {
@@ -259,10 +299,11 @@ size_t keyAt(const Keys& keys, double frame)
 /// Where a model is on its way from a keyframe to the next.
 painted3d::Placement along(const Keys& keys, size_t k, double frame)
 {
-    constexpr size_t kMoved = 7;
+    constexpr size_t kMoved = 10;
     const auto valuesOf = [&](size_t i, double (&out)[kMoved]) {
         const painted3d::Placement& p = keys[i].second.place;
-        const double all[kMoved] = {p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean, std::log(p.scale)};
+        const double all[kMoved] = {p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean, std::log(p.scale), std::log(p.stretch.x),
+            std::log(p.stretch.y), std::log(p.stretch.z)};
         std::copy(std::begin(all), std::end(all), out);
     };
     double before[kMoved] = {};
@@ -289,6 +330,7 @@ painted3d::Placement along(const Keys& keys, size_t k, double frame)
     place.tilt = at[4];
     place.lean = at[5];
     place.scale = std::exp(at[6]);
+    place.stretch = {std::exp(at[7]), std::exp(at[8]), std::exp(at[9])};
     return place;
 }
 
@@ -394,6 +436,17 @@ LazyBytes modelBytes(const std::shared_ptr<const painted3d::Model>& held)
         const std::string bytes = painted3d::encodeModel(*held);
         return std::vector<uint8_t>(bytes.begin(), bytes.end());
     });
+}
+
+/// Has a scene go on with \a model, in the document's files as well.
+void take(Document& document, Scene& scene, const std::shared_ptr<painted3d::Model>& model)
+{
+    scene.take(model);
+    if (auto* file = fileOf(document, "bin/" + scene.name + kModelEnd))
+        file->second = modelBytes(model);
+    // It says how many triangles it is for.
+    if (auto* file = fileOf(document, "bin/" + scene.name + kPaintEnd))
+        file->second = paintBytes(scene);
 }
 
 std::string_view text(const std::vector<uint8_t>& bytes)
@@ -710,25 +763,31 @@ painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& mod
 {
     painted3d::Placement placement = item < model.items.size() ? model.items[item].home : painted3d::Placement();
     const std::string* held = attribute(layer.extraAttributes, kItems);
+    const std::string start = std::to_string(item) + ' ';
     // Each as its number and what is said of it, a semicolon between.
     for (size_t at = 0; held && at < held->size();)
     {
         const size_t end = std::min(held->find(';', at), held->size());
-        const std::string one = held->substr(at, end - at);
+        // Another's is passed over before it is read: there may be hundreds.
+        const bool its = held->compare(at, start.size(), start) == 0;
+        const std::string one = its ? held->substr(at, end - at) : std::string();
         at = end + 1;
+        if (!its)
+            continue;
         unsigned number = 0;
         painted3d::Placement given;
         int shown = 1;
         int loop = 1;
         int byGround = 0;
-        if (std::sscanf(one.c_str(), "%u %lf %lf %lf %lf %lf %lf %lf %d %d %lf %lf %d %d", &number, &given.at.x, &given.at.y, &given.at.z,
-                &given.turn, &given.tilt, &given.lean, &given.scale, &shown, &given.clip, &given.start, &given.speed, &loop, &byGround) < 13
+        if (std::sscanf(one.c_str(), "%u %lf %lf %lf %lf %lf %lf %lf %d %d %lf %lf %d %d %lf %lf %lf", &number, &given.at.x, &given.at.y, &given.at.z,
+                &given.turn, &given.tilt, &given.lean, &given.scale, &shown, &given.clip, &given.start, &given.speed, &loop, &byGround,
+                &given.stretch.x, &given.stretch.y, &given.stretch.z) < 13
             || number != item)
             continue;
         given.shown = shown != 0;
         given.loop = loop != 0;
         given.byGround = byGround != 0;
-        bool sound = given.scale > 0.0;
+        bool sound = given.scale > 0.0 && stretchSound(given.stretch);
         for (const double v : {given.at.x, given.at.y, given.at.z, given.turn, given.tilt, given.lean, given.scale, given.start, given.speed})
             sound = sound && std::isfinite(v) && std::fabs(v) < 1e9;
         if (sound)
@@ -739,11 +798,12 @@ painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& mod
 
 void setPlacement(Attributes& attributes, size_t item, const painted3d::Placement& placement)
 {
-    char buffer[400];
-    std::snprintf(buffer, sizeof(buffer), "%u %.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.7g %.7g %d%s", static_cast<unsigned>(item),
+    char buffer[500];
+    const std::string stretched = stretchText(placement.stretch);
+    std::snprintf(buffer, sizeof(buffer), "%u %.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.7g %.7g %d%s%s", static_cast<unsigned>(item),
         placement.at.x, placement.at.y, placement.at.z, placement.turn, placement.tilt, placement.lean, placement.scale,
         placement.shown ? 1 : 0, placement.clip, placement.start, placement.speed, placement.loop ? 1 : 0,
-        placement.byGround ? " 1" : "");
+        placement.byGround ? " 1" : stretched.empty() ? "" : " 0", stretched.c_str());
     const std::string* held = attribute(attributes, kItems);
     std::string all;
     const std::string start = std::to_string(item) + " ";
@@ -765,8 +825,8 @@ bool modelKeyOf(const Frame& frame, size_t item, ModelKey& key)
     painted3d::Placement& p = given.place;
     int shown = 1;
     int moves = 1;
-    if (!held || std::sscanf(held, "%lf %lf %lf %lf %lf %lf %lf %d %d %lf", &p.at.x, &p.at.y, &p.at.z, &p.turn, &p.tilt, &p.lean, &p.scale,
-                    &shown, &moves, &given.ease) != 10 || !(p.scale > 0.0))
+    if (!held || std::sscanf(held, "%lf %lf %lf %lf %lf %lf %lf %d %d %lf %lf %lf %lf", &p.at.x, &p.at.y, &p.at.z, &p.turn, &p.tilt, &p.lean, &p.scale,
+                    &shown, &moves, &given.ease, &p.stretch.x, &p.stretch.y, &p.stretch.z) < 10 || !(p.scale > 0.0) || !stretchSound(p.stretch))
         return false;
     for (const double v : {p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean, p.scale, given.ease})
         if (!(std::fabs(v) < 1e9))
@@ -817,6 +877,16 @@ bool facesItsWay(const Layer& layer, size_t item)
 void setFacesItsWay(Attributes& attributes, size_t item, bool on)
 {
     setRecord(attributes, item, 'f', on ? "1" : "");
+}
+
+bool modelLocked(const Layer& layer, size_t item)
+{
+    return recordIn(layer.extraAttributes, item, 'l') != nullptr;
+}
+
+void setModelLocked(Attributes& attributes, size_t item, bool on)
+{
+    setRecord(attributes, item, 'l', on ? "1" : "");
 }
 
 double headingAt(const Layer& layer, size_t item, double frame)
@@ -904,6 +974,14 @@ void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, 
     }
     if (whole != placementOf(layer, model, item))
         setLayer(commands, layer, item, whole, name);
+    commands.endMacro();
+}
+
+void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, int frame, const Placements& to, const char* name)
+{
+    commands.beginMacro(name);
+    for (const auto& [item, placement] : to)
+        place(commands, layer, model, item, frame, placement, name);
     commands.endMacro();
 }
 
@@ -1066,7 +1144,8 @@ struct Travel
         const painted3d::Placement b = along(keys, k, to);
         const painted3d::Vec3 gone = b.at - a.at;
         const double far = std::hypot(gone.x, gone.z);
-        const double each = std::hypot(ground.x, ground.z) * unit * (a.scale + b.scale) * 0.5;
+        const double each = std::hypot(ground.x * (a.stretch.x + b.stretch.x), ground.z * (a.stretch.z + b.stretch.z)) * unit
+            * (a.scale + b.scale) * 0.25;
         if (!(far > 0.0) || !(each > 0.0))
             return 0.0;
         // Going the other way from where the feet take it, it walks backward.
@@ -1545,24 +1624,47 @@ bool isSceneAttribute(const std::string& name)
     return name.rfind(kScene, 0) == 0;
 }
 
+namespace {
+
+template <typename Visit>
+void eachLayer(const Document& document, const Visit& visit)
+{
+    const auto over = [&](const auto& timelines) {
+        for (const Timeline* timeline : timelines)
+            for (Layer* layer : timeline ? timeline->layers : std::vector<Layer*>())
+                if (layer)
+                    visit(*layer);
+    };
+    over(document.timelines);
+    if (document.symbolList)
+        for (const Symbol* symbol : document.symbolList->symbols)
+            if (symbol)
+                over(symbol->timelines);
+}
+
+} // namespace
+
+std::vector<Layer*> layersOf(const Document& document, const Scene& scene)
+{
+    std::vector<Layer*> layers;
+    eachLayer(document, [&](Layer& layer) {
+        if (nameOf(layer) == scene.name)
+            layers.push_back(&layer);
+    });
+    return layers;
+}
+
 void dropUnused(Document& document)
 {
     auto& files = document.extraFiles;
     if (std::none_of(files.begin(), files.end(), [](const auto& file) { return isSceneFile(file.first); }))
         return;
     std::set<std::string> shown;
-    const auto note = [&](const std::vector<Timeline*>& timelines) {
-        for (const Timeline* timeline : timelines)
-            for (const Layer* layer : timeline ? timeline->layers : std::vector<Layer*>())
-                if (layer && isScene(*layer))
-                    for (const char* end : {kModelEnd, kPaintEnd})
-                        shown.insert("bin/" + nameOf(*layer) + end);
-    };
-    note({document.timelines.begin(), document.timelines.end()});
-    if (document.symbolList)
-        for (const Symbol* symbol : document.symbolList->symbols)
-            if (symbol)
-                note({symbol->timelines.begin(), symbol->timelines.end()});
+    eachLayer(document, [&](const Layer& layer) {
+        if (isScene(layer))
+            for (const char* end : {kModelEnd, kPaintEnd})
+                shown.insert("bin/" + nameOf(layer) + end);
+    });
     files.erase(std::remove_if(files.begin(), files.end(),
                     [&](const auto& file) { return isSceneFile(file.first) && !shown.count(file.first); }),
         files.end());
@@ -1633,6 +1735,279 @@ std::shared_ptr<painted3d::Model> withModel(const Scene& scene, const painted3d:
     return asRead(painted3d::joined(*scene.model, added, home), error);
 }
 
+painted3d::Vec3 footOf(const painted3d::Model& model, size_t item)
+{
+    const painted3d::Item& one = model.items[item];
+    painted3d::Bounds box;
+    for (uint32_t i = one.firstPosition; i < one.firstPosition + one.positionCount; ++i)
+        box.add(model.atRest()[i]);
+    if (box.low.x > box.high.x)
+        return {};
+    return {(box.low.x + box.high.x) * 0.5, box.low.y, (box.low.z + box.high.z) * 0.5};
+}
+
+std::string freeName(const painted3d::Model& model, const std::string& name)
+{
+    std::set<std::string> taken;
+    for (const painted3d::Item& item : model.items)
+        if (painted3d::present(item))
+            taken.insert(item.name);
+    std::string base = name.empty() ? "Model" : name;
+    if (!taken.count(base))
+        return base;
+    // A number there is already counts on.
+    size_t end = base.size();
+    while (end > 0 && std::isdigit(static_cast<unsigned char>(base[end - 1])))
+        --end;
+    if (end > 1 && end < base.size() && base[end - 1] == ' ')
+        base.resize(end - 1);
+    int number = 2;
+    while (taken.count(base + ' ' + std::to_string(number)))
+        ++number;
+    return base + ' ' + std::to_string(number);
+}
+
+std::shared_ptr<painted3d::Model> withShape(const Scene& scene, painted3d::Shape shape, double size, const painted3d::Vec3& at)
+{
+    painted3d::Model added = painted3d::shapeModel(shape, size);
+    added.items.front().name = freeName(*scene.model, painted3d::shapeName(shape));
+    painted3d::Placement home;
+    home.at = at;
+    return std::make_shared<painted3d::Model>(painted3d::joined(*scene.model, added, home));
+}
+
+std::vector<size_t> duplicate(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<Copy>& copies,
+    const char* name)
+{
+    const std::shared_ptr<const painted3d::Model> model = scene->model;
+    const size_t first = model->items.size();
+    std::vector<painted3d::NewItem> made;
+    std::vector<painted3d::Vec3> feet;
+    std::vector<size_t> numbers;
+    const auto moved = [&](size_t k, painted3d::Placement place) {
+        const Copy& copy = copies[k];
+        const painted3d::Vec3 foot = painted3d::placed(place).map(feet[k]);
+        place = painted3d::resized(painted3d::rotated(place, foot, {0.0, 1.0, 0.0}, copy.turn), foot, copy.scale);
+        place.at = place.at + copy.by;
+        return place;
+    };
+    // The names are given one after another, each knowing those before.
+    painted3d::Model names;
+    names.items = model->items;
+    for (size_t k = 0; k < copies.size(); ++k)
+    {
+        painted3d::NewItem one;
+        one.copyOf = copies[k].of;
+        if (one.copyOf >= first || !painted3d::present(model->items[one.copyOf]))
+            return {};
+        feet.push_back(footOf(*model, one.copyOf));
+        one.name = freeName(names, model->items[one.copyOf].name);
+        one.home = moved(k, model->items[one.copyOf].home);
+        names.items.push_back(model->items[one.copyOf]);
+        names.items.back().name = one.name;
+        made.push_back(std::move(one));
+        numbers.push_back(first + k);
+    }
+    if (made.empty())
+        return {};
+    commands.beginMacro(name);
+    for (Layer* layer : layersOf(document, *scene))
+    {
+        Attributes after = layer->extraAttributes;
+        for (size_t k = 0; k < copies.size(); ++k)
+        {
+            setPlacement(after, numbers[k], moved(k, placementOf(*layer, *model, copies[k].of)));
+            if (facesItsWay(*layer, copies[k].of))
+                setFacesItsWay(after, numbers[k], true);
+        }
+        commands.push(CommandPtr(new SetPropertyCommand<Attributes>(layer->extraAttributes, layer->extraAttributes, after, name)));
+        for (Frame* frame : layer->frames)
+        {
+            if (!frame)
+                continue;
+            Attributes held = frame->extraAttributes;
+            for (size_t k = 0; k < copies.size(); ++k)
+            {
+                ModelKey key;
+                painted3d::Placement playing;
+                if (modelKeyOf(*frame, copies[k].of, key))
+                {
+                    key.place = moved(k, key.place);
+                    setKey(held, numbers[k], key);
+                }
+                if (clipOf(*frame, copies[k].of, playing))
+                    setClip(held, numbers[k], playing, frame->index);
+            }
+            if (held != frame->extraAttributes)
+                commands.push(CommandPtr(new SetPropertyCommand<Attributes>(frame->extraAttributes, frame->extraAttributes, held, name)));
+        }
+    }
+    commands.push(CommandPtr(
+        new ArrangeSceneCommand(&document, scene, painted3d::arranged(*model, scene->painting.strokes(), made, {}), name)));
+    commands.endMacro();
+    return numbers;
+}
+
+namespace {
+
+/// Puts items in place of others, with whatever is said of those or pinned
+/// to them.
+void regroup(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<painted3d::NewItem>& made,
+    const std::vector<size_t>& removed, const char* name)
+{
+    const std::shared_ptr<const painted3d::Model> model = scene->model;
+    painted3d::Arranged arranged = painted3d::arranged(*model, scene->painting.strokes(), made, removed);
+    commands.beginMacro(name);
+    eachLayer(document, [&](Layer& layer) {
+        Pin pin;
+        const Layer* in = pinOf(layer, pin) && pin.onModel ? pinnedIn(layer) : nullptr;
+        if (!in || nameOf(*in) != scene->name || pin.triangle >= model->triangles.size())
+            return;
+        uint32_t now = pin.triangle;
+        for (const painted3d::Arranged::Moved& moved : arranged.moved)
+            if (pin.triangle >= moved.first && pin.triangle - moved.first < moved.count)
+                now = moved.to + (pin.triangle - moved.first);
+        const int64_t after = painted3d::Gone::after(arranged.gone.triangles, now);
+        if (after < 0)
+        {
+            // It stays at the point in the air where that was.
+            const painted3d::Triangle& t = model->triangles[pin.triangle];
+            const painted3d::Vec3 a = model->positions[t.a];
+            pin.at = a + (model->positions[t.b] - a) * pin.u + (model->positions[t.c] - a) * pin.v;
+            pin.onModel = false;
+        }
+        else if (after == pin.triangle)
+            return;
+        else
+            pin.triangle = static_cast<uint32_t>(after);
+        Attributes held = layer.extraAttributes;
+        setPin(held, &pin);
+        commands.push(CommandPtr(new SetPropertyCommand<Attributes>(layer.extraAttributes, layer.extraAttributes, held, name)));
+    });
+    for (Layer* layer : layersOf(document, *scene))
+    {
+        std::vector<int> frames;
+        const auto clear = [&](Attributes& attributes) {
+            Attributes after = attributes;
+            for (const size_t item : removed)
+                forget(after, item);
+            if (after == attributes)
+                return false;
+            commands.push(CommandPtr(new SetPropertyCommand<Attributes>(attributes, attributes, after, name)));
+            return true;
+        };
+        clear(layer->extraAttributes);
+        for (Frame* frame : layer->frames)
+            if (frame && clear(frame->extraAttributes))
+                frames.push_back(frame->index);
+        tidy(commands, *layer, frames, name);
+    }
+    commands.push(CommandPtr(new ArrangeSceneCommand(&document, scene, std::move(arranged), name)));
+    commands.endMacro();
+}
+
+} // namespace
+
+bool remove(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items)
+{
+    size_t left = 0;
+    for (size_t i = 0; i < scene->model->items.size(); ++i)
+        left += painted3d::present(scene->model->items[i]) && std::find(items.begin(), items.end(), i) == items.end();
+    if (left == 0 || items.empty())
+        return false;
+    regroup(commands, document, scene, {}, items, items.size() > 1 ? "Delete 3D Models" : "Delete 3D Model");
+    return true;
+}
+
+bool canRegroup(const Document& document, const Scene& scene, size_t item)
+{
+    if (item >= scene.model->items.size() || !painted3d::present(scene.model->items[item]) || scene.model->items[item].rig)
+        return false;
+    const std::vector<Layer*> layers = layersOf(document, scene);
+    return std::none_of(layers.begin(), layers.end(), [&](const Layer* layer) { return modelKeyed(*layer, item); });
+}
+
+std::vector<size_t> join(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items)
+{
+    const painted3d::Model& model = *scene->model;
+    painted3d::Bounds box;
+    painted3d::NewItem one;
+    // Named after the first.
+    for (const size_t item : items)
+    {
+        if (!canRegroup(document, *scene, item))
+            return {};
+        const painted3d::Item& held = model.items[item];
+        const painted3d::Bounds its = model.bounds(held);
+        box.add(its.low);
+        box.add(its.high);
+        for (uint32_t p = 0; p < held.partCount; ++p)
+            one.parts.push_back(held.firstPart + p);
+    }
+    if (items.size() < 2)
+        return {};
+    one.name = model.items[items.front()].name;
+    one.origin = {(box.low.x + box.high.x) * 0.5, box.low.y, (box.low.z + box.high.z) * 0.5};
+    one.home.at = one.origin;
+    const size_t made = model.items.size();
+    regroup(commands, document, scene, {one}, items, "Join 3D Models");
+    return {made};
+}
+
+std::vector<size_t> separate(CommandStack& commands, Document& document, const ScenePtr& scene, size_t item)
+{
+    if (!canRegroup(document, *scene, item) || scene->model->items[item].partCount < 2)
+        return {};
+    const painted3d::Model& model = *scene->model;
+    const painted3d::Item& held = model.items[item];
+    std::vector<painted3d::NewItem> made;
+    std::vector<size_t> numbers;
+    painted3d::Model names;
+    names.items = model.items;
+    names.items[item].partCount = 0;
+    for (uint32_t p = held.firstPart; p < held.firstPart + held.partCount; ++p)
+    {
+        painted3d::NewItem one;
+        one.parts = {p};
+        const painted3d::Bounds& box = model.parts[p].bounds;
+        one.origin = {(box.low.x + box.high.x) * 0.5, box.low.y, (box.low.z + box.high.z) * 0.5};
+        one.home.at = one.origin;
+        one.name = freeName(names, model.parts[p].name.empty() ? held.name : model.parts[p].name);
+        names.items.push_back(held);
+        names.items.back().name = one.name;
+        numbers.push_back(model.items.size() + made.size());
+        made.push_back(std::move(one));
+    }
+    regroup(commands, document, scene, made, {item}, "Separate 3D Model");
+    return numbers;
+}
+
+ArrangeSceneCommand::ArrangeSceneCommand(Document* document, ScenePtr scene, painted3d::Arranged arranged, const char* name)
+    : _document(document)
+    , _scene(std::move(scene))
+    , _before(_scene->model)
+    , _after(std::make_shared<painted3d::Model>(std::move(arranged.model)))
+    , _paint(std::move(arranged.paint))
+    , _gone(std::move(arranged.gone))
+    , _name(name)
+{}
+
+void ArrangeSceneCommand::redo()
+{
+    if (_made)
+        _scene->painting.redo();
+    else
+        _scene->painting.arrange(std::move(_paint), std::move(_gone));
+    _made = true;
+    take(*_document, *_scene, _after);
+}
+
+void ArrangeSceneCommand::undo()
+{
+    _scene->painting.undo();
+    take(*_document, *_scene, _before);
+}
+
 AddModelCommand::AddModelCommand(Document* document, ScenePtr scene, std::shared_ptr<painted3d::Model> model)
     : _document(document)
     , _scene(std::move(scene))
@@ -1642,12 +2017,7 @@ AddModelCommand::AddModelCommand(Document* document, ScenePtr scene, std::shared
 
 void AddModelCommand::take(const std::shared_ptr<painted3d::Model>& model)
 {
-    _scene->take(model);
-    if (auto* file = fileOf(*_document, "bin/" + _scene->name + kModelEnd))
-        file->second = modelBytes(model);
-    // It says how many triangles it is for.
-    if (auto* file = fileOf(*_document, "bin/" + _scene->name + kPaintEnd))
-        file->second = paintBytes(*_scene);
+    scene3d::take(*_document, *_scene, model);
 }
 
 AddSceneCommand::AddSceneCommand(Document* document, ScenePtr scene)

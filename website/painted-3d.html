@@ -39,7 +39,7 @@
 <h2>Starting a scene</h2>
 
 <ol>
-  <li>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; From Model...</span> and pick a glTF file (.glb or .gltf), or drop the file on the window. The scene gets a layer of its own.</li>
+  <li>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; From Model...</span> and pick a glTF file (.glb or .gltf), or drop the file on the window. The scene gets a layer of its own. With no model to hand, choose a plain shape under <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Add Shape</span> instead, and <a href="#layout">build the scene</a> from those.</li>
   <li>With that layer current, choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Paint...</span>. Drag to paint on the model; a pen's pressure sets the width. Right-drag turns the view, middle-drag moves it, the wheel zooms, and <kbd>Ctrl</kbd>-wheel goes forward and back.</li>
   <li>Move the playhead and drag on the stage with the <strong>Camera</strong> tool (<kbd>C</kbd>) to move the layer's 3D camera. Each frame you move it on becomes a keyframe, tweened from the one before.</li>
 </ol>
@@ -105,7 +105,58 @@
 
 <p>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Add Model to Scene...</span>, or drop a glTF file on the window while the scene's layer is current. The model lands on whatever is in the middle of the camera's view. If it would be far too large or too small to see there, it is resized to fit. Models in one scene hide each other properly and share its camera, which scenes on separate layers can't do.</p>
 
-<p>To move a model, press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window and drag it along the ground. <kbd>Shift</kbd>-drag moves it up and down, and <kbd>Ctrl</kbd>-drag turns it. Its paint goes with it. The <strong>3D Models</strong> section on the Frame tab has the exact numbers for the model picked there, and <strong>Shown</strong> leaves a model and its paint out of the picture. Without keyframes of its own, a model stands in one place for the whole layer.</p>
+<p>The <strong>3D Models</strong> section on the Frame tab has the exact numbers for the model picked there. <strong>Width</strong>, <strong>Height</strong> and <strong>Depth</strong> stretch it along its own axes, and <strong>Shown</strong> leaves a model and its paint out of the picture. Without keyframes of its own, a model stands in one place for the whole layer.</p>
+
+<h2 id="layout">Laying out a scene</h2>
+
+<p>Press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window to arrange the models. The bar changes to the tools below, and a model's paint goes along with everything you do to it.</p>
+
+<figure>
+  <img src="assets/shots/paint3d-forest.webp" alt="The Paint window with a small wood of painted fir trees; one tree is picked, with a box around it and red, green and blue arrows at its foot" width="1280" height="800" loading="lazy">
+  <figcaption>One tree made of a cylinder and a cone, painted once and stamped across the ground.</figcaption>
+</figure>
+
+<h3 id="shapes">Shapes to paint on</h3>
+
+<p><strong>Add</strong> puts a plain shape in the middle of the view: a plane, box, ramp, sphere, dome, cylinder, cone, pyramid, ring or sky. Paint on them as on any model. <strong>Sky</strong> is a sphere around the whole scene that you paint from inside. <strong>Model from File...</strong>, in the same list, adds a glTF model.</p>
+
+<h3 id="arrange-models">Picking and moving</h3>
+
+<p>Click a model to pick it, <kbd>Shift</kbd>-click to add or remove one, or drag a frame around several from an empty place. Drag a model to move it along the ground, <kbd>Shift</kbd>-drag to raise or lower it, and <kbd>Ctrl</kbd>-drag to turn it. For more control, use the handles:</p>
+
+<dl class="defs">
+  <dt>Move (<kbd>W</kbd>)</dt><dd>Arrows move along one axis, and the small squares along two at once.</dd>
+  <dt>Turn (<kbd>R</kbd>)</dt><dd>Each ring turns the model about one axis.</dd>
+  <dt>Resize (<kbd>S</kbd>)</dt><dd>Drag the white square in the middle right or up to make everything picked larger. The colored ends stretch a single model along its own width, height or depth, to make a wall from a box, say.</dd>
+  <dt>Own axes (<kbd>X</kbd>)</dt><dd>The handles go along the model's own axes, as it is turned.</dd>
+  <dt>Snap (<kbd>N</kbd>)</dt><dd>Moves go onto a grid with the step in the box beside it, turns go by 15&deg;, and sizes by whole steps. Hold <kbd>Ctrl</kbd> on a handle to turn this on or off for one drag.</dd>
+  <dt>On surfaces (<kbd>V</kbd>)</dt><dd>A model you drag stands on whatever is under it, such as a hillside or a roof.</dd>
+</dl>
+
+<p>The arrow keys move what is picked by one step, and <kbd>Page Up</kbd> and <kbd>Page Down</kbd> raise and lower it. <kbd>F</kbd> looks at it.</p>
+
+<h3 id="copies">From one tree to a forest</h3>
+
+<ol>
+  <li>Add a cylinder and a cone. Use <strong>Resize</strong> to make a trunk of the cylinder, and lift the cone onto it.</li>
+  <li>Pick both and choose <span class="menu-path">Arrange &rsaquo; Join into One</span> (<kbd>Ctrl</kbd>+<kbd>J</kbd>), so that they move and copy as one tree.</li>
+  <li>Press <kbd>B</kbd> and paint the tree from all sides.</li>
+  <li>Press <strong>Place</strong>, pick the tree, and press <strong>Stamp</strong> (<kbd>D</kbd>). Click to put a copy somewhere, or drag to lay a row of them. They stand on what is under them and keep clear of trees already there.</li>
+</ol>
+
+<p><strong>Vary</strong> gives each stamped copy a turn and a size of its own, and the slider beside it sets how far apart they are. Pick several different trees before you press Stamp to have it choose among them. One drag is one step to undo.</p>
+
+<p><strong>Duplicate</strong> (<kbd>Ctrl</kbd>+<kbd>D</kbd>) puts one copy beside the original. Move, turn or resize the copy, and Duplicate again repeats the same change, for a row of fence posts or a winding stair. A copy of a model with keyframes makes the same move from its own place. Each copy has its own paint, so you can touch up one without changing the others, and a scene with many copies makes a larger file.</p>
+
+<h3 id="arrange-menu">The Arrange menu</h3>
+
+<dl class="defs">
+  <dt>Drop onto What Is Below (<kbd>End</kbd>)</dt><dd>Sets each model down on what is under it, or lifts it out of the ground.</dd>
+  <dt>Join into One, Separate into Objects</dt><dd>Separate makes a model of each object in a file, so you can take a single tree out of a whole scene you brought in. Models that are animated or have keyframes can't be joined or separated.</dd>
+  <dt>Lock (<kbd>L</kbd>)</dt><dd>Clicks pass a locked model by. Lock the ground, so that you don't drag it along. <kbd>Shift</kbd>+<kbd>L</kbd> unlocks everything.</dd>
+  <dt>Hide (<kbd>H</kbd>)</dt><dd>Leaves the models and their paint out of the picture. Turn <strong>Shown</strong> on again on the Frame tab.</dd>
+  <dt>Delete (<kbd>Delete</kbd>)</dt><dd>Takes the models out of the scene for good, with their paint. 2D layers pinned to them stay where they were.</dd>
+</dl>
 
 <h2 id="moving-models">Moving a model through the scene</h2>
 

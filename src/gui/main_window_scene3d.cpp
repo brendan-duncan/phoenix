@@ -88,6 +88,246 @@ void MainWindow::add3DModel()
         });
 }
 
+/// Where something new goes: on the ground in the middle of what the painting
+/// window, or else the camera, sees; and how much that sees there from top to
+/// bottom.
+painted3d::Vec3 MainWindow::middleOf3DView(const fla::Layer& layer, fla::scene3d::Scene& scene, double& view) const
+{
+    const int frame = _phoenixView ? _phoenixView->playheadFrame() : 0;
+    scene.model->pose(fla::scene3d::poseAt(layer, *scene.model, frame, _flaDocument->document->frameRate));
+    const bool painting = _paint3D && _paint3DLayer == &layer && _paint3D->isVisible();
+    const painted3d::Orbit orbit = painting ? _paint3D->canvas()->orbit() : fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), frame).orbit();
+    const painted3d::Camera camera = orbit.camera(1, 1);
+    const painted3d::Vec3 ahead = painted3d::cameraAxes(camera).forward;
+    const painted3d::Hit seen = scene.model->raycast(camera.eye, ahead, camera.nearest, 1e6, -1, true);
+    painted3d::Vec3 at = seen.found ? camera.eye + ahead * (seen.distance * 0.98) : orbit.target;
+    const painted3d::Hit ground = scene.model->raycast(at, {0.0, -1.0, 0.0}, 0.0, 1e6, -1, true);
+    if (ground.found)
+        at.y -= ground.distance;
+    view = 2.0 * painted3d::length(at - camera.eye) * std::tan(camera.fov * 3.14159265358979 / 360.0);
+    return at;
+}
+
+/// Shows models that were just made, picked in the painting window.
+void MainWindow::added3DModels(const std::vector<size_t>& items)
+{
+    if (_paint3D)
+        pose3DPainting();
+    if (_paint3D && _paint3D->canvas()->tool() != Paint3DCanvas::Tool::Stamp)
+    {
+        _paint3D->startPlacing();
+        _paint3D->canvas()->setPicked(items);
+    }
+    if (!items.empty())
+        after3DPlacing(items.back());
+    if (_paint3D)
+        _paint3D->refresh();
+}
+
+void MainWindow::add3DShape(int shape, bool painting)
+{
+    fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    if (!document || shape < 0 || shape >= painted3d::kShapes)
+        return;
+    const auto kind = static_cast<painted3d::Shape>(shape);
+    fla::Layer* layer = painting && _paint3DLayer ? _paint3DLayer : currentScene3DLayer();
+    const fla::scene3d::ScenePtr scene = layer ? fla::scene3d::find(*document, *layer) : nullptr;
+    if (!scene)
+    {
+        // The first thing in a scene of its own.
+        const bool wide = kind == painted3d::Shape::Plane || kind == painted3d::Shape::Sky;
+        QString error;
+        if (!new3DScene(painted3d::shapeModel(kind, wide ? 20.0 : 4.0), {}, error))
+            modal::warning(this, "Add 3D Shape", error);
+        return;
+    }
+    if (_paint3D)
+        _paint3D->canvas()->end();
+    double view = 0.0;
+    painted3d::Vec3 at = middleOf3DView(*layer, *scene, view);
+    // A round number of units, that looks like a good size from here.
+    double size = view * (kind == painted3d::Shape::Plane ? 0.9 : 0.2);
+    const double ten = std::pow(10.0, std::floor(std::log10(std::max(size, 1e-3))));
+    size = ten * (size / ten < 1.5 ? 1.0 : size / ten < 3.5 ? 2.0 : size / ten < 7.5 ? 5.0 : 10.0);
+    if (kind == painted3d::Shape::Sky)
+    {
+        // Around everything.
+        const painted3d::Bounds all = scene->model->bounds();
+        at = {(all.low.x + all.high.x) * 0.5, all.low.y, (all.low.z + all.high.z) * 0.5};
+        size = std::ceil(painted3d::length(all.high - all.low) * 3.0);
+    }
+    else
+    {
+        // On the grid, so that one goes over another without a nudge.
+        const double step = painting && _paint3D ? _paint3D->canvas()->step : size * 0.1;
+        at.x = std::round(at.x / step) * step;
+        at.z = std::round(at.z / step) * step;
+    }
+    const std::shared_ptr<painted3d::Model> joined = fla::scene3d::withShape(*scene, kind, size, at);
+    fla::CommandStack& stack = _editContext.commandStack();
+    stack.push(fla::CommandPtr(new fla::scene3d::AddModelCommand(document, scene, joined)));
+    stack.breakMergeChain();
+    added3DModels({joined->items.size() - 1});
+}
+
+/// What the painting window shows, if its layer can be changed.
+fla::scene3d::ScenePtr MainWindow::laidOut3DScene()
+{
+    if (!_flaDocument || !_flaDocument->document || !_paint3D || !_paint3DLayer || !_paint3D->canvas()->scene())
+        return nullptr;
+    if (_paint3DLayer->isLocked())
+    {
+        _paint3D->statusBar()->showMessage("The layer is locked.", 3000);
+        return nullptr;
+    }
+    _paint3D->canvas()->end();
+    pose3DPainting();
+    const fla::scene3d::ScenePtr scene = _paint3D->canvas()->scene();
+    scene->model->pose(_paint3D->canvas()->pose());
+    return scene;
+}
+
+void MainWindow::duplicate3DModels()
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene || _paint3D->canvas()->picked().empty())
+        return;
+    Paint3DCanvas& canvas = *_paint3D->canvas();
+    const std::vector<size_t> picked = canvas.picked();
+    std::vector<fla::scene3d::Copy> copies;
+    // Copies that were moved on from what they were made of go on that way:
+    // a row of posts, or steps that wind up.
+    bool repeats = _copied3D.size() == picked.size();
+    for (size_t i = 0; repeats && i < picked.size(); ++i)
+    {
+        const auto made = std::find_if(_copied3D.begin(), _copied3D.end(), [&](const auto& pair) { return pair.second == picked[i]; });
+        if (made == _copied3D.end() || made->first >= canvas.pose().size() || made->second >= canvas.pose().size()
+            || !painted3d::present(scene->model->items[made->first]))
+        {
+            repeats = false;
+            break;
+        }
+        const painted3d::Placement& from = canvas.pose()[made->first].place;
+        const painted3d::Placement& to = canvas.pose()[made->second].place;
+        const painted3d::Vec3 foot = fla::scene3d::footOf(*scene->model, picked[i]);
+        const painted3d::Vec3 by = painted3d::placed(to).map(foot) - painted3d::placed(from).map(foot);
+        copies.push_back({picked[i], by, to.turn - from.turn, to.scale / from.scale});
+    }
+    if (!repeats)
+    {
+        // Beside it, toward the right as it is seen.
+        copies.clear();
+        const painted3d::Bounds box = canvas.boundsOf(picked);
+        const painted3d::Vec3 right = painted3d::cameraAxes(canvas.orbit().camera(1, 1)).right;
+        const bool across = std::fabs(right.x) >= std::fabs(right.z);
+        double by = (across ? box.high.x - box.low.x : box.high.z - box.low.z) * 1.1;
+        if (canvas.snap && canvas.step > 0.0)
+            by = std::ceil(by / canvas.step - 1e-6) * canvas.step;
+        by = std::copysign(by, across ? right.x : right.z);
+        for (const size_t item : picked)
+            copies.push_back({item, across ? painted3d::Vec3{by, 0.0, 0.0} : painted3d::Vec3{0.0, 0.0, by}});
+    }
+    const std::vector<size_t> made = fla::scene3d::duplicate(_editContext.commandStack(), *_flaDocument->document, scene, copies);
+    _copied3D.clear();
+    for (size_t i = 0; i < made.size(); ++i)
+        _copied3D.emplace_back(picked[i], made[i]);
+    added3DModels(made);
+}
+
+void MainWindow::stamp3DModels(const std::vector<fla::scene3d::Copy>& copies)
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene)
+        return;
+    const std::vector<size_t> made = fla::scene3d::duplicate(_editContext.commandStack(), *_flaDocument->document, scene, copies, "Stamp 3D Models");
+    added3DModels(made);
+    _paint3D->statusBar()->showMessage(made.size() == 1 ? QString("1 copy") : QString("%1 copies").arg(made.size()), 4000);
+}
+
+void MainWindow::regroup3DModels(bool join)
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene)
+        return;
+    const std::vector<size_t> picked = _paint3D->canvas()->picked();
+    const auto say = [this](const char* text) { _paint3D->statusBar()->showMessage(text, 6000); };
+    for (const size_t item : picked)
+        if (!fla::scene3d::canRegroup(*_flaDocument->document, *scene, item))
+            return say("A model that is animated or has keyframes can't be joined or separated.");
+    if (join && picked.size() < 2)
+        return say("Pick two or more models to join: Shift-click adds one.");
+    std::vector<size_t> made;
+    if (join)
+        made = fla::scene3d::join(_editContext.commandStack(), *_flaDocument->document, scene, picked);
+    else
+    {
+        fla::CommandStack& stack = _editContext.commandStack();
+        stack.beginMacro("Separate 3D Models");
+        for (const size_t item : picked)
+        {
+            // Those before have changed the model, which then has to stand again.
+            scene->model->pose(fla::scene3d::poseAt(*_paint3DLayer, *scene->model, _phoenixView ? _phoenixView->playheadFrame() : 0,
+                _flaDocument->document->frameRate));
+            const std::vector<size_t> parts = fla::scene3d::separate(stack, *_flaDocument->document, scene, item);
+            made.insert(made.end(), parts.begin(), parts.end());
+        }
+        stack.endMacro();
+        if (made.empty())
+            return say("This model is a single object already.");
+    }
+    added3DModels(made);
+}
+
+void MainWindow::delete3DModels()
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene || _paint3D->canvas()->picked().empty())
+        return;
+    if (!fla::scene3d::remove(_editContext.commandStack(), *_flaDocument->document, scene, _paint3D->canvas()->picked()))
+    {
+        _paint3D->statusBar()->showMessage("A scene keeps at least one model. Delete its layer to take all of it away.", 6000);
+        return;
+    }
+    _paint3D->canvas()->setPicked({});
+    after3DPlacing(0);
+    _paint3D->refresh();
+}
+
+void MainWindow::hide3DModels()
+{
+    if (!laidOut3DScene())
+        return;
+    fla::scene3d::Placements to;
+    for (const size_t item : _paint3D->canvas()->picked())
+    {
+        to.emplace_back(item, _paint3D->canvas()->pose()[item].place);
+        to.back().second.shown = false;
+    }
+    _paint3D->canvas()->placed(to);
+    _paint3D->canvas()->setPicked({});
+    _paint3D->statusBar()->showMessage("Hidden with the paint on it. Shown, on the Frame tab, brings it back.", 6000);
+}
+
+void MainWindow::lock3DModels(bool on)
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene)
+        return;
+    fla::scene3d::Attributes after = _paint3DLayer->extraAttributes;
+    for (size_t i = 0; i < scene->model->items.size(); ++i)
+        if (!on || std::count(_paint3D->canvas()->picked().begin(), _paint3D->canvas()->picked().end(), i))
+            fla::scene3d::setModelLocked(after, i, on);
+    if (after == _paint3DLayer->extraAttributes)
+        return;
+    fla::CommandStack& stack = _editContext.commandStack();
+    stack.push(fla::CommandPtr(new fla::SetPropertyCommand<fla::scene3d::Attributes>(
+        _paint3DLayer->extraAttributes, _paint3DLayer->extraAttributes, after, on ? "Lock 3D Models" : "Unlock 3D Models")));
+    stack.breakMergeChain();
+    pose3DPainting();
+    _paint3D->canvas()->setPicked({});
+    _paint3D->statusBar()->showMessage(on ? "Locked: clicks pass it by. Shift+L unlocks all." : "Every model can be picked again.", 4000);
+}
+
 bool MainWindow::import3DModel(const QString& path, QString& error)
 {
     fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
@@ -104,18 +344,8 @@ bool MainWindow::import3DModel(const QString& path, QString& error)
     }
     if (_paint3D)
         _paint3D->canvas()->end();
-    // On the ground in the middle of what the camera sees.
-    const int frame = _phoenixView ? _phoenixView->playheadFrame() : 0;
-    scene->model->pose(fla::scene3d::poseAt(*layer, *scene->model, frame, document->frameRate));
-    const painted3d::Orbit orbit = fla::scene3d::shotAt(fla::scene3d::cameraLayer(*layer), frame).orbit();
-    const painted3d::Camera camera = orbit.camera(1, 1);
-    const painted3d::Vec3 ahead = painted3d::cameraAxes(camera).forward;
-    const painted3d::Hit seen = scene->model->raycast(camera.eye, ahead, camera.nearest, 1e6, -1, true);
-    painted3d::Vec3 at = seen.found ? camera.eye + ahead * (seen.distance * 0.98) : orbit.target;
-    const painted3d::Hit ground = scene->model->raycast(at, {0.0, -1.0, 0.0}, 0.0, 1e6, -1, true);
-    if (ground.found)
-        at.y -= ground.distance;
-    const double view = 2.0 * painted3d::length(at - camera.eye) * std::tan(camera.fov * 3.14159265358979 / 360.0);
+    double view = 0.0;
+    const painted3d::Vec3 at = middleOf3DView(*layer, *scene, view);
     const std::shared_ptr<painted3d::Model> joined = fla::scene3d::withModel(*scene, added, at, view, why);
     if (!joined)
     {
@@ -130,8 +360,7 @@ bool MainWindow::import3DModel(const QString& path, QString& error)
         _phoenixView->clearCaches();
         _phoenixView->update();
     }
-    if (_propertiesPanel)
-        _propertiesPanel->showModel3D(static_cast<int>(joined->items.size()) - 1);
+    added3DModels({joined->items.size() - 1});
     statusBar()->showMessage("The model is in the scene. Move it under 3D Models on the Frame tab, or with Place in the Paint window.",
         10000);
     return true;
@@ -145,6 +374,11 @@ void MainWindow::pose3DPainting()
     const fla::scene3d::ScenePtr& scene = _paint3D->canvas()->scene();
     _paint3D->canvas()->setPose(fla::scene3d::poseAt(*_paint3DLayer, *scene->model,
         _phoenixView ? _phoenixView->playheadFrame() : 0, document->frameRate, &scene->held));
+    std::vector<size_t> locked;
+    for (size_t item = 0; item < scene->model->items.size(); ++item)
+        if (fla::scene3d::modelLocked(*_paint3DLayer, item))
+            locked.push_back(item);
+    _paint3D->canvas()->setLocked(std::move(locked));
     std::vector<Paint3DCanvas::Way> ways;
     for (size_t item = 0; item < scene->model->items.size(); ++item)
     {
@@ -204,9 +438,18 @@ void MainWindow::key3DModelHere()
         return;
     }
     const painted3d::Model& model = *_paint3D->canvas()->scene()->model;
-    const size_t item = std::min(_paint3D->canvas()->lastPlaced(), model.items.size() - 1);
+    const std::vector<size_t> picked = _paint3D->canvas()->picked();
+    if (picked.empty())
+    {
+        _paint3D->statusBar()->showMessage("Click a model to pick it first.", 4000);
+        return;
+    }
+    const size_t item = picked.back();
     const int at = _phoenixView->playheadFrame();
-    fla::scene3d::keyModel(_editContext.commandStack(), *_paint3DLayer, model, item, at);
+    _editContext.commandStack().beginMacro("Key 3D Model");
+    for (const size_t each : picked)
+        fla::scene3d::keyModel(_editContext.commandStack(), *_paint3DLayer, model, each, at);
+    _editContext.commandStack().endMacro();
     after3DPlacing(item);
     const std::string& name = model.items[item].name;
     _paint3D->statusBar()->showMessage(QString("%1 has a keyframe on frame %2. Go to another frame and place it there to have it move.")
@@ -215,6 +458,19 @@ void MainWindow::key3DModelHere()
 
 bool MainWindow::import3DScene(const QString& path, QString& error)
 {
+    painted3d::Model model;
+    std::string why;
+    if (!painted3d::loadGltf(path.toStdString(), model, why))
+    {
+        error = QFileInfo(path).fileName() + " could not be read. " + QString::fromStdString(why);
+        return false;
+    }
+    return new3DScene(std::move(model), QFileInfo(path).completeBaseName(), error);
+}
+
+/// A scene of \a model on a layer of its own, named \a base.
+bool MainWindow::new3DScene(painted3d::Model model, const QString& base, QString& error)
+{
     fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
     fla::Timeline* timeline = editedTimeline();
     if (!document || !timeline)
@@ -222,14 +478,11 @@ bool MainWindow::import3DScene(const QString& path, QString& error)
         error = "No document is open.";
         return false;
     }
-    painted3d::Model model;
     std::string why;
-    fla::scene3d::ScenePtr scene;
-    if (painted3d::loadGltf(path.toStdString(), model, why))
-        scene = fla::scene3d::make(*document, std::move(model), {}, why);
+    const fla::scene3d::ScenePtr scene = fla::scene3d::make(*document, std::move(model), {}, why);
     if (!scene)
     {
-        error = QFileInfo(path).fileName() + " could not be read. " + QString::fromStdString(why);
+        error = QString::fromStdString(why);
         return false;
     }
     int frames = 1;
@@ -246,7 +499,6 @@ bool MainWindow::import3DScene(const QString& path, QString& error)
     if (!_timelineView || !_timelineView->currentLayer(currentTimeline, at) || currentTimeline != timeline)
         at = 0;
     fla::Layer* layer = fla::scene3d::newSceneLayer(*timeline, *scene, frames);
-    const QString base = QFileInfo(path).completeBaseName();
     if (!base.isEmpty())
         layer->name = base.toStdString();
     // Into the folder of the layer it goes above.
@@ -293,7 +545,7 @@ void MainWindow::paint3DScene()
     if (!scene)
     {
         statusBar()->showMessage(layer ? "The 3D scene of this layer is not in the document."
-                                       : "There is no 3D scene here yet: Insert > 3D Scene > From Model brings one in.", 5000);
+                                       : "There is no 3D scene here yet: Insert > 3D Scene brings a model or a plain shape in.", 5000);
         return;
     }
     if (_timelineView)
@@ -326,7 +578,7 @@ void MainWindow::paint3DScene()
             if (_phoenixView)
                 _phoenixView->update();
         };
-        window->canvas()->placed = [this](size_t item, const painted3d::Placement& placement) {
+        window->canvas()->placed = [this](const fla::scene3d::Placements& placements) {
             if (!_paint3DLayer || _paint3DLayer->isLocked())
             {
                 if (_paint3DLayer)
@@ -336,27 +588,47 @@ void MainWindow::paint3DScene()
             }
             const int at = _phoenixView ? _phoenixView->playheadFrame() : 0;
             // It stands there with the turn that faces it its way.
-            painted3d::Placement to = placement;
-            to.turn -= fla::scene3d::headingAt(*_paint3DLayer, item, at);
-            fla::scene3d::place(_editContext.commandStack(), *_paint3DLayer, *_paint3D->canvas()->scene()->model, item, at, to);
-            after3DPlacing(item);
-            if (fla::scene3d::modelKeyed(*_paint3DLayer, item))
+            fla::scene3d::Placements to = placements;
+            bool keyed = false;
+            for (auto& [item, placement] : to)
+            {
+                placement.turn -= fla::scene3d::headingAt(*_paint3DLayer, item, at);
+                keyed = keyed || fla::scene3d::modelKeyed(*_paint3DLayer, item);
+            }
+            fla::scene3d::place(_editContext.commandStack(), *_paint3DLayer, *_paint3D->canvas()->scene()->model, at, to,
+                to.size() > 1 ? "Place 3D Models" : "Place 3D Model");
+            after3DPlacing(to.back().first);
+            if (keyed)
                 _paint3D->statusBar()->showMessage(QString("The model is here on frame %1.").arg(at + 1), 3000);
         };
+        window->canvas()->stamped = [this](const std::vector<fla::scene3d::Copy>& copies) { stamp3DModels(copies); };
+        window->setLayout3D({[this](int shape) { add3DShape(shape, true); },
+            [this] {
+                if (_timelineView)
+                    _timelineView->setCurrentLayer(_paint3DLayer);
+                add3DModel();
+            }, [this] { duplicate3DModels(); },
+            [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { delete3DModels(); }, [this] { hide3DModels(); },
+            [this](bool on) { lock3DModels(on); }});
         QAction* keyModel = window->act("Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
-            "Give the model last placed a keyframe where it is on this frame. From then on, placing it on another frame moves it there over time",
+            "Give the models picked a keyframe where they are on this frame. From then on, placing them on another frame moves them there over time",
             [this] { key3DModelHere(); });
         window->toolBar()->widgetForAction(keyModel)->setObjectName("paint3DKeyModel");
         window->whilePlacing(keyModel);
         connect(_player, &Player::currentFrameChanged, window, [this] { pose3DPainting(); });
     }
+    const bool another = _paint3DLayer != layer || !_paint3D->canvas()->scene();
     _paint3DLayer = layer;
+    if (another)
+        _copied3D.clear();
     _paint3D->setWindowTitle(QString::fromStdString(layer->name) + " - Paint 3D");
     Paint3DCanvas* canvas = _paint3D->canvas();
     canvas->aspect = static_cast<double>(std::max(1, document->width)) / std::max(1, document->height);
     canvas->show(scene, fla::scene3d::shotAt(fla::scene3d::cameraLayer(*layer), _phoenixView ? _phoenixView->playheadFrame() : 0).orbit(),
         fla::scene3d::airOf(*layer));
     pose3DPainting();
+    if (another)
+        _paint3D->fitStep();
     _paint3D->setMaterials(fla::scene3d::lookOf(*layer) != fla::scene3d::ModelLook::Plain);
     _paint3D->show();
     _paint3D->raise();

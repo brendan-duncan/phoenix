@@ -170,6 +170,7 @@ set(PHOENIX_CORE_FILE_SOURCES
     paint3d/rig.cpp
     paint3d/image.cpp
     paint3d/easel.cpp
+    paint3d/arrange.cpp
     edit/psd_import.cpp
     edit/motion_object.cpp
     edit/ik_pose.cpp

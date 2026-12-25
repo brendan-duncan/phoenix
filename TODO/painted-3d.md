@@ -34,7 +34,14 @@ What it showed:
 - [ ] Show the camera's path in 3D and shape it by hand. Add its values to Function Curves.
 - [x] Save models, strokes and cameras in the document, with undo.
 - [x] Place, turn and scale several models in one scene.
-- [ ] Take a model out of a scene for good, with its paint. It can only be hidden now.
+- [x] Take a model out of a scene for good, with its paint.
+- [x] Lay a scene out: pick several models, move, turn and stretch them with handles, on a grid or on what is under them, and lock what is done.
+- [x] Add plain shapes to paint on, join them into one object, and take a model from a file apart into its objects.
+- [x] Copy models with their paint, one by one or stamped along a drag.
+- [ ] Let copies share one model and its paint, so that a large forest takes less memory and repainting one tree repaints all.
+- [ ] Rename models, and list them beside the Paint window.
+- [ ] Lean stamped copies with the slope, and scatter them over an area by density.
+- [ ] Snap a model to the edges and corners of others.
 - [x] Key where a model stands over time, and have it face the way it goes.
 - [ ] Shape a model's path by hand, and keep it on the ground of another model.
 - [x] Blend from one of a model's animations into the next.

@@ -4237,7 +4237,12 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         return;
     const std::shared_ptr<const painted3d::Model> model = scene->model;
     const size_t count = model->items.size();
-    const size_t item = static_cast<size_t>(std::clamp(_model3D, 0, static_cast<int>(count) - 1));
+    size_t item = static_cast<size_t>(std::clamp(_model3D, 0, static_cast<int>(count) - 1));
+    // One that was taken out has only its number left.
+    if (!painted3d::present(model->items[item]))
+        item = static_cast<size_t>(std::find_if(model->items.begin(), model->items.end(), painted3d::present) - model->items.begin());
+    if (item >= count)
+        return;
     const painted3d::Item& held = model->items[item];
     PropertySection* section = addSection(layout, "3D Models");
 
@@ -4245,10 +4250,11 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     auto* which = new QComboBox(this);
     which->setObjectName("scene3DModel");
     for (size_t i = 0; i < count; ++i)
-        which->addItem(named(model->items[i].name));
-    which->setCurrentIndex(static_cast<int>(item));
-    connect(which, &QComboBox::activated, this, [this](int index) {
-        _model3D = index;
+        if (painted3d::present(model->items[i]))
+            which->addItem(named(model->items[i].name), static_cast<int>(i));
+    which->setCurrentIndex(which->findData(static_cast<int>(item)));
+    connect(which, &QComboBox::activated, this, [this, which](int index) {
+        _model3D = which->itemData(index).toInt();
         refresh();
     });
     section->addLong(0, "Model", which);
@@ -4311,6 +4317,15 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     visible->setChecked(shown.shown);
     connect(visible, &QCheckBox::clicked, this, [=](bool on) { choose("Show 3D Model", [on](Placement& p) { p.shown = on; }); });
     section->addField(4, 1, "", visible);
+    HotText* wide = field(shown.stretch.x * 100.0, 0.001, 1e7, 1, "%", [](Placement& p, double v) { p.stretch.x = v / 100.0; });
+    HotText* tall = field(shown.stretch.y * 100.0, 0.001, 1e7, 1, "%", [](Placement& p, double v) { p.stretch.y = v / 100.0; });
+    HotText* deep = field(shown.stretch.z * 100.0, 0.001, 1e7, 1, "%", [](Placement& p, double v) { p.stretch.z = v / 100.0; });
+    wide->setToolTip("How wide the model is, along its own axis, against its size");
+    tall->setToolTip("How tall the model is, along its own axis, against its size");
+    deep->setToolTip("How deep the model is, along its own axis, against its size");
+    section->addField(5, 0, "Width", wide);
+    section->addField(5, 1, "Height", tall);
+    section->addField(6, 0, "Depth", deep);
 
     // Its way over time.
     const bool keyframed = fla::scene3d::modelKeyed(*layer, item);
@@ -4323,7 +4338,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
             on ? fla::scene3d::keyModel(stack, *layer, *model, item, at) : fla::scene3d::unkeyModelWholly(stack, *layer, *model, item, at);
         });
     });
-    section->addField(5, 0, "", moving);
+    section->addField(7, 0, "", moving);
     if (keyframed)
     {
         const fla::Frame* from = fla::scene3d::modelKeyBefore(*layer, item, at);
@@ -4336,7 +4351,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
                 here ? fla::scene3d::unkeyModel(stack, *layer, *model, item, at) : fla::scene3d::keyModel(stack, *layer, *model, item, at);
             });
         });
-        section->addField(5, 1, "", key);
+        section->addField(7, 1, "", key);
         fla::scene3d::ModelKey way;
         if (from && fla::scene3d::modelKeyOf(*from, item, way))
         {
@@ -4349,7 +4364,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
             connect(then, &QComboBox::activated, this, [=](int index) {
                 step([&](fla::CommandStack& stack) { fla::scene3d::setModelWay(stack, *layer, item, start, index == 0, way.ease); });
             });
-            section->addField(6, 0, "Then", then);
+            section->addField(8, 0, "Then", then);
             if (way.moves)
             {
                 HotText* ease = makeHotText(-100.0, 100.0, 0);
@@ -4359,7 +4374,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
                 bindLive(ease, [] {}, [=](double value) { *to = value; }, [=] {
                     step([&](fla::CommandStack& stack) { fla::scene3d::setModelWay(stack, *layer, item, start, true, *to); });
                 });
-                section->addField(6, 1, "Ease", ease);
+                section->addField(8, 1, "Ease", ease);
             }
         }
         auto* facing = new QCheckBox("Faces its way", this);
@@ -4374,7 +4389,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
                     "Face Its Way"));
             });
         });
-        section->addField(7, 0, "", facing);
+        section->addField(9, 0, "", facing);
     }
     if (!held.rig || held.rig->clips.empty())
         return;
@@ -4391,7 +4406,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         const int clip = clips->itemData(index).toInt();
         choose("3D Animation", [clip](Placement& p) { p.clip = clip; });
     });
-    section->addLong(8, "Plays", clips);
+    section->addLong(10, "Plays", clips);
     const bool switched = std::any_of(layer->frames.begin(), layer->frames.end(),
         [&](const fla::Frame* frame) { return frame && frame->index == at && fla::scene3d::clipSwitched(*frame, item); });
     auto* change = new QPushButton(switched ? "Don't Switch Here" : "Switch Here", this);
@@ -4423,8 +4438,8 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     };
     if (shown.clip < 0)
     {
-        blend(9);
-        section->addField(9, 1, "", change);
+        blend(11);
+        section->addField(11, 1, "", change);
         return;
     }
     HotText* begins = field(shown.start + 1.0, -1e5, 1e6, 0, "", [](Placement& p, double v) { p.start = v - 1.0; });
@@ -4433,15 +4448,15 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         begins->setEnabled(false);
         begins->setToolTip("It begins in step with the animation before; turn off Keep in step to choose");
     }
-    section->addField(9, 0, "From frame", begins);
-    section->addField(9, 1, "Speed", field(shown.speed * 100.0, -1e4, 1e4, 0, "%", [](Placement& p, double v) { p.speed = v / 100.0; }));
+    section->addField(11, 0, "From frame", begins);
+    section->addField(11, 1, "Speed", field(shown.speed * 100.0, -1e4, 1e4, 0, "%", [](Placement& p, double v) { p.speed = v / 100.0; }));
     auto* loop = new QCheckBox("Loop", this);
     loop->setToolTip("Go round again at the end instead of holding the last moment");
     loop->setChecked(shown.loop);
     connect(loop, &QCheckBox::clicked, this, [=](bool on) { choose("3D Animation", [on](Placement& p) { p.loop = on; }); });
-    section->addField(10, 0, "", loop);
-    section->addField(10, 1, "", change);
-    blend(11);
+    section->addField(12, 0, "", loop);
+    section->addField(12, 1, "", change);
+    blend(13);
     if (keyframed)
     {
         const bool walks = fla::scene3d::canGoByGround(*layer, *model, item, at);
@@ -4452,7 +4467,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         ground->setToolTip(walks ? "Step as far as the model moves, so that its feet don't slide; Speed is then 100% for a perfect match"
                                  : "For an animation that walks on the spot and loops, on a model that moves between keyframes");
         connect(ground, &QCheckBox::clicked, this, [=](bool on) { choose("Match Steps to the Ground", [on](Placement& p) { p.byGround = on; }); });
-        section->addWide(12, ground);
+        section->addWide(14, ground);
     }
 }
 

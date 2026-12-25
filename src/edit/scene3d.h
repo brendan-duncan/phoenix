@@ -5,6 +5,7 @@
 #include "../data/lazy_bytes.h"
 #include "../data/point.h"
 #include "../data/transform.h"
+#include "../paint3d/arrange.h"
 #include "../paint3d/easel.h"
 #include "../paint3d/painter.h"
 
@@ -154,6 +155,10 @@ const Frame* clipSwitchBefore(const Layer& layer, size_t item, double frame);
 /// on \a frame, in degrees: 0 for one that doesn't. poseAt() adds it.
 bool facesItsWay(const Layer& layer, size_t item);
 void setFacesItsWay(Attributes& attributes, size_t item, bool on);
+/// A model may be locked, so that nothing picks it up while the scene is
+/// laid out: the ground, say.
+bool modelLocked(const Layer& layer, size_t item);
+void setModelLocked(Attributes& attributes, size_t item, bool on);
 double headingAt(const Layer& layer, size_t item, double frame);
 /// Where a model stands on \a frame, but for facing its way, and what it
 /// plays then.
@@ -164,6 +169,9 @@ painted3d::Placement placementAt(const Layer& layer, const painted3d::Model& mod
 /// changes from where it last began to play something.
 void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame, const painted3d::Placement& to,
     const char* name = "Place 3D Model");
+/// The same for several, as one step.
+using Placements = std::vector<std::pair<size_t, painted3d::Placement>>;
+void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, int frame, const Placements& to, const char* name = "Place 3D Models");
 /// Keyframes a model as it stands on \a frame, or takes that away again;
 /// with its last keyframe gone it stands where it was on that.
 void keyModel(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame);
@@ -312,6 +320,63 @@ private:
     ScenePtr _scene;
     std::shared_ptr<painted3d::Model> _before;
     std::shared_ptr<painted3d::Model> _after;
+};
+
+/// The layers of \a document that show \a scene.
+std::vector<Layer*> layersOf(const Document& document, const Scene& scene);
+/// The middle of an item's foot, among its own points.
+painted3d::Vec3 footOf(const painted3d::Model& model, size_t item);
+/// \a name, or with a number after it when an item has it.
+std::string freeName(const painted3d::Model& model, const std::string& name);
+
+/// The scene's model with a shape in it, \a size units wide, standing at \a at.
+std::shared_ptr<painted3d::Model> withShape(const Scene& scene, painted3d::Shape shape, double size, const painted3d::Vec3& at);
+
+// Each of these is one step to undo. A model that is taken out leaves its
+// number behind, so that the others keep theirs.
+
+/// A copy to be made of an item: moved by so much, and turned and resized
+/// about its foot.
+struct Copy
+{
+    size_t of = 0;
+    painted3d::Vec3 by;
+    double turn = 0.0;
+    double scale = 1.0;
+};
+/// Copies items with their paint, and their keyframes on every layer that
+/// shows the scene. Gives the numbers of the copies.
+std::vector<size_t> duplicate(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<Copy>& copies,
+    const char* name = "Duplicate 3D Models");
+/// Takes items out with their paint. The model stands as it does where 2D
+/// layers pinned to them are to stay. False when nothing would be left.
+bool remove(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items);
+/// Whether an item can be joined with others or parted into its objects: it
+/// has no animation and no keyframes that would be lost.
+bool canRegroup(const Document& document, const Scene& scene, size_t item);
+/// Makes one item of several as they stand now, or one of each of an item's
+/// objects. Gives the new ones' numbers, or none when it can't be done.
+std::vector<size_t> join(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items);
+std::vector<size_t> separate(CommandStack& commands, Document& document, const ScenePtr& scene, size_t item);
+
+/// Rearranges a scene's model, and the paint with it.
+class ArrangeSceneCommand : public Command
+{
+public:
+    ArrangeSceneCommand(Document* document, ScenePtr scene, painted3d::Arranged arranged, const char* name);
+    void redo() override;
+    void undo() override;
+    std::string name() const override { return _name; }
+
+private:
+    Document* _document;
+    ScenePtr _scene;
+    std::shared_ptr<painted3d::Model> _before;
+    std::shared_ptr<painted3d::Model> _after;
+    std::vector<painted3d::SurfaceStroke> _paint;
+    painted3d::Gone _gone;
+    std::string _name;
+    bool _made = false;
 };
 
 /// Puts a scene's files in a document. The layer that shows it is added by
