@@ -41,6 +41,9 @@ public:
     /// Takes the strokes from \a first on again, those before being as they
     /// were. False, with \a error said, when there is no room for them.
     virtual bool change(const std::vector<SurfaceStroke>& strokes, size_t first, std::string& error) = 0;
+    /// Takes in that the model stands otherwise than when it last drew.
+    /// \a strokes are those it has.
+    virtual void posed(const std::vector<SurfaceStroke>& strokes) = 0;
     /// Leaves out a stroke, or brings it back, without the rest of it.
     virtual void hide(size_t stroke, bool hidden) = 0;
     /// The strokes over \a paper, or over nothing when it is null, the

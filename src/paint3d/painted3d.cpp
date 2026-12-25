@@ -93,6 +93,11 @@ double milliseconds(std::chrono::steady_clock::time_point since)
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
 }
 
+/// Where the upright and the two level axes are among those below.
+constexpr size_t kUpright = 0;
+constexpr size_t kLevelX = 1;
+constexpr size_t kLevelZ = 13;
+
 /// Directions objects are told apart along: level ones all round, since most
 /// things stand beside each other, and some steeper ones.
 const std::vector<Vec3>& sortingDirections()
@@ -176,38 +181,172 @@ uint32_t Model::build(uint32_t from, uint32_t to)
     return index;
 }
 
+bool Placement::operator==(const Placement& o) const
+{
+    return at == o.at && turn == o.turn && tilt == o.tilt && lean == o.lean && scale == o.scale && shown == o.shown && clip == o.clip
+        && start == o.start && speed == o.speed && loop == o.loop;
+}
+
+bool ItemPose::alike(const ItemPose& o) const
+{
+    const Placement& a = place;
+    const Placement& b = o.place;
+    return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale && a.shown == b.shown
+        && a.clip == b.clip;
+}
+
 void Model::prepare()
 {
+    _rest = positions;
+    if (items.empty())
+    {
+        Item all;
+        all.partCount = static_cast<uint32_t>(parts.size());
+        all.positionCount = static_cast<uint32_t>(positions.size());
+        items.push_back(all);
+    }
     _nodes.clear();
     _roots.clear();
     _order.resize(triangles.size());
     std::iota(_order.begin(), _order.end(), 0u);
-    for (Part& part : parts)
+    for (const Part& part : parts)
+        _roots.push_back(build(part.firstTriangle, part.firstTriangle + part.triangleCount));
+    _movedAt.assign(parts.size(), ++_moved);
+    _pose.assign(items.size(), {});
+    for (uint32_t i = 0; i < parts.size(); ++i)
+        refit(i);
+    settle(std::vector<bool>(items.size(), true));
+    pose({});
+}
+
+/// An object's box and the boxes of its tree, after its points moved.
+void Model::refit(uint32_t index)
+{
+    // What a node holds comes after it.
+    const uint32_t begin = _roots[index];
+    const uint32_t end = index + 1 < _roots.size() ? _roots[index + 1] : static_cast<uint32_t>(_nodes.size());
+    for (uint32_t i = end; i-- > begin;)
     {
-        part.bounds = Bounds();
-        for (uint32_t i = 0; i < part.triangleCount; ++i)
+        Node& node = _nodes[i];
+        node.bounds = Bounds();
+        if (node.count == 0 && node.right)
         {
-            const Triangle& t = triangles[part.firstTriangle + i];
-            part.bounds.add(positions[t.a]);
-            part.bounds.add(positions[t.b]);
-            part.bounds.add(positions[t.c]);
-        }
-        part.reach.clear();
-        for (const Vec3& direction : sortingDirections())
-        {
-            std::pair<double, double> reach{1e30, -1e30};
-            for (uint32_t i = 0; i < part.triangleCount; ++i)
+            for (const uint32_t half : {i + 1, node.right})
             {
-                const Triangle& t = triangles[part.firstTriangle + i];
-                for (const uint32_t corner : {t.a, t.b, t.c})
+                node.bounds.add(_nodes[half].bounds.low);
+                node.bounds.add(_nodes[half].bounds.high);
+            }
+            continue;
+        }
+        for (uint32_t k = node.first; k < node.first + node.count; ++k)
+            for (const uint32_t corner : {triangles[_order[k]].a, triangles[_order[k]].b, triangles[_order[k]].c})
+                node.bounds.add(positions[corner]);
+    }
+    parts[index].bounds = _nodes[begin].bounds;
+}
+
+/// An item's points in a pose.
+void Model::place(const Item& item, const ItemPose& pose, Vec3* out) const
+{
+    const Placement& at = pose.place;
+    if (!at.shown || !(at.scale > 0.0))
+    {
+        // Drawn together to a point, which is no triangle at all.
+        std::fill(out, out + item.positionCount, at.at);
+        return;
+    }
+    const bool played = item.rig && at.clip >= 0;
+    if (played)
+        item.rig->pose(at.clip, pose.time, out);
+    else
+        std::copy(_rest.begin() + item.firstPosition, _rest.begin() + item.firstPosition + item.positionCount, out);
+    const double unit = at.scale * (played ? item.unit : 1.0);
+    const bool turned = at.turn != 0.0 || at.tilt != 0.0 || at.lean != 0.0;
+    if (unit == 1.0 && !turned && at.at == Vec3())
+        return;
+    const auto about = [](double degrees, int axis) {
+        double turn[4] = {0.0, 0.0, 0.0, std::cos(degrees * kPi / 360.0)};
+        turn[axis] = std::sin(degrees * kPi / 360.0);
+        return Matrix::of({}, turn, {1.0, 1.0, 1.0});
+    };
+    double none[4] = {0.0, 0.0, 0.0, 1.0};
+    const Matrix whole = Matrix::of(at.at, none, {1.0, 1.0, 1.0}) * about(at.turn, 1) * about(at.tilt, 0) * about(at.lean, 2)
+        * Matrix::of({}, none, {unit, unit, unit});
+    for (uint32_t i = 0; i < item.positionCount; ++i)
+        out[i] = whole.map(out[i]);
+}
+
+void Model::pose(const Pose& given)
+{
+    std::vector<bool> settling(items.size(), false);
+    bool any = false;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const Item& item = items[i];
+        ItemPose next = i < given.size() ? given[i] : ItemPose{item.home, 0.0};
+        // One that has no such clip stands as it was made.
+        if (!item.rig || next.place.clip >= static_cast<int>(item.rig->clips.size()))
+            next.place.clip = -1;
+        if (next.place.clip < 0)
+            next.time = 0.0;
+        if (next == _pose[i])
+            continue;
+        settling[i] = !next.alike(_pose[i]);
+        any = any || settling[i];
+        _pose[i] = next;
+        place(item, next, positions.data() + item.firstPosition);
+        ++_moved;
+        for (uint32_t part = item.firstPart; part < item.firstPart + item.partCount; ++part)
+        {
+            _movedAt[part] = _moved;
+            refit(part);
+        }
+    }
+    if (any)
+        settle(settling);
+}
+
+/// Which objects run into which, after \a items changed: over all of a clip
+/// at once, so that what goes over what stays as it is while it plays.
+void Model::settle(const std::vector<bool>& changed)
+{
+    const std::vector<Vec3>& directions = sortingDirections();
+    std::vector<Vec3> points;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        if (!changed[i])
+            continue;
+        const Item& item = items[i];
+        ItemPose moment = _pose[i];
+        const bool played = item.rig && moment.place.clip >= 0;
+        const int moments = played ? 16 : 1;
+        for (uint32_t p = item.firstPart; p < item.firstPart + item.partCount; ++p)
+            parts[p].reach.assign(directions.size(), {1e30, -1e30});
+        for (int k = 0; k < moments; ++k)
+        {
+            const Vec3* at = positions.data() + item.firstPosition;
+            if (played)
+            {
+                points.resize(item.positionCount);
+                moment.time = item.rig->clips[static_cast<size_t>(moment.place.clip)].length * k / (moments - 1);
+                place(item, moment, points.data());
+                at = points.data();
+            }
+            for (uint32_t p = item.firstPart; p < item.firstPart + item.partCount; ++p)
+            {
+                Part& part = parts[p];
+                for (size_t d = 0; d < directions.size(); ++d)
                 {
-                    const double at = dot(positions[corner], direction);
-                    reach = {std::min(reach.first, at), std::max(reach.second, at)};
+                    std::pair<double, double>& reach = part.reach[d];
+                    for (uint32_t t = part.firstTriangle; t < part.firstTriangle + part.triangleCount; ++t)
+                        for (const uint32_t corner : {triangles[t].a, triangles[t].b, triangles[t].c})
+                        {
+                            const double along = dot(at[corner - item.firstPosition], directions[d]);
+                            reach = {std::min(reach.first, along), std::max(reach.second, along)};
+                        }
                 }
             }
-            part.reach.push_back(reach);
         }
-        _roots.push_back(build(part.firstTriangle, part.firstTriangle + part.triangleCount));
     }
     // Two objects that no plane square to one of the directions parts run
     // into each other, or near enough.
@@ -217,20 +356,89 @@ void Model::prepare()
                 return true;
         return false;
     };
-    const auto size = [](const Part& part) { return length(part.bounds.high - part.bounds.low); };
-    for (Part& part : parts)
-        part.under.clear();
+    // By their reach and not their boxes, which change as a clip plays.
+    std::vector<double> size(parts.size());
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        parts[i].under.clear();
+        size[i] = length(Vec3{parts[i].reach[kUpright].second - parts[i].reach[kUpright].first,
+            parts[i].reach[kLevelX].second - parts[i].reach[kLevelX].first, parts[i].reach[kLevelZ].second - parts[i].reach[kLevelZ].first});
+    }
     for (uint32_t i = 0; i < parts.size(); ++i)
         for (uint32_t j = i + 1; j < parts.size(); ++j)
             if (!apart(parts[i], parts[j]))
-                size(parts[i]) >= size(parts[j]) ? parts[i].under.push_back(j) : parts[j].under.push_back(i);
+                size[i] >= size[j] ? parts[i].under.push_back(j) : parts[j].under.push_back(i);
+}
+
+double Model::stretch(uint32_t index) const
+{
+    const Triangle& t = triangles[index];
+    const auto area = [&](const std::vector<Vec3>& at) { return length(cross(at[t.b] - at[t.a], at[t.c] - at[t.a])); };
+    const double rest = area(_rest);
+    const double now = area(positions);
+    return rest > 0.0 && now != rest ? std::min(std::sqrt(now / rest), 1e4) : 1.0;
+}
+
+size_t Model::itemOf(uint32_t part) const
+{
+    for (size_t i = 0; i < items.size(); ++i)
+        if (part >= items[i].firstPart && part - items[i].firstPart < items[i].partCount)
+            return i;
+    return 0;
+}
+
+Bounds Model::bounds(const Item& item) const
+{
+    Bounds all;
+    for (uint32_t i = item.firstPosition; i < item.firstPosition + item.positionCount; ++i)
+        all.add(positions[i]);
+    return all;
 }
 
 Bounds Model::bounds() const
 {
     Bounds all;
-    for (const Vec3& p : positions)
-        all.add(p);
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        if (!_pose[i].place.shown || items[i].positionCount == 0)
+            continue;
+        const Bounds one = bounds(items[i]);
+        all.add(one.low);
+        all.add(one.high);
+    }
+    // With all of it hidden, a room of some size.
+    if (all.low.x > all.high.x)
+        all = {{-1.0, -1.0, -1.0}, {1.0, 1.0, 1.0}};
+    return all;
+}
+
+Model joined(const Model& model, const Model& added, const Placement& home)
+{
+    Model all;
+    all.positions = model.atRest();
+    all.triangles = model.triangles;
+    all.materials = model.materials;
+    all.items = model.items;
+    for (const Part& part : model.parts)
+        all.parts.push_back({part.name, part.firstTriangle, part.triangleCount, {}, {}, {}});
+    const uint32_t points = static_cast<uint32_t>(all.positions.size());
+    const uint32_t triangles = static_cast<uint32_t>(all.triangles.size());
+    const uint32_t parts = static_cast<uint32_t>(all.parts.size());
+    const uint32_t materials = static_cast<uint32_t>(all.materials.size());
+    all.positions.insert(all.positions.end(), added.atRest().begin(), added.atRest().end());
+    all.materials.insert(all.materials.end(), added.materials.begin(), added.materials.end());
+    for (const Triangle& t : added.triangles)
+        all.triangles.push_back({t.a + points, t.b + points, t.c + points, t.material + materials, t.part + parts});
+    for (const Part& part : added.parts)
+        all.parts.push_back({part.name, part.firstTriangle + triangles, part.triangleCount, {}, {}, {}});
+    for (Item item : added.items)
+    {
+        item.firstPart += parts;
+        item.firstPosition += points;
+        item.home = home;
+        all.items.push_back(std::move(item));
+    }
+    all.prepare();
     return all;
 }
 
@@ -311,58 +519,27 @@ Hit Model::raycast(const Vec3& origin, const Vec3& direction, double least, doub
 
 namespace {
 
-struct Matrix
+Rig::Node placement(const json::Value& node, int parent)
 {
-    /// Column-major, as glTF writes it.
-    double m[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-
-    Vec3 map(const Vec3& p) const
-    {
-        return {m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13],
-            m[2] * p.x + m[6] * p.y + m[10] * p.z + m[14]};
-    }
-    Matrix operator*(const Matrix& o) const
-    {
-        Matrix out;
-        for (int c = 0; c < 4; ++c)
-            for (int r = 0; r < 4; ++r)
-            {
-                out.m[c * 4 + r] = 0.0;
-                for (int k = 0; k < 4; ++k)
-                    out.m[c * 4 + r] += m[k * 4 + r] * o.m[c * 4 + k];
-            }
-        return out;
-    }
-    double determinant() const
-    {
-        return dot(Vec3{m[0], m[1], m[2]}, cross(Vec3{m[4], m[5], m[6]}, Vec3{m[8], m[9], m[10]}));
-    }
-};
-
-Matrix placement(const json::Value& node)
-{
-    Matrix out;
+    Rig::Node out;
+    out.parent = parent;
     const json::Value& given = node["matrix"];
     if (given.isArray() && given.toArray().size() == 16)
     {
+        out.fixed = true;
         for (size_t i = 0; i < 16; ++i)
-            out.m[i] = given[i].toNumber();
+            out.matrix.m[i] = given[i].toNumber();
         return out;
     }
-    const json::Value& q = node["rotation"];
-    const double x = q[size_t(0)].toNumber(0);
-    const double y = q[1].toNumber(0);
-    const double z = q[2].toNumber(0);
-    const double w = q[3].toNumber(1);
-    const double r[9] = {1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 2 * (x * y - z * w),
-        1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y)};
-    for (size_t c = 0; c < 3; ++c)
+    double* const move[3] = {&out.move.x, &out.move.y, &out.move.z};
+    double* const size[3] = {&out.size.x, &out.size.y, &out.size.z};
+    for (size_t i = 0; i < 3; ++i)
     {
-        const double scale = node["scale"][c].toNumber(1);
-        for (size_t k = 0; k < 3; ++k)
-            out.m[c * 4 + k] = r[c * 3 + k] * scale;
-        out.m[12 + c] = node["translation"][c].toNumber(0);
+        *move[i] = node["translation"][i].toNumber(0);
+        *size[i] = node["scale"][i].toNumber(1);
     }
+    for (size_t i = 0; i < 4; ++i)
+        out.turn[i] = node["rotation"][i].toNumber(i == 3 ? 1 : 0);
     return out;
 }
 
@@ -427,112 +604,242 @@ public:
         , _model(model)
     {}
 
-    bool node(size_t index, const Matrix& parent, int depth, std::string& error)
+    /// Takes a node and those under it: their places, and their meshes'
+    /// points as they are in the mesh.
+    bool node(size_t index, int parent, int depth, std::string& error)
     {
-        if (depth > 64)
+        if (depth > 256)
         {
             error = "The nodes are nested too deeply.";
             return false;
         }
+        _placeOf.resize(_root["nodes"].toArray().size(), -1);
+        if (_placeOf[index] >= 0)
+        {
+            error = "A node is in the model twice.";
+            return false;
+        }
         const json::Value& node = _root["nodes"][index];
-        const Matrix place = parent * placement(node);
+        const int at = static_cast<int>(_rig.nodes.size());
+        _placeOf[index] = at;
+        _rig.nodes.push_back(placement(node, parent));
         size_t mesh = 0;
-        if (indexIn(node["mesh"], _root["meshes"].toArray().size(), mesh) && !addMesh(node, mesh, place, error))
+        if (indexIn(node["mesh"], _root["meshes"].toArray().size(), mesh) && !addMesh(node, mesh, at, error))
             return false;
         for (const json::Value& child : node["children"].toArray())
         {
-            size_t at = 0;
-            if (indexIn(child, _root["nodes"].toArray().size(), at) && !this->node(at, place, depth + 1, error))
+            size_t under = 0;
+            if (indexIn(child, _root["nodes"].toArray().size(), under) && !this->node(under, at, depth + 1, error))
                 return false;
         }
         return true;
     }
 
+    /// Puts the points where they are in the world, once every node is known,
+    /// and keeps what moves them when something does.
+    void finish(const std::string& name)
+    {
+        takeSkins();
+        takeClips();
+        if (_rig.joints.empty())
+            _rig.pulls.clear();
+        _model.positions.resize(_rig.pointCount());
+        // Skins, shapes or clips that don't hold together are done without.
+        const bool sound = _rig.sound();
+        if (!sound)
+        {
+            _rig.clips.clear();
+            _rig.skins.clear();
+            _rig.joints.clear();
+            _rig.pulls.clear();
+            for (Rig::Body& body : _rig.bodies)
+            {
+                body.skin = -1;
+                body.shapes.clear();
+                body.weights.clear();
+            }
+        }
+        _rig.pose(-1, 0.0, _model.positions.data());
+        for (size_t i = 0; i < _rig.bodies.size(); ++i)
+        {
+            // A mirroring transform turns the triangles round.
+            const Part& part = _model.parts[i];
+            if (_rig.handedness(_rig.bodies[i]) < 0.0)
+                for (uint32_t t = part.firstTriangle; t < part.firstTriangle + part.triangleCount; ++t)
+                    std::swap(_model.triangles[t].b, _model.triangles[t].c);
+        }
+        Item item;
+        item.name = name;
+        item.partCount = static_cast<uint32_t>(_model.parts.size());
+        item.positionCount = static_cast<uint32_t>(_model.positions.size());
+        if (!_rig.clips.empty())
+        {
+            item.home.clip = 0;
+            item.rig = std::make_shared<const Rig>(std::move(_rig));
+        }
+        _model.items = {item};
+    }
+
 private:
-    /// Finds an accessor's data, checked to lie within its buffer.
-    bool accessor(const json::Value& which, int elementBytes, const uint8_t*& data, size_t& stride, size_t& count) const
+    /// The numbers of an accessor, \a width to an item, checked to lie within
+    /// its buffer. Whole numbers stand for shares when it says so.
+    bool numbers(const json::Value& which, size_t width, std::vector<float>& out, bool shares = false) const
     {
         size_t index = 0;
-        size_t view = 0;
-        size_t buffer = 0;
         if (!indexIn(which, _root["accessors"].toArray().size(), index))
             return false;
         const json::Value& a = _root["accessors"][index];
-        if (a["sparse"].isObject() || !indexIn(a["bufferView"], _root["bufferViews"].toArray().size(), view))
+        const std::string& type = a["type"].toString();
+        const size_t held = type == "SCALAR" ? 1 : type == "VEC2" ? 2 : type == "VEC3" ? 3 : type == "VEC4" ? 4 : type == "MAT4" ? 16 : 0;
+        const double count = a["count"].toNumber(0);
+        if (held != width || !(count >= 1.0) || !(count <= 1e8))
+            return false;
+        const int kind = a["componentType"].toInt();
+        shares = shares || a["normalized"].toBool();
+        const size_t items = static_cast<size_t>(count);
+        const json::Value& sparse = a["sparse"];
+        if (!a["bufferView"].isNumber())
+        {
+            // None but those a sparse one gives, which can't be more than
+            // the file holds by much.
+            if (!sparse.isObject() || items > 20000000)
+                return false;
+            out.assign(items * width, 0.0f);
+        }
+        else if (!viewed(a["bufferView"], a["byteOffset"].toNumber(0), kind, width, items, shares, out))
+        {
+            return false;
+        }
+        if (!sparse.isObject())
+            return true;
+        const double few = sparse["count"].toNumber(0);
+        if (!(few >= 1.0) || few > count)
+            return false;
+        std::vector<uint32_t> places;
+        std::vector<float> values;
+        const size_t some = static_cast<size_t>(few);
+        if (!whole(sparse["indices"]["bufferView"], sparse["indices"]["byteOffset"].toNumber(0),
+                sparse["indices"]["componentType"].toInt(), some, places)
+            || !viewed(sparse["values"]["bufferView"], sparse["values"]["byteOffset"].toNumber(0), kind, width, some, shares, values))
+            return false;
+        for (size_t i = 0; i < some; ++i)
+        {
+            if (places[i] >= items)
+                return false;
+            std::copy_n(values.begin() + static_cast<std::ptrdiff_t>(i * width), width,
+                out.begin() + static_cast<std::ptrdiff_t>(places[i] * width));
+        }
+        return true;
+    }
+
+    /// Where a buffer view's items begin and how far apart they are.
+    bool span(const json::Value& which, double offset, size_t itemBytes, size_t items, const uint8_t*& data, size_t& stride) const
+    {
+        size_t view = 0;
+        size_t buffer = 0;
+        if (!indexIn(which, _root["bufferViews"].toArray().size(), view))
             return false;
         const json::Value& v = _root["bufferViews"][view];
         if (!indexIn(v["buffer"], _buffers.size(), buffer))
             return false;
-        const double offset = v["byteOffset"].toNumber(0) + a["byteOffset"].toNumber(0);
-        const double step = v["byteStride"].toNumber(elementBytes);
-        const double items = a["count"].toNumber(0);
-        if (!(offset >= 0.0) || !(step >= elementBytes) || !(items >= 1.0)
-            || !(offset + step * (items - 1.0) + elementBytes <= static_cast<double>(_buffers[buffer].size())))
+        const double start = v["byteOffset"].toNumber(0) + offset;
+        const double step = v["byteStride"].toNumber(static_cast<double>(itemBytes));
+        if (!(start >= 0.0) || !(step >= static_cast<double>(itemBytes)) || items == 0
+            || !(start + step * static_cast<double>(items - 1) + static_cast<double>(itemBytes)
+                <= static_cast<double>(_buffers[buffer].size())))
             return false;
-        data = _buffers[buffer].data() + static_cast<size_t>(offset);
+        data = _buffers[buffer].data() + static_cast<size_t>(start);
         stride = static_cast<size_t>(step);
-        count = static_cast<size_t>(items);
         return true;
     }
 
-    bool addMesh(const json::Value& node, size_t index, const Matrix& place, std::string& error)
+    bool viewed(const json::Value& view, double offset, int kind, size_t width, size_t items, bool shares, std::vector<float>& out) const
+    {
+        const size_t bytes = kind == 5126 || kind == 5125 ? 4 : kind == 5122 || kind == 5123 ? 2 : kind == 5120 || kind == 5121 ? 1 : 0;
+        const uint8_t* data = nullptr;
+        size_t stride = 0;
+        if (bytes == 0 || !span(view, offset, bytes * width, items, data, stride))
+            return false;
+        out.resize(items * width);
+        const auto read = [&](auto one, double most) {
+            for (size_t i = 0; i < items; ++i)
+                for (size_t k = 0; k < width; ++k)
+                {
+                    std::memcpy(&one, data + i * stride + k * bytes, sizeof(one));
+                    out[i * width + k] = static_cast<float>(shares && most > 0.0 ? std::max(one / most, -1.0) : static_cast<double>(one));
+                }
+        };
+        switch (kind)
+        {
+        case 5120: read(int8_t(), 127.0); break;
+        case 5121: read(uint8_t(), 255.0); break;
+        case 5122: read(int16_t(), 32767.0); break;
+        case 5123: read(uint16_t(), 65535.0); break;
+        case 5125: read(uint32_t(), 0.0); break;
+        default: read(float(), 0.0); break;
+        }
+        return true;
+    }
+
+    bool whole(const json::Value& view, double offset, int kind, size_t items, std::vector<uint32_t>& out) const
+    {
+        const size_t bytes = kind == 5125 ? 4 : kind == 5123 ? 2 : kind == 5121 ? 1 : 0;
+        const uint8_t* data = nullptr;
+        size_t stride = 0;
+        if (bytes == 0 || !span(view, offset, bytes, items, data, stride))
+            return false;
+        out.assign(items, 0);
+        for (size_t i = 0; i < items; ++i)
+            std::memcpy(&out[i], data + i * stride, bytes);
+        return true;
+    }
+
+    bool indices(const json::Value& which, std::vector<uint32_t>& out) const
+    {
+        size_t index = 0;
+        if (!indexIn(which, _root["accessors"].toArray().size(), index))
+            return false;
+        const json::Value& a = _root["accessors"][index];
+        const double count = a["count"].toNumber(0);
+        return !a["sparse"].isObject() && count >= 1.0 && count <= 1e9
+            && whole(a["bufferView"], a["byteOffset"].toNumber(0), a["componentType"].toInt(), static_cast<size_t>(count), out);
+    }
+
+    bool addMesh(const json::Value& node, size_t index, int place, std::string& error)
     {
         const json::Value& mesh = _root["meshes"][index];
         Part part;
         part.name = node["name"].isString() ? node["name"].toString() : mesh["name"].toString();
         part.firstTriangle = static_cast<uint32_t>(_model.triangles.size());
         const uint32_t partIndex = static_cast<uint32_t>(_model.parts.size());
-        // A mirroring transform turns the triangles round.
-        const bool mirrored = place.determinant() < 0.0;
+        Rig::Body body;
+        body.first = static_cast<uint32_t>(_rig.pointCount());
+        body.node = static_cast<uint32_t>(place);
         for (const json::Value& primitive : mesh["primitives"].toArray())
         {
             if (primitive["mode"].toInt(4) != 4)
                 continue;
-            const uint8_t* data = nullptr;
-            size_t stride = 0;
-            size_t count = 0;
-            size_t accessorIndex = 0;
-            const json::Value& position = primitive["attributes"]["POSITION"];
-            if (!indexIn(position, _root["accessors"].toArray().size(), accessorIndex)
-                || _root["accessors"][accessorIndex]["componentType"].toInt() != 5126
-                || !accessor(position, 12, data, stride, count))
+            const uint32_t base = static_cast<uint32_t>(_rig.pointCount());
+            std::vector<float> points;
+            if (!numbers(primitive["attributes"]["POSITION"], 3, points)
+                || !std::all_of(points.begin(), points.end(), [](float v) { return std::isfinite(v); }))
             {
                 error = "The positions of " + part.name + " can't be read.";
                 return false;
             }
-            const uint32_t base = static_cast<uint32_t>(_model.positions.size());
-            for (size_t i = 0; i < count; ++i)
-            {
-                float p[3];
-                std::memcpy(p, data + i * stride, sizeof(p));
-                _model.positions.push_back(place.map({p[0], p[1], p[2]}));
-            }
+            const size_t count = points.size() / 3;
             std::vector<uint32_t> order;
             if (primitive["indices"].isNumber())
             {
-                if (!indexIn(primitive["indices"], _root["accessors"].toArray().size(), accessorIndex))
+                if (!indices(primitive["indices"], order))
                 {
                     error = "The triangles of " + part.name + " can't be read.";
                     return false;
                 }
-                const int type = _root["accessors"][accessorIndex]["componentType"].toInt();
-                const int bytes = type == 5125 ? 4 : type == 5123 ? 2 : 1;
-                size_t indices = 0;
-                if (!accessor(primitive["indices"], bytes, data, stride, indices))
+                if (std::any_of(order.begin(), order.end(), [&](uint32_t v) { return v >= count; }))
                 {
-                    error = "The triangles of " + part.name + " can't be read.";
+                    error = "A triangle of " + part.name + " uses a point that isn't there.";
                     return false;
-                }
-                for (size_t i = 0; i < indices; ++i)
-                {
-                    uint32_t value = 0;
-                    std::memcpy(&value, data + i * stride, static_cast<size_t>(bytes));
-                    if (value >= count)
-                    {
-                        error = "A triangle of " + part.name + " uses a point that isn't there.";
-                        return false;
-                    }
-                    order.push_back(value);
                 }
             }
             else
@@ -540,14 +847,15 @@ private:
                 order.resize(count);
                 std::iota(order.begin(), order.end(), 0u);
             }
+            _rig.points.insert(_rig.points.end(), points.begin(), points.end());
+            takePulls(primitive["attributes"], count);
+            takeShapes(primitive["targets"], count, base - body.first, body);
             size_t material = 0;
             if (!indexIn(primitive["material"], _model.materials.size() - 1, material))
                 material = _model.materials.size() - 1;
             for (size_t i = 0; i + 2 < order.size(); i += 3)
             {
                 Triangle t{base + order[i], base + order[i + 1], base + order[i + 2], static_cast<uint32_t>(material), partIndex};
-                if (mirrored)
-                    std::swap(t.b, t.c);
                 _model.triangles.push_back(t);
                 // Its other side is a face of its own, to be painted apart.
                 if (_root["materials"][material]["doubleSided"].toBool())
@@ -557,15 +865,153 @@ private:
                 }
             }
         }
+        body.count = static_cast<uint32_t>(_rig.pointCount()) - body.first;
+        for (std::vector<float>& shape : body.shapes)
+            shape.resize(static_cast<size_t>(body.count) * 3, 0.0f);
+        const json::Value& weights = node["weights"].isArray() ? node["weights"] : mesh["weights"];
+        for (size_t i = 0; i < body.shapes.size(); ++i)
+            body.weights.push_back(static_cast<float>(weights[i].toNumber(0)));
         part.triangleCount = static_cast<uint32_t>(_model.triangles.size()) - part.firstTriangle;
         if (part.triangleCount > 0)
+        {
+            size_t skin = 0;
+            _skinOf.push_back(indexIn(node["skin"], _root["skins"].toArray().size(), skin) ? static_cast<int>(skin) : -1);
+            _rig.bodies.push_back(std::move(body));
             _model.parts.push_back(part);
+        }
+        else
+        {
+            // Points no triangle uses.
+            _rig.points.resize(static_cast<size_t>(body.first) * 3);
+            _rig.joints.resize(static_cast<size_t>(body.first) * 4);
+            _rig.pulls.resize(static_cast<size_t>(body.first) * 4);
+        }
         return true;
+    }
+
+    /// The joints that pull each of a primitive's points: none when it
+    /// doesn't say.
+    void takePulls(const json::Value& attributes, size_t count)
+    {
+        std::vector<float> joints;
+        std::vector<float> pulls;
+        if (!numbers(attributes["JOINTS_0"], 4, joints) || !numbers(attributes["WEIGHTS_0"], 4, pulls, true)
+            || joints.size() != count * 4 || pulls.size() != count * 4)
+        {
+            joints.assign(count * 4, 0.0f);
+            pulls.assign(count * 4, 0.0f);
+        }
+        for (const float joint : joints)
+            _rig.joints.push_back(static_cast<uint16_t>(joint > 0.0f ? std::min(joint, 65535.0f) : 0.0f));
+        _rig.pulls.insert(_rig.pulls.end(), pulls.begin(), pulls.end());
+    }
+
+    void takeShapes(const json::Value& targets, size_t count, size_t before, Rig::Body& body)
+    {
+        const size_t shapes = std::min<size_t>(targets.toArray().size(), 1024);
+        if (body.shapes.size() < shapes)
+            body.shapes.resize(shapes);
+        for (size_t i = 0; i < body.shapes.size(); ++i)
+        {
+            std::vector<float> by;
+            body.shapes[i].resize(before * 3, 0.0f);
+            if (i < shapes && numbers(targets[i]["POSITION"], 3, by) && by.size() == count * 3)
+                body.shapes[i].insert(body.shapes[i].end(), by.begin(), by.end());
+            else
+                body.shapes[i].resize((before + count) * 3, 0.0f);
+        }
+    }
+
+    void takeSkins()
+    {
+        std::vector<int> taken(_root["skins"].toArray().size(), -1);
+        for (size_t b = 0; b < _rig.bodies.size(); ++b)
+        {
+            const int which = _skinOf[b];
+            if (which < 0)
+                continue;
+            if (taken[static_cast<size_t>(which)] < 0)
+            {
+                const json::Value& given = _root["skins"][static_cast<size_t>(which)];
+                Rig::Skin skin;
+                std::vector<float> inverse;
+                const bool bound = numbers(given["inverseBindMatrices"], 16, inverse);
+                for (const json::Value& joint : given["joints"].toArray())
+                {
+                    size_t index = 0;
+                    if (!indexIn(joint, _placeOf.size(), index) || _placeOf[index] < 0)
+                        break;
+                    skin.joints.push_back(static_cast<uint32_t>(_placeOf[index]));
+                    Matrix matrix;
+                    for (size_t k = 0; bound && k < 16 && (skin.joints.size() * 16) <= inverse.size(); ++k)
+                        matrix.m[k] = inverse[(skin.joints.size() - 1) * 16 + k];
+                    skin.inverse.push_back(matrix);
+                }
+                // One whose joints aren't in the scene bends nothing.
+                if (skin.joints.empty() || skin.joints.size() != given["joints"].toArray().size())
+                    continue;
+                taken[static_cast<size_t>(which)] = static_cast<int>(_rig.skins.size());
+                _rig.skins.push_back(std::move(skin));
+            }
+            _rig.bodies[b].skin = taken[static_cast<size_t>(which)];
+        }
+        if (_rig.skins.empty())
+        {
+            _rig.joints.clear();
+            _rig.pulls.clear();
+        }
+    }
+
+    void takeClips()
+    {
+        for (const json::Value& animation : _root["animations"].toArray())
+        {
+            Rig::Clip clip;
+            clip.name = animation["name"].toString();
+            if (clip.name.empty())
+                clip.name = "Animation " + std::to_string(_rig.clips.size() + 1);
+            for (const json::Value& channel : animation["channels"].toArray())
+            {
+                size_t node = 0;
+                size_t sampler = 0;
+                if (!indexIn(channel["target"]["node"], _placeOf.size(), node) || _placeOf[node] < 0
+                    || !indexIn(channel["sampler"], animation["samplers"].toArray().size(), sampler))
+                    continue;
+                const std::string& path = channel["target"]["path"].toString();
+                const json::Value& from = animation["samplers"][sampler];
+                Rig::Track track;
+                track.node = static_cast<uint32_t>(_placeOf[node]);
+                if (path == "translation")
+                    track.path = Rig::Track::Path::Move;
+                else if (path == "rotation")
+                    track.path = Rig::Track::Path::Turn;
+                else if (path == "scale")
+                    track.path = Rig::Track::Path::Size;
+                else if (path == "weights")
+                    track.path = Rig::Track::Path::Shapes;
+                else
+                    continue;
+                const std::string& way = from["interpolation"].toString();
+                track.way = way == "STEP" ? Rig::Track::Way::Step : way == "CUBICSPLINE" ? Rig::Track::Way::Cubic : Rig::Track::Way::Linear;
+                const size_t width = path == "weights" ? 1 : path == "rotation" ? 4 : 3;
+                if (!numbers(from["input"], 1, track.times) || !numbers(from["output"], width, track.values))
+                    continue;
+                clip.length = std::max(clip.length, static_cast<double>(track.times.back()));
+                clip.tracks.push_back(std::move(track));
+            }
+            if (!clip.tracks.empty())
+                _rig.clips.push_back(std::move(clip));
+        }
     }
 
     const json::Value& _root;
     const std::vector<std::vector<uint8_t>>& _buffers;
     Model& _model;
+    Rig _rig;
+    /// The place in the rig of each of the file's nodes, or -1.
+    std::vector<int> _placeOf;
+    /// The file's skin each body has.
+    std::vector<int> _skinOf;
 };
 
 } // namespace
@@ -647,7 +1093,7 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
     for (const json::Value& node : root["scenes"][scene]["nodes"].toArray())
     {
         size_t index = 0;
-        if (indexIn(node, root["nodes"].toArray().size(), index) && !reader.node(index, Matrix(), 0, error))
+        if (indexIn(node, root["nodes"].toArray().size(), index) && !reader.node(index, -1, 0, error))
             return false;
     }
     if (model.triangles.empty())
@@ -655,6 +1101,7 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
         error = "The model has no triangles.";
         return false;
     }
+    reader.finish(std::filesystem::u8path(path).stem().u8string());
     model.prepare();
     return true;
 }
@@ -781,14 +1228,16 @@ std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const s
         Vec3 across;
         Vec3 normal;
         surfaceAxes(model.positions[t.a], model.positions[t.b], model.positions[t.c], along, across, normal);
-        const double scale = hit.distance / lens.focal;
+        // Kept in the model's own size, whatever it is stretched to now.
+        const double stretch = std::max(model.stretch(hit.triangle), 1e-6);
+        const double scale = hit.distance / lens.focal / stretch;
         const Vec3 tip = lens.right * std::cos(dab.angle) + lens.down * std::sin(dab.angle);
         SurfaceDab out;
         out.triangle = hit.triangle;
         out.u = static_cast<float>(hit.u);
         out.v = static_cast<float>(hit.v);
         const double share = dabs.size() > 1 ? static_cast<double>(i) / (dabs.size() - 1) : 0.0;
-        out.lift = static_cast<float>(options.liftStart + (options.liftEnd - options.liftStart) * share);
+        out.lift = static_cast<float>((options.liftStart + (options.liftEnd - options.liftStart) * share) / stretch);
         out.width = static_cast<float>(dab.width * scale);
         out.height = static_cast<float>(dab.height * scale);
         out.angle = static_cast<float>(std::atan2(dot(tip, across), dot(tip, along)));
@@ -969,8 +1418,15 @@ public:
     }
 
 private:
-    bool project(const SurfaceStroke& stroke, const SurfaceDab& dab, fla::BrushDab& flat, double& depth) const
+    bool project(const SurfaceStroke& stroke, const SurfaceDab& kept, fla::BrushDab& flat, double& depth) const
     {
+        SurfaceDab dab = kept;
+        const float stretch = static_cast<float>(_model.stretch(dab.triangle));
+        if (!(stretch > 0.0f))
+            return false;
+        dab.width *= stretch;
+        dab.height *= stretch;
+        dab.lift *= stretch;
         const Triangle& t = _model.triangles[dab.triangle];
         const Vec3& a = _model.positions[t.a];
         const Vec3& b = _model.positions[t.b];

@@ -29,13 +29,15 @@ painted3d::Painter& painter(fla::scene3d::Scene& scene)
     if (!scene.painter)
         scene.painter = painted3d::makeCpuPainter(*scene.model, strokes);
     scene.unseen = SIZE_MAX;
+    scene.painter->posed(strokes);
     return *scene.painter;
 }
 
-QImage draw(fla::scene3d::Scene& scene, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
+QImage draw(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
     const painted3d::PictureOptions& options, const painted3d::Color* paper, painted3d::PictureStats* stats)
 {
     std::string error;
+    scene.model->pose(pose);
     auto picture = std::make_unique<painted3d::Picture>(painter(scene).render(camera, air, paper, options, error, stats));
     if (picture->rgba.empty())
     {

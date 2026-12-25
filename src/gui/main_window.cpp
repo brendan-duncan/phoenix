@@ -922,7 +922,7 @@ void MainWindow::dropEvent(QDropEvent* event)
         {
             event->acceptProposedAction();
             QString error;
-            if (!import3DScene(path, error))
+            if (!import3DModel(path, error))
                 modal::warning(this, "Add 3D Scene", error);
             return;
         }
@@ -7847,6 +7847,9 @@ void MainWindow::setupMenus()
     QAction* add3DAction = scene3DMenu->addAction("From &Model...");
     add3DAction->setStatusTip("A 3D model (glTF) on a layer of its own, to paint on and film with a 3D camera; only the paint shows in the movie");
     connect(add3DAction, &QAction::triggered, this, &MainWindow::add3DScene);
+    QAction* add3DModelAction = scene3DMenu->addAction("&Add Model to Scene...");
+    add3DModelAction->setStatusTip("Another 3D model (glTF) in the current layer's scene, to place among the rest");
+    connect(add3DModelAction, &QAction::triggered, this, &MainWindow::add3DModel);
     QAction* paint3DAction = scene3DMenu->addAction("&Paint...");
     paint3DAction->setStatusTip("Turn the current layer's 3D model and paint brush strokes on it");
     connect(paint3DAction, &QAction::triggered, this, &MainWindow::paint3DScene);

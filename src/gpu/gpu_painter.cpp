@@ -123,6 +123,8 @@ struct GpuPainter::State
     uint32_t orderedCount = 0;
     /// The strokes as handed over, and how many each part has.
     std::vector<GpuStroke> held;
+    /// The model's pose that the graphics card has.
+    uint64_t poseSeen = 0;
     std::vector<uint32_t> countOf;
     /// How many strokes, dabs and pieces drawn in order there is room for.
     uint64_t strokeRoom = 0;
@@ -192,6 +194,8 @@ struct GpuPainter::State
     bool open(std::string& error);
     void load();
     bool change(const std::vector<SurfaceStroke>& painted, size_t first, std::string& error);
+    void writeDabs(const std::vector<SurfaceStroke>& painted, size_t first, size_t last);
+    void posed(const std::vector<SurfaceStroke>& painted);
     void order(const std::vector<uint32_t>& places);
     void makePipelines();
     void makeGroups();
@@ -269,6 +273,7 @@ void GpuPainter::State::load()
             for (const double v : {model->positions[corner].x, model->positions[corner].y, model->positions[corner].z})
                 points.push_back(static_cast<float>(v));
     cornerCount = static_cast<uint32_t>(points.size() / 3);
+    poseSeen = model->moved();
     countOf.assign(model->parts.size(), 0);
 
     using Usage = wgpu::BufferUsage;
@@ -349,8 +354,20 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
     }
     dabCount = next;
 
-    std::vector<GpuDab> changed(dabCount - firstDab);
-    fla::parallelFor(painted.size() - first, 1024, [&](size_t begin, size_t end) {
+    writeDabs(painted, first, painted.size());
+    if (held.size() > first)
+        queue.WriteBuffer(strokes, first * sizeof(GpuStroke), held.data() + first, (held.size() - first) * sizeof(GpuStroke));
+    return true;
+}
+
+/// Sends where the dabs of the strokes from \a first up to \a last are.
+void GpuPainter::State::writeDabs(const std::vector<SurfaceStroke>& painted, size_t first, size_t last)
+{
+    if (first >= last)
+        return;
+    const uint32_t firstDab = held[first].first;
+    std::vector<GpuDab> changed(held[last - 1].first + held[last - 1].count - firstDab);
+    fla::parallelFor(last - first, 1024, [&](size_t begin, size_t end) {
         for (size_t i = first + begin; i < first + end; ++i)
         {
             for (size_t k = 0; k < painted[i].dabs.size(); ++k)
@@ -362,18 +379,58 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
                 const Vec3 at = a + ab * dab.u + (model->positions[t.c] - a) * dab.v;
                 const Vec3 normal = model->normal(dab.triangle);
                 const Vec3 along = normalized(ab);
+                const float stretch = static_cast<float>(model->stretch(dab.triangle));
                 const Vec3 turned = along * std::cos(dab.angle) + cross(normal, along) * std::sin(dab.angle);
                 changed[held[i].first - firstDab + k] = {
                     {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)}, static_cast<uint32_t>(i),
-                    packedDirection(normal), packedDirection(turned), halfFloat(dab.width) | halfFloat(dab.height) << 16, dab.lift};
+                    packedDirection(normal), packedDirection(turned),
+                    halfFloat(dab.width * stretch) | halfFloat(dab.height * stretch) << 16, dab.lift * stretch};
             }
         }
     });
     if (!changed.empty())
         queue.WriteBuffer(dabs, uint64_t(firstDab) * sizeof(GpuDab), changed.data(), changed.size() * sizeof(GpuDab));
-    if (held.size() > first)
-        queue.WriteBuffer(strokes, first * sizeof(GpuStroke), held.data() + first, (held.size() - first) * sizeof(GpuStroke));
-    return true;
+}
+
+/// Sends what is on the objects that moved since the last time.
+void GpuPainter::State::posed(const std::vector<SurfaceStroke>& painted)
+{
+    if (model->moved() == poseSeen)
+        return;
+    std::vector<bool> moved(model->parts.size());
+    std::vector<float> points;
+    for (uint32_t i = 0; i < model->parts.size(); ++i)
+    {
+        moved[i] = model->moved(i) > poseSeen;
+        if (!moved[i])
+            continue;
+        const Part& part = model->parts[i];
+        points.clear();
+        for (uint32_t t = part.firstTriangle; t < part.firstTriangle + part.triangleCount; ++t)
+            for (const uint32_t corner : {model->triangles[t].a, model->triangles[t].b, model->triangles[t].c})
+                for (const double v : {model->positions[corner].x, model->positions[corner].y, model->positions[corner].z})
+                    points.push_back(static_cast<float>(v));
+        if (!points.empty())
+            queue.WriteBuffer(corners, uint64_t(part.firstTriangle) * 9 * sizeof(float), points.data(), points.size() * sizeof(float));
+    }
+    poseSeen = model->moved();
+    // In runs, over the few strokes on other objects between.
+    const size_t count = std::min(held.size(), painted.size());
+    size_t first = count;
+    size_t last = 0;
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (!moved[held[i].part])
+            continue;
+        if (first < last && i - last > 64)
+        {
+            writeDabs(painted, first, last);
+            first = i;
+        }
+        first = std::min(first, i);
+        last = i + 1;
+    }
+    writeDabs(painted, first, last);
 }
 
 /// Strokes that let what is under them through have to be drawn from the
@@ -618,6 +675,11 @@ std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vect
 bool GpuPainter::change(const std::vector<SurfaceStroke>& strokes, size_t first, std::string& error)
 {
     return _state->change(strokes, first, error);
+}
+
+void GpuPainter::posed(const std::vector<SurfaceStroke>& strokes)
+{
+    _state->posed(strokes);
 }
 
 void GpuPainter::hide(size_t stroke, bool hidden)

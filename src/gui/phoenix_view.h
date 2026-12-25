@@ -2127,6 +2127,7 @@ private:
         std::weak_ptr<fla::scene3d::Scene> scene;
         quint64 revision = 0;
         fla::scene3d::Shot shot;
+        painted3d::Pose pose;
         QSize size;
         QString how;
         QImage image;

@@ -460,6 +460,12 @@ handles:
   `subselection_tool`, `free_transform_tool`, `pen_tool`, `pencil_tool`, `brush_tools`,
   `paint_tools`, `primitive_tool`, `text_tool`, `bone_tool`, `lasso_tool`, `three_d_tool`,
   `width_tool`, `camera_tool`, and `script_tool` (JSFL tools).
+- **Painted 3D models.** A scene's `Model` holds every model in it. `Model::pose` moves
+  them to where the layer places them and to the moment of their clips
+  ([src/paint3d/rig.h](../src/paint3d/rig.h)), and the search tree and the graphics card
+  take over only the objects that moved. A dab names a triangle, so paint follows. The
+  model is shared and stays in the last pose it was given, so whatever draws or paints
+  poses it first.
 - **Painted 3D.** A scene layer's picture comes from `drawScene3D`, which asks
   [src/gui/scene3d_picture.h](../src/gui/scene3d_picture.h) for it. That draws with
   `GpuPainter` ([src/gpu](../src/gpu/gpu_painter.h)), or on the processor where there is no

@@ -4,6 +4,8 @@
 #include "modal.h"
 #include "paint3d_window.h"
 #include "phoenix_view.h"
+#include "player.h"
+#include "properties_panel.h"
 #include "timeline_view.h"
 
 #include "../data/document.h"
@@ -13,6 +15,7 @@
 #include "../data/timeline.h"
 #include "../edit/command_stack.h"
 #include "../edit/layer_commands.h"
+#include "../edit/property_command.h"
 #include "../edit/scene3d.h"
 #include "../edit/timeline_edit.h"
 
@@ -22,6 +25,7 @@
 #include <QToolBar>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 
 // Painted 3D scenes: bringing a model in, and the window to paint it in.
@@ -63,6 +67,85 @@ void MainWindow::add3DScene()
         });
 }
 
+void MainWindow::add3DModel()
+{
+    if (!_flaDocument || !_flaDocument->document)
+        return;
+    if (!currentScene3DLayer())
+    {
+        statusBar()->showMessage("Pick a 3D scene's layer first: the model goes into its scene.", 5000);
+        return;
+    }
+    const fla::FLADocument* asked = _flaDocument;
+    file_pick::open(this, "Add Model to Scene", QSettings().value("importFolder").toString(), "3D Models (*.glb *.gltf)",
+        [this, asked](const QString& path) {
+            if (_flaDocument != asked)
+                return;
+            QSettings().setValue("importFolder", QFileInfo(path).absolutePath());
+            QString error;
+            if (!import3DModel(path, error))
+                modal::warning(this, "Add Model to Scene", error);
+        });
+}
+
+bool MainWindow::import3DModel(const QString& path, QString& error)
+{
+    fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    fla::Layer* layer = currentScene3DLayer();
+    const fla::scene3d::ScenePtr scene = document && layer ? fla::scene3d::find(*document, *layer) : nullptr;
+    if (!scene)
+        return import3DScene(path, error);
+    painted3d::Model added;
+    std::string why;
+    if (!painted3d::loadGltf(path.toStdString(), added, why))
+    {
+        error = QFileInfo(path).fileName() + " could not be read. " + QString::fromStdString(why);
+        return false;
+    }
+    if (_paint3D)
+        _paint3D->canvas()->end();
+    // On the ground in the middle of what the camera sees.
+    const int frame = _phoenixView ? _phoenixView->playheadFrame() : 0;
+    scene->model->pose(fla::scene3d::poseAt(*layer, *scene->model, frame, document->frameRate));
+    const painted3d::Orbit orbit = fla::scene3d::shotAt(fla::scene3d::cameraLayer(*layer), frame).orbit();
+    const painted3d::Camera camera = orbit.camera(1, 1);
+    const painted3d::Vec3 ahead = painted3d::cameraAxes(camera).forward;
+    const painted3d::Hit seen = scene->model->raycast(camera.eye, ahead, camera.nearest, 1e6, -1, true);
+    painted3d::Vec3 at = seen.found ? camera.eye + ahead * (seen.distance * 0.98) : orbit.target;
+    const painted3d::Hit ground = scene->model->raycast(at, {0.0, -1.0, 0.0}, 0.0, 1e6, -1, true);
+    if (ground.found)
+        at.y -= ground.distance;
+    const double view = 2.0 * painted3d::length(at - camera.eye) * std::tan(camera.fov * 3.14159265358979 / 360.0);
+    const std::shared_ptr<painted3d::Model> joined = fla::scene3d::withModel(*scene, added, at, view, why);
+    if (!joined)
+    {
+        error = QString::fromStdString(why);
+        return false;
+    }
+    fla::CommandStack& stack = _editContext.commandStack();
+    stack.push(fla::CommandPtr(new fla::scene3d::AddModelCommand(document, scene, joined)));
+    stack.breakMergeChain();
+    if (_phoenixView)
+    {
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+    }
+    if (_propertiesPanel)
+        _propertiesPanel->showModel3D(static_cast<int>(joined->items.size()) - 1);
+    statusBar()->showMessage("The model is in the scene. Move it under 3D Models on the Frame tab, or with Place in the Paint window.",
+        10000);
+    return true;
+}
+
+void MainWindow::pose3DPainting()
+{
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    if (!document || !_paint3D || !_paint3DLayer || !_paint3D->canvas()->scene())
+        return;
+    _paint3D->canvas()->setPose(fla::scene3d::poseAt(*_paint3DLayer, *_paint3D->canvas()->scene()->model,
+        _phoenixView ? _phoenixView->playheadFrame() : 0, document->frameRate));
+}
+
 bool MainWindow::import3DScene(const QString& path, QString& error)
 {
     fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
@@ -86,6 +169,11 @@ bool MainWindow::import3DScene(const QString& path, QString& error)
     for (const fla::Layer* layer : timeline->layers)
         if (layer)
             frames = std::max(frames, fla::timeline::layerEnd(*layer));
+    // Room for its animation to play once.
+    for (const painted3d::Item& item : scene->model->items)
+        if (item.rig && item.home.clip >= 0)
+            frames = std::max(frames, static_cast<int>(std::ceil(std::min(item.rig->clips[static_cast<size_t>(item.home.clip)].length, 60.0)
+                                          * document->frameRate)));
     fla::Timeline* currentTimeline = nullptr;
     int at = 0;
     if (!_timelineView || !_timelineView->currentLayer(currentTimeline, at) || currentTimeline != timeline)
@@ -171,6 +259,29 @@ void MainWindow::paint3DScene()
             if (_phoenixView)
                 _phoenixView->update();
         };
+        window->canvas()->placed = [this](size_t item, const painted3d::Placement& placement) {
+            if (!_paint3DLayer || _paint3DLayer->isLocked())
+            {
+                if (_paint3DLayer)
+                    _paint3D->statusBar()->showMessage("The layer is locked.", 3000);
+                pose3DPainting();
+                return;
+            }
+            using Attributes = std::vector<std::pair<std::string, std::string>>;
+            Attributes after = _paint3DLayer->extraAttributes;
+            fla::scene3d::setPlacement(after, item, placement);
+            _editContext.commandStack().push(fla::CommandPtr(new fla::SetPropertyCommand<Attributes>(
+                _paint3DLayer->extraAttributes, _paint3DLayer->extraAttributes, after, "Place 3D Model")));
+            _editContext.commandStack().breakMergeChain();
+            if (_phoenixView)
+            {
+                _phoenixView->clearCaches();
+                _phoenixView->update();
+            }
+            if (_propertiesPanel)
+                _propertiesPanel->showModel3D(static_cast<int>(item));
+        };
+        connect(_player, &Player::currentFrameChanged, window, [this] { pose3DPainting(); });
     }
     _paint3DLayer = layer;
     _paint3D->setWindowTitle(QString::fromStdString(layer->name) + " - Paint 3D");
@@ -178,6 +289,7 @@ void MainWindow::paint3DScene()
     canvas->aspect = static_cast<double>(std::max(1, document->width)) / std::max(1, document->height);
     canvas->show(scene, fla::scene3d::shotAt(fla::scene3d::cameraLayer(*layer), _phoenixView ? _phoenixView->playheadFrame() : 0).orbit(),
         fla::scene3d::airOf(*layer));
+    pose3DPainting();
     _paint3D->show();
     _paint3D->raise();
     _paint3D->activateWindow();
@@ -224,6 +336,7 @@ void MainWindow::sync3DPainting()
     }
     if (_paint3D->canvas()->busy())
         return;
+    pose3DPainting();
     _paint3D->canvas()->setAir(fla::scene3d::airOf(*_paint3DLayer));
     _paint3D->refresh();
 }

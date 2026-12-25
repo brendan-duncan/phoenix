@@ -434,6 +434,10 @@ private slots:
     void paint3DScene();
     static bool is3DModel(const QString& path);
     bool import3DScene(const QString& path, QString& error);
+    /// Another model into the current layer's scene, or into a scene of its
+    /// own when the current layer has none.
+    void add3DModel();
+    bool import3DModel(const QString& path, QString& error);
     /// The current layer when it shows a 3D scene, or null.
     fla::Layer* currentScene3DLayer() const;
     /// The painting window's view from the camera, and the camera from it.
@@ -441,6 +445,8 @@ private slots:
     void set3DCameraHere();
     /// Brings the painting window in line with the document, or closes it.
     void sync3DPainting();
+    /// Shows the models there as they stand on the current frame.
+    void pose3DPainting();
     void close3DPainting();
 
     /// The Bone tool's bone: a new armature of the two instances on a pose

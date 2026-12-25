@@ -90,15 +90,26 @@ std::vector<const Layer*> followable(const Layer& layer);
 painted3d::RenderSettings airOf(const Layer& layer);
 void setAir(Attributes& attributes, const painted3d::RenderSettings& air);
 
-/// A scene as it is worked on: shared by all that show or paint it.
+/// Where a model of the scene stands on \a layer, and how it plays: as the
+/// layer says, or as it came in.
+painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& model, size_t item);
+void setPlacement(Attributes& attributes, size_t item, const painted3d::Placement& placement);
+/// How all of them are on \a frame.
+painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate);
+
+/// A scene as it is worked on: shared by all that show or paint it. The
+/// model stands as the last to use it posed it, so each poses it first.
 class Scene
 {
 public:
-    Scene(std::string name, std::shared_ptr<const painted3d::Model> model, std::vector<painted3d::SurfaceStroke> strokes = {});
+    Scene(std::string name, std::shared_ptr<painted3d::Model> model, std::vector<painted3d::SurfaceStroke> strokes = {});
 
     const std::string name;
-    const std::shared_ptr<const painted3d::Model> model;
+    std::shared_ptr<painted3d::Model> model;
     painted3d::Painting painting;
+
+    /// Goes on with \a model, one with more in it or less.
+    void take(std::shared_ptr<painted3d::Model> model);
 
     /// Says that the strokes from \a first on are not as they were.
     void changed(size_t first);
@@ -134,6 +145,30 @@ Layer* newSceneLayer(const Timeline& timeline, const Scene& scene, int frames);
 /// A scene of \a document's own from a model, not in it yet; \a model is
 /// brought to a workable size and kept as it will be read back.
 ScenePtr make(const Document& document, painted3d::Model model, std::vector<painted3d::SurfaceStroke> strokes, std::string& error);
+
+/// The scene's model with \a added in it, with the middle of its foot at
+/// \a at. It keeps its own size unless that is too large or too small for a
+/// view \a view units high there.
+std::shared_ptr<painted3d::Model> withModel(const Scene& scene, const painted3d::Model& added, const painted3d::Vec3& at,
+    double view, std::string& error);
+
+/// Gives a scene another model: one more, brought in.
+class AddModelCommand : public Command
+{
+public:
+    AddModelCommand(Document* document, ScenePtr scene, std::shared_ptr<painted3d::Model> model);
+    void redo() override { take(_after); }
+    void undo() override { take(_before); }
+    std::string name() const override { return "Add 3D Model"; }
+
+private:
+    void take(const std::shared_ptr<painted3d::Model>& model);
+
+    Document* _document;
+    ScenePtr _scene;
+    std::shared_ptr<painted3d::Model> _before;
+    std::shared_ptr<painted3d::Model> _after;
+};
 
 /// Puts a scene's files in a document. The layer that shows it is added by
 /// a command of its own.

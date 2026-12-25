@@ -28,6 +28,7 @@ const char* const kScene = "phoenixScene3D";
 const char* const kAir = "phoenixScene3DAir";
 const char* const kCamera = "phoenixScene3DCamera";
 const char* const kFollow = "phoenixScene3DFollow";
+const char* const kItems = "phoenixScene3DItems";
 const char* const kFiles = "bin/phoenix_scene3d_";
 const char* const kModelEnd = ".model";
 const char* const kPaintEnd = ".paint";
@@ -86,6 +87,22 @@ LazyBytes paintBytes(const Scene& scene)
     // Turned to bytes when a save asks, from the strokes as they are now.
     return LazyBytes::generated([strokes = scene.painting.snapshot(), triangles = scene.model->triangles.size()] {
         const std::string bytes = painted3d::encodePainting(*strokes, triangles);
+        return std::vector<uint8_t>(bytes.begin(), bytes.end());
+    });
+}
+
+/// A model as it will be when the document is opened again.
+std::shared_ptr<painted3d::Model> asRead(const painted3d::Model& model, std::string& error)
+{
+    auto kept = std::make_shared<painted3d::Model>();
+    return painted3d::decodeModel(painted3d::encodeModel(model), *kept, error) ? kept : nullptr;
+}
+
+LazyBytes modelBytes(const std::shared_ptr<const painted3d::Model>& held)
+{
+    // From what never changes in it, as a save may be going on beside this.
+    return LazyBytes::generated([held] {
+        const std::string bytes = painted3d::encodeModel(*held);
         return std::vector<uint8_t>(bytes.begin(), bytes.end());
     });
 }
@@ -375,11 +392,95 @@ void setAir(Attributes& attributes, const painted3d::RenderSettings& air)
 
 // Scenes -------------------------------------------------------------------
 
-Scene::Scene(std::string name, std::shared_ptr<const painted3d::Model> model, std::vector<painted3d::SurfaceStroke> strokes)
+painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& model, size_t item)
+{
+    painted3d::Placement placement = item < model.items.size() ? model.items[item].home : painted3d::Placement();
+    const std::string* held = attribute(layer.extraAttributes, kItems);
+    // Each as its number and what is said of it, a semicolon between.
+    for (size_t at = 0; held && at < held->size();)
+    {
+        const size_t end = std::min(held->find(';', at), held->size());
+        const std::string one = held->substr(at, end - at);
+        at = end + 1;
+        unsigned number = 0;
+        painted3d::Placement given;
+        int shown = 1;
+        int loop = 1;
+        if (std::sscanf(one.c_str(), "%u %lf %lf %lf %lf %lf %lf %lf %d %d %lf %lf %d", &number, &given.at.x, &given.at.y, &given.at.z,
+                &given.turn, &given.tilt, &given.lean, &given.scale, &shown, &given.clip, &given.start, &given.speed, &loop) != 13
+            || number != item)
+            continue;
+        given.shown = shown != 0;
+        given.loop = loop != 0;
+        bool sound = given.scale > 0.0;
+        for (const double v : {given.at.x, given.at.y, given.at.z, given.turn, given.tilt, given.lean, given.scale, given.start, given.speed})
+            sound = sound && std::isfinite(v) && std::fabs(v) < 1e9;
+        if (sound)
+            placement = given;
+    }
+    return placement;
+}
+
+void setPlacement(Attributes& attributes, size_t item, const painted3d::Placement& placement)
+{
+    char buffer[400];
+    std::snprintf(buffer, sizeof(buffer), "%u %.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.7g %.7g %d", static_cast<unsigned>(item),
+        placement.at.x, placement.at.y, placement.at.z, placement.turn, placement.tilt, placement.lean, placement.scale,
+        placement.shown ? 1 : 0, placement.clip, placement.start, placement.speed, placement.loop ? 1 : 0);
+    const std::string* held = attribute(attributes, kItems);
+    std::string all;
+    const std::string start = std::to_string(item) + " ";
+    for (size_t at = 0; held && at < held->size();)
+    {
+        const size_t end = std::min(held->find(';', at), held->size());
+        if (held->compare(at, start.size(), start) != 0)
+            all += held->substr(at, end - at) + ";";
+        at = end + 1;
+    }
+    put(attributes, kItems, all + buffer);
+}
+
+painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate)
+{
+    painted3d::Pose pose;
+    for (size_t i = 0; i < model.items.size(); ++i)
+    {
+        painted3d::ItemPose now{placementOf(layer, model, i), 0.0};
+        const painted3d::Rig* rig = model.items[i].rig.get();
+        if (rig && now.place.clip >= 0 && now.place.clip < static_cast<int>(rig->clips.size()))
+        {
+            const double length = rig->clips[static_cast<size_t>(now.place.clip)].length;
+            const double gone = std::max(frame - now.place.start, 0.0) / (frameRate > 0.0 ? frameRate : 24.0) * now.place.speed;
+            const double from = now.place.speed < 0.0 ? length : 0.0;
+            if (length > 0.0 && now.place.loop)
+            {
+                now.time = std::fmod(gone, length);
+                now.time += now.time < 0.0 ? length : 0.0;
+            }
+            else
+            {
+                now.time = std::clamp(from + gone, 0.0, length);
+            }
+        }
+        pose.push_back(now);
+    }
+    return pose;
+}
+
+Scene::Scene(std::string name, std::shared_ptr<painted3d::Model> model, std::vector<painted3d::SurfaceStroke> strokes)
     : name(std::move(name))
     , model(std::move(model))
     , painting(*this->model, std::move(strokes))
 {}
+
+void Scene::take(std::shared_ptr<painted3d::Model> next)
+{
+    painting.take(*next);
+    // What drew it reads the model it had.
+    painter = nullptr;
+    model = std::move(next);
+    changed(0);
+}
 
 void Scene::changed(size_t first)
 {
@@ -479,9 +580,8 @@ ScenePtr make(const Document& document, painted3d::Model model, std::vector<pain
         return nullptr;
     }
     painted3d::settleSize(model);
-    // As it will be when the document is opened again.
-    auto kept = std::make_shared<painted3d::Model>();
-    if (!painted3d::decodeModel(painted3d::encodeModel(model), *kept, error))
+    auto kept = asRead(model, error);
+    if (!kept)
         return nullptr;
     int number = 1;
     const auto taken = [&](const std::string& name) {
@@ -499,19 +599,55 @@ ScenePtr make(const Document& document, painted3d::Model model, std::vector<pain
     return std::make_shared<Scene>(start + std::to_string(number), std::move(kept), std::move(strokes));
 }
 
+std::shared_ptr<painted3d::Model> withModel(const Scene& scene, const painted3d::Model& added, const painted3d::Vec3& at,
+    double view, std::string& error)
+{
+    if (added.triangles.empty())
+    {
+        error = "The model has nothing to paint on.";
+        return nullptr;
+    }
+    const auto across = [](const painted3d::Bounds& bounds) { return painted3d::length(bounds.high - bounds.low); };
+    const painted3d::Bounds box = added.bounds();
+    const double size = std::max(across(box), 1e-9);
+    painted3d::Placement home = added.items.front().home;
+    home.scale = scene.model->items.front().unit;
+    // In centimeters where the rest is in meters, say: it would tower over
+    // everything, or not be seen at all.
+    if (size * home.scale > view || size * home.scale < view / 50.0)
+        home.scale = 0.35 * view / size;
+    home.at = at - painted3d::Vec3{(box.low.x + box.high.x) * 0.5, box.low.y, (box.low.z + box.high.z) * 0.5} * home.scale;
+    return asRead(painted3d::joined(*scene.model, added, home), error);
+}
+
+AddModelCommand::AddModelCommand(Document* document, ScenePtr scene, std::shared_ptr<painted3d::Model> model)
+    : _document(document)
+    , _scene(std::move(scene))
+    , _before(_scene->model)
+    , _after(std::move(model))
+{}
+
+void AddModelCommand::take(const std::shared_ptr<painted3d::Model>& model)
+{
+    _scene->take(model);
+    if (auto* file = fileOf(*_document, "bin/" + _scene->name + kModelEnd))
+        file->second = modelBytes(model);
+    // It says how many triangles it is for.
+    if (auto* file = fileOf(*_document, "bin/" + _scene->name + kPaintEnd))
+        file->second = paintBytes(*_scene);
+}
+
 AddSceneCommand::AddSceneCommand(Document* document, ScenePtr scene)
     : _document(document)
     , _scene(std::move(scene))
 {
-    _files.emplace_back("bin/" + _scene->name + kModelEnd, LazyBytes::generated([model = _scene->model] {
-        const std::string bytes = painted3d::encodeModel(*model);
-        return std::vector<uint8_t>(bytes.begin(), bytes.end());
-    }));
+    _files.emplace_back("bin/" + _scene->name + kModelEnd, LazyBytes());
     _files.emplace_back("bin/" + _scene->name + kPaintEnd, LazyBytes());
 }
 
 void AddSceneCommand::redo()
 {
+    _files.front().second = modelBytes(_scene->model);
     _files.back().second = paintBytes(*_scene);
     _document->scenes3d[_scene->name] = _scene;
     for (const auto& file : _files)

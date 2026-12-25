@@ -138,9 +138,26 @@
 
 <p>A tween with no ease starts and stops at once. Give the first one an ease in and the last an ease out, and leave those between without, or the camera slows down at every keyframe.</p>
 
-<p>Several scenes can be filmed as one. On the Frame tab, set <strong>Camera</strong> to another 3D scene's layer, and the current one moves with that layer's camera from then on. The layers still stack in timeline order, so nothing on one can be both in front of and behind something on the other.</p>
+<p>Several scenes can be filmed as one. On the Frame tab, set <strong>Camera</strong> to another 3D scene's layer, and the current one moves with that layer's camera from then on. The layers still stack in timeline order, so nothing on one can be both in front of and behind something on the other. For that, put the models <a href="#several-models">in one scene</a>.</p>
 
 <p><strong>Haze</strong>, on the same tab, fades far paint toward a color. <strong>Half at</strong> is how far off things are half gone into it; 0 is clear air. <span class="menu-path">View &rsaquo; 3D Models</span> shows or hides the models on the stage.</p>
+
+<h3 id="several-models">Several models in one scene</h3>
+
+<p>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Add Model to Scene...</span>, or drop a glTF file on the window while the scene's layer is current. The model lands on whatever is in the middle of the camera's view. If it would be far too large or too small to see there, it is resized to fit. Models in one scene hide each other properly and share its camera, which scenes on separate layers can't do.</p>
+
+<p>To move a model, press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window and drag it along the ground. <kbd>Shift</kbd>-drag moves it up and down, and <kbd>Ctrl</kbd>-drag turns it. Its paint goes with it. The <strong>3D Models</strong> section on the Frame tab has the exact numbers for the model picked there, and <strong>Shown</strong> leaves a model and its paint out of the picture. A model stands in one place for the whole layer.</p>
+
+<h3 id="animated-models">Animated models</h3>
+
+<p>A model whose file has animation plays it, and the paint follows the surface as it moves and bends. You can paint on any frame: move the playhead, and the Paint window shows the model as it is there. In the <strong>3D Models</strong> section:</p>
+
+<dl class="defs">
+  <dt>Plays</dt><dd>Which of the file's animations plays, or None to have the model stand still.</dd>
+  <dt>From frame</dt><dd>The frame it begins on.</dd>
+  <dt>Speed</dt><dd>100% is as it was made. Below 0 it plays backward.</dd>
+  <dt>Loop</dt><dd>Begins again at the end instead of holding the last pose.</dd>
+</dl>
 
 <h3>What to know</h3>
 
@@ -148,7 +165,7 @@
   <li>Only a Phoenix document (.phx) keeps the scene. FLA and XFL files leave it out, and Phoenix says so before it saves one. SWF movies leave it out too.</li>
   <li>Images, image sequences, GIFs and video show the paint. An HTML5 page gets the layer as a picture for each frame, which makes a long shot large.</li>
   <li>A face counts only from its front. Seen from behind it is not there, so you can look into a room or a sky dome from outside and paint its far wall. If the model's material is double-sided, each side takes paint of its own.</li>
-  <li>Models are still: animation in the glTF file is not played, and its textures are not shown.</li>
+  <li>The textures in a glTF file are not shown yet.</li>
   <li>A graphics card draws the paint quickly. Without one, and in the web editor, a scene with many strokes is slow.</li>
 </ul>
 

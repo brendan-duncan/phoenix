@@ -33,7 +33,9 @@ What it showed:
 - [x] Let several scenes' layers share one camera.
 - [ ] Show the camera's path in 3D and shape it by hand. Add its values to Function Curves.
 - [x] Save models, strokes and cameras in the document, with undo.
-- [ ] Place, turn and scale several models in one scene.
+- [x] Place, turn and scale several models in one scene.
+- [ ] Take a model out of a scene for good, with its paint. It can only be hidden now.
+- [ ] Key where a model stands over time.
 - [x] Show the guide shaded or hidden. Never export it.
 - [ ] Show it as a wireframe, and in the model's own colors.
 - [ ] Copy a scene's layer into another document.
@@ -70,7 +72,8 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 
 ## 6. Animated models
 
-- [ ] Play glTF node, skin and morph animation, with the paint following the surface.
+- [x] Play glTF node, skin and morph animation, with the paint following the surface.
+- [ ] Blend from one clip to the next.
 - [ ] Keep paint attached when a model is replaced with an edited version.
 - [ ] Let 2D characters pass behind and in front of parts of the scene.
 

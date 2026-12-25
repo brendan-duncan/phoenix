@@ -19,10 +19,14 @@ public:
     enum class Tool
     {
         Paint,
-        Erase
+        Erase,
+        /// Moves the scene's models about.
+        Place
     };
 
     std::function<void()> changed;
+    /// A model was put somewhere else.
+    std::function<void(size_t item, const painted3d::Placement& placement)> placed;
     /// A stroke was painted, or strokes were rubbed out: one step to undo.
     std::function<void(const char* what)> painted;
     std::function<void(const QString&)> say;
@@ -38,6 +42,8 @@ public:
     const fla::scene3d::ScenePtr& scene() const { return _scene; }
     void setOrbit(const painted3d::Orbit& orbit);
     void setAir(const painted3d::RenderSettings& air);
+    /// How the models stand and what moment of their clips it is.
+    void setPose(const painted3d::Pose& pose);
     Tool tool() const { return _tool; }
     void setTool(Tool tool);
     const painted3d::Orbit& orbit() const { return _orbit; }
@@ -71,7 +77,8 @@ private:
         Paint,
         Erase,
         Turn,
-        Pan
+        Pan,
+        Place
     };
 
     painted3d::Camera view() const;
@@ -83,6 +90,11 @@ private:
 
     void rub(const QPointF& at);
 
+    /// The ray through a point of the window, ahead by one.
+    painted3d::Vec3 rayAt(const QPointF& at) const;
+    void pickUp(const QPointF& at);
+    void carry(const QPointF& at, Qt::KeyboardModifiers held);
+
     /// The stroke in hand, as far as it has come.
     void handOverStroke() { _scene->changed(_scene->painting.strokeStart()); }
     void tell();
@@ -90,6 +102,13 @@ private:
     fla::scene3d::ScenePtr _scene;
     painted3d::Orbit _orbit;
     painted3d::RenderSettings _air;
+    painted3d::Pose _pose;
+
+    /// The model being moved: where it stood and where it was taken hold of.
+    size_t _carried = 0;
+    painted3d::Placement _stood;
+    painted3d::Vec3 _hold;
+    QPointF _heldAt;
 
     Tool _tool = Tool::Paint;
     Drag _drag = Drag::None;

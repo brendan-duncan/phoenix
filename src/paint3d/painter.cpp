@@ -22,6 +22,7 @@ public:
         _strokes.insert(_strokes.end(), strokes.begin() + static_cast<std::ptrdiff_t>(first), strokes.end());
         return true;
     }
+    void posed(const std::vector<SurfaceStroke>&) override {}
     void hide(size_t stroke, bool hidden) override
     {
         if (stroke < _strokes.size())

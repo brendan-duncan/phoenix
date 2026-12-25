@@ -439,3 +439,124 @@ TEST(scene3d_damaged_files_are_refused)
     made.document->scenes3d.clear();
     CHECK(scene3d::find(*made.document, *made.layer) == nullptr);
 }
+
+TEST(scene3d_models_are_placed_by_the_layer)
+{
+    Made made;
+    const Model& model = *made.scene->model;
+    CHECK(scene3d::placementOf(*made.layer, model, 0) == model.items[0].home);
+    Placement moved;
+    moved.at = {1.5, -2.25, 3.0};
+    moved.turn = 400.0;
+    moved.tilt = -12.5;
+    moved.lean = 3.0;
+    moved.scale = 0.125;
+    moved.shown = false;
+    moved.clip = 2;
+    moved.start = 11.0;
+    moved.speed = -0.5;
+    moved.loop = false;
+    scene3d::setPlacement(made.layer->extraAttributes, 0, moved);
+    Placement other = moved;
+    other.turn = 5.0;
+    scene3d::setPlacement(made.layer->extraAttributes, 10, other);
+    scene3d::setPlacement(made.layer->extraAttributes, 1, other);
+    scene3d::setPlacement(made.layer->extraAttributes, 0, moved);
+    CHECK(scene3d::placementOf(*made.layer, model, 0) == moved);
+    CHECK(scene3d::placementOf(*made.layer, model, 1) == other && scene3d::placementOf(*made.layer, model, 10) == other);
+    // What makes no sense is passed over.
+    for (auto& [name, value] : made.layer->extraAttributes)
+        if (name == "phoenixScene3DItems")
+            value = "0 1 2 3;0 nan 0 0 0 0 0 1 1 0 0 1 1;0 0 0 0 0 0 0 -1 1 0 0 1 1;;x";
+    CHECK(scene3d::placementOf(*made.layer, model, 0) == model.items[0].home);
+}
+
+TEST(scene3d_clips_play_with_the_frames)
+{
+    Made made;
+    Model model = boxes();
+    auto rig = std::make_shared<Rig>();
+    rig->clips.push_back({"walk", 2.0, {}});
+    model.items[0].rig = rig;
+    Placement place;
+    place.clip = 0;
+    place.start = 10.0;
+    const auto time = [&](double frame) {
+        scene3d::setPlacement(made.layer->extraAttributes, 0, place);
+        return scene3d::poseAt(*made.layer, model, frame, 10.0)[0].time;
+    };
+    // Held until it begins, then round again every two seconds.
+    CLOSE(time(4), 0.0, 1e-9);
+    CLOSE(time(15), 0.5, 1e-9);
+    CLOSE(time(35), 0.5, 1e-9);
+    place.speed = 2.0;
+    CLOSE(time(15), 1.0, 1e-9);
+    place.loop = false;
+    CLOSE(time(35), 2.0, 1e-9);
+    // Backward, from its end.
+    place.speed = -1.0;
+    CLOSE(time(10), 2.0, 1e-9);
+    CLOSE(time(15), 1.5, 1e-9);
+    CLOSE(time(50), 0.0, 1e-9);
+    place.loop = true;
+    CLOSE(time(35), 1.5, 1e-9);
+    place.clip = 7;
+    CLOSE(time(35), 0.0, 1e-9);
+}
+
+TEST(scene3d_a_model_is_added_and_taken_back)
+{
+    Made made;
+    made.paint(90.0);
+    const std::vector<SurfaceStroke> painted = made.scene->painting.strokes();
+    const std::string was = encodeModel(*made.scene->model);
+    const auto stored = [&](const char* ending) {
+        for (const auto& file : made.document->extraFiles)
+            if (file.first == "bin/" + made.scene->name + ending)
+                return std::string(file.second.get().begin(), file.second.get().end());
+        return std::string();
+    };
+    // Of a size that suits the view it keeps it, and otherwise is given one.
+    std::string error;
+    const auto width = [&](double view) {
+        const auto model = scene3d::withModel(*made.scene, boxes(), {3.0, 1.0, 2.0}, view, error);
+        const Bounds box = model->bounds(model->items[1]);
+        CLOSE(box.low.y, 1.0, 1e-5);
+        CLOSE((box.low.x + box.high.x) * 0.5, 3.0, 1e-5);
+        return box.high.x - box.low.x;
+    };
+    CLOSE(width(30.0), 8.0, 1e-5);
+    CHECK(width(5.0) < 2.0 && width(5000.0) > 500.0);
+    CHECK(!scene3d::withModel(*made.scene, Model(), {}, 10.0, error));
+
+    const std::shared_ptr<Model> both = scene3d::withModel(*made.scene, boxes(), {3.0, 1.0, 2.0}, 30.0, error);
+    made.stack.push(fla::CommandPtr(new scene3d::AddModelCommand(made.document, made.scene, both)));
+    CHECK(made.scene->model == both && same(made.scene->painting.strokes(), painted));
+    CHECK(stored(".model") == encodeModel(*both));
+    std::vector<SurfaceStroke> strokes;
+    CHECK(decodePainting(stored(".paint"), *both, strokes, error) && same(strokes, painted));
+    made.paint(100.0);
+    CHECK(made.scene->painting.strokes().size() > painted.size());
+    made.stack.undo();
+    made.stack.undo();
+    CHECK(stored(".model") == was && same(made.scene->painting.strokes(), painted));
+    CHECK(decodePainting(stored(".paint"), *made.scene->model, strokes, error) && same(strokes, painted));
+    // And back once more, saved, with each where the layer has it.
+    made.stack.redo();
+    made.stack.redo();
+    Placement place = both->items[1].home;
+    place.turn = 45.0;
+    scene3d::setPlacement(made.layer->extraAttributes, 1, place);
+    const std::string path = (folder() / "models.phx").string();
+    CHECK(phx::save(*made.document, path, {}, error));
+    std::string warning;
+    bool readOnly = false;
+    std::unique_ptr<fla::FLADocument> opened(phx::load(path, error, warning, readOnly));
+    CHECK(opened && opened->document);
+    if (!opened || !opened->document)
+        return;
+    const fla::Layer& layer = *opened->document->timelines[0]->layers[0];
+    const scene3d::ScenePtr scene = scene3d::find(*opened->document, layer);
+    CHECK(scene && scene->model->items.size() == 2 && same(scene->painting.strokes(), made.scene->painting.strokes()));
+    CHECK(scene && scene3d::placementOf(layer, *scene->model, 1) == place);
+}

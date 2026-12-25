@@ -12,7 +12,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr char kMark[8] = {'P', 'A', 'I', 'N', 'T', '3', 'D', '1'};
-constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '1'};
+constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '2'};
 
 Vec3 rayAt(const Camera& camera, double x, double y)
 {
@@ -48,6 +48,142 @@ struct Reader
         return value;
     }
 };
+
+template <typename T>
+void putAll(std::string& out, const std::vector<T>& values)
+{
+    put(out, static_cast<uint32_t>(values.size()));
+    out.append(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(T));
+}
+
+/// How many of something follow, each of at least \a least bytes.
+uint32_t takeCount(Reader& reader, size_t least)
+{
+    const uint32_t count = reader.take<uint32_t>();
+    if (reader.good && count <= (reader.bytes.size() - reader.at) / least)
+        return count;
+    reader.good = false;
+    return 0;
+}
+
+template <typename T>
+void takeAll(Reader& reader, std::vector<T>& values)
+{
+    values.resize(takeCount(reader, sizeof(T)));
+    if (!values.empty())
+        std::memcpy(values.data(), reader.bytes.data() + reader.at, values.size() * sizeof(T));
+    reader.at += values.size() * sizeof(T);
+}
+
+void putRig(std::string& out, const Rig& rig)
+{
+    put(out, static_cast<uint32_t>(rig.nodes.size()));
+    for (const Rig::Node& node : rig.nodes)
+    {
+        put(out, node.parent);
+        put(out, static_cast<uint32_t>(node.fixed));
+        if (node.fixed)
+        {
+            put(out, node.matrix.m);
+            continue;
+        }
+        put(out, node.move);
+        put(out, node.turn);
+        put(out, node.size);
+    }
+    put(out, static_cast<uint32_t>(rig.skins.size()));
+    for (const Rig::Skin& skin : rig.skins)
+    {
+        putAll(out, skin.joints);
+        putAll(out, skin.inverse);
+    }
+    put(out, static_cast<uint32_t>(rig.bodies.size()));
+    for (const Rig::Body& body : rig.bodies)
+    {
+        for (const uint32_t v : {body.first, body.count, body.node})
+            put(out, v);
+        put(out, body.skin);
+        putAll(out, body.weights);
+        put(out, static_cast<uint32_t>(body.shapes.size()));
+        for (const std::vector<float>& shape : body.shapes)
+            putAll(out, shape);
+    }
+    put(out, static_cast<uint32_t>(rig.clips.size()));
+    for (const Rig::Clip& clip : rig.clips)
+    {
+        putAll(out, std::vector<char>(clip.name.begin(), clip.name.end()));
+        put(out, clip.length);
+        put(out, static_cast<uint32_t>(clip.tracks.size()));
+        for (const Rig::Track& track : clip.tracks)
+        {
+            put(out, track.node);
+            put(out, track.path);
+            put(out, track.way);
+            putAll(out, track.times);
+            putAll(out, track.values);
+        }
+    }
+    putAll(out, rig.points);
+    putAll(out, rig.joints);
+    putAll(out, rig.pulls);
+}
+
+bool takeRig(Reader& reader, Rig& rig)
+{
+    rig.nodes.resize(takeCount(reader, 80));
+    for (Rig::Node& node : rig.nodes)
+    {
+        node.parent = reader.take<int32_t>();
+        node.fixed = reader.take<uint32_t>() != 0;
+        if (node.fixed)
+        {
+            node.matrix = reader.take<Matrix>();
+            continue;
+        }
+        node.move = reader.take<Vec3>();
+        for (double& v : node.turn)
+            v = reader.take<double>();
+        node.size = reader.take<Vec3>();
+    }
+    rig.skins.resize(takeCount(reader, 8));
+    for (Rig::Skin& skin : rig.skins)
+    {
+        takeAll(reader, skin.joints);
+        takeAll(reader, skin.inverse);
+    }
+    rig.bodies.resize(takeCount(reader, 24));
+    for (Rig::Body& body : rig.bodies)
+    {
+        for (uint32_t* const v : {&body.first, &body.count, &body.node})
+            *v = reader.take<uint32_t>();
+        body.skin = reader.take<int32_t>();
+        takeAll(reader, body.weights);
+        body.shapes.resize(takeCount(reader, 4));
+        for (std::vector<float>& shape : body.shapes)
+            takeAll(reader, shape);
+    }
+    rig.clips.resize(takeCount(reader, 16));
+    for (Rig::Clip& clip : rig.clips)
+    {
+        std::vector<char> name;
+        takeAll(reader, name);
+        clip.name.assign(name.begin(), name.end());
+        clip.length = reader.take<double>();
+        clip.tracks.resize(takeCount(reader, 20));
+        for (Rig::Track& track : clip.tracks)
+        {
+            track.node = reader.take<uint32_t>();
+            track.path = reader.take<Rig::Track::Path>();
+            track.way = reader.take<Rig::Track::Way>();
+            takeAll(reader, track.times);
+            takeAll(reader, track.values);
+        }
+    }
+    takeAll(reader, rig.points);
+    takeAll(reader, rig.joints);
+    takeAll(reader, rig.pulls);
+    return reader.good && rig.sound();
+}
 
 bool readAll(const std::string& path, std::string& bytes, std::string& error)
 {
@@ -142,17 +278,26 @@ void settleSize(Model& model)
     const double size = length(bounds.high - bounds.low);
     if (!(size > 0.0) || (size >= 2.0 && size <= 20000.0))
         return;
+    model.positions = model.atRest();
     for (Vec3& p : model.positions)
         p = p * (10.0 / size);
+    for (Item& item : model.items)
+        item.unit *= 10.0 / size;
     model.prepare();
 }
 
 // Painting -----------------------------------------------------------------
 
 Painting::Painting(const Model& model, std::vector<SurfaceStroke> strokes)
-    : _model(model)
+    : _model(&model)
     , _strokes(std::make_shared<std::vector<SurfaceStroke>>(std::move(strokes)))
 {}
+
+void Painting::take(const Model& model)
+{
+    finish();
+    _model = &model;
+}
 
 /// The strokes to change: a copy of them when someone keeps them as they are.
 std::vector<SurfaceStroke>& Painting::own()
@@ -165,7 +310,7 @@ std::vector<SurfaceStroke>& Painting::own()
 bool Painting::begin(const Camera& view, const HandBrush& brush, const fla::BrushSample& sample)
 {
     finish();
-    _touched = _model.raycast(view.eye, rayAt(view, sample.x, sample.y), view.nearest, 1e6, -1, true);
+    _touched = _model->raycast(view.eye, rayAt(view, sample.x, sample.y), view.nearest, 1e6, -1, true);
     if (!_touched.found)
         return false;
     _painting = true;
@@ -210,7 +355,7 @@ void Painting::repaint()
     tip.taperStart = tip.taperEnd = 0.0;
     PaintOptions options;
     if (_brush.keepToObject)
-        options.within = static_cast<int>(_model.triangles[_touched.triangle].part);
+        options.within = static_cast<int>(_model->triangles[_touched.triangle].part);
     // Loose at the edges, and across the ground however slanted it is seen.
     options.overshoot = 0.4 * wide;
     options.jump = 1.2 * wide;
@@ -220,7 +365,7 @@ void Painting::repaint()
         tip.taperEnd = 80.0;
         options.liftEnd = 1.5 * wide;
     }
-    std::vector<SurfaceStroke> made = paint(_model, _view, _pen, tip, options);
+    std::vector<SurfaceStroke> made = paint(*_model, _view, _pen, tip, options);
     std::vector<SurfaceStroke>& strokes = own();
     strokes.resize(_start);
     for (SurfaceStroke& stroke : made)
@@ -254,7 +399,7 @@ int Painting::erase(const Camera& view, double x, double y)
 {
     // Strokes rubbed out already still count here: what is under them was
     // not on top. They are marked once the rub is over.
-    const int found = strokeAt(_model, *_strokes, view, x, y);
+    const int found = strokeAt(*_model, *_strokes, view, x, y);
     if (found < 0 || std::find(_rubbed.begin(), _rubbed.end(), static_cast<size_t>(found)) != _rubbed.end())
         return -1;
     _rubbed.push_back(static_cast<size_t>(found));
@@ -277,15 +422,15 @@ bool Painting::finishErase()
 
 bool Painting::colorAt(const Camera& view, double x, double y, Color& color) const
 {
-    const int stroke = strokeAt(_model, *_strokes, view, x, y);
+    const int stroke = strokeAt(*_model, *_strokes, view, x, y);
     if (stroke >= 0)
     {
         color = (*_strokes)[stroke].color;
         return true;
     }
-    const Hit hit = _model.raycast(view.eye, rayAt(view, x, y), view.nearest, 1e6, -1, true);
+    const Hit hit = _model->raycast(view.eye, rayAt(view, x, y), view.nearest, 1e6, -1, true);
     if (hit.found)
-        color = _model.materials[_model.triangles[hit.triangle].material].color;
+        color = _model->materials[_model->triangles[hit.triangle].material].color;
     return hit.found;
 }
 
@@ -439,7 +584,7 @@ std::string encodeModel(const Model& model)
         put(out, static_cast<uint32_t>(text.size()));
         out += text;
     };
-    for (const size_t count : {model.positions.size(), model.triangles.size(), model.parts.size(), model.materials.size()})
+    for (const size_t count : {model.atRest().size(), model.triangles.size(), model.parts.size(), model.materials.size()})
         put(out, static_cast<uint32_t>(count));
     for (const Material& material : model.materials)
     {
@@ -452,12 +597,27 @@ std::string encodeModel(const Model& model)
         put(out, part.firstTriangle);
         put(out, part.triangleCount);
     }
-    for (const Vec3& p : model.positions)
+    for (const Vec3& p : model.atRest())
         for (const double v : {p.x, p.y, p.z})
             put(out, static_cast<float>(v));
     for (const Triangle& t : model.triangles)
         for (const uint32_t v : {t.a, t.b, t.c, t.material})
             put(out, v);
+    put(out, static_cast<uint32_t>(model.items.size()));
+    for (const Item& item : model.items)
+    {
+        name(item.name);
+        for (const uint32_t v : {item.firstPart, item.partCount, item.firstPosition, item.positionCount})
+            put(out, v);
+        const Placement& home = item.home;
+        for (const double v : {item.unit, home.at.x, home.at.y, home.at.z, home.turn, home.tilt, home.lean, home.scale, home.start,
+                 home.speed})
+            put(out, v);
+        put(out, static_cast<int32_t>(home.clip));
+        put(out, static_cast<uint32_t>((home.shown ? 1 : 0) | (home.loop ? 2 : 0) | (item.rig ? 4 : 0)));
+        if (item.rig)
+            putRig(out, *item.rig);
+    }
     return out;
 }
 
@@ -467,7 +627,9 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
     char mark[8];
     for (char& c : mark)
         c = reader.take<char>();
-    bool sound = reader.good && std::memcmp(mark, kModelMark, sizeof(mark)) == 0;
+    // Version 1 had one item that stood still.
+    const bool several = mark[7] == kModelMark[7];
+    bool sound = reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && (several || mark[7] == '1');
     const uint32_t points = reader.take<uint32_t>();
     const uint32_t triangles = reader.take<uint32_t>();
     const uint32_t parts = reader.take<uint32_t>();
@@ -536,6 +698,46 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
         for (const Triangle& t : read.triangles)
             sound = sound && t.part != UINT32_MAX;
     }
+    const uint32_t items = sound && several ? reader.take<uint32_t>() : 0;
+    // One after another, they hold every object and point there is.
+    uint32_t nextPart = 0;
+    uint32_t nextPoint = 0;
+    for (uint32_t i = 0; sound && reader.good && i < items; ++i)
+    {
+        Item item;
+        item.name = name();
+        for (uint32_t* const v : {&item.firstPart, &item.partCount, &item.firstPosition, &item.positionCount})
+            *v = reader.take<uint32_t>();
+        Placement& home = item.home;
+        for (double* const v : {&item.unit, &home.at.x, &home.at.y, &home.at.z, &home.turn, &home.tilt, &home.lean, &home.scale,
+                 &home.start, &home.speed})
+        {
+            *v = reader.take<double>();
+            sound = sound && std::isfinite(*v);
+        }
+        home.clip = reader.take<int32_t>();
+        const uint32_t traits = reader.take<uint32_t>();
+        home.shown = traits & 1;
+        home.loop = traits & 2;
+        sound = sound && reader.good && item.firstPart == nextPart && item.partCount <= parts - nextPart
+            && item.firstPosition == nextPoint && item.positionCount <= points - nextPoint;
+        nextPart += item.partCount;
+        nextPoint += item.positionCount;
+        // Its objects are made of its own points.
+        for (uint32_t p = item.firstPart; sound && p < nextPart; ++p)
+            for (uint32_t t = read.parts[p].firstTriangle; t < read.parts[p].firstTriangle + read.parts[p].triangleCount; ++t)
+                for (const uint32_t corner : {read.triangles[t].a, read.triangles[t].b, read.triangles[t].c})
+                    sound = sound && corner >= item.firstPosition && corner < nextPoint;
+        if (sound && traits & 4)
+        {
+            auto rig = std::make_shared<Rig>();
+            sound = takeRig(reader, *rig) && rig->pointCount() == item.positionCount;
+            item.rig = std::move(rig);
+        }
+        read.items.push_back(std::move(item));
+    }
+    if (several && (items == 0 || nextPart != parts || nextPoint != points))
+        sound = false;
     if (!sound || !reader.good || triangles == 0)
     {
         error = "The 3D model is damaged.";
@@ -549,7 +751,7 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
 bool Painting::save(const std::string& path, const std::string& modelPath, std::string& error)
 {
     finish();
-    const std::string out = encodePainting(*_strokes, _model.triangles.size(), modelPath);
+    const std::string out = encodePainting(*_strokes, _model->triangles.size(), modelPath);
     // Beside it first, so that a failure leaves the last one whole.
     const std::filesystem::path to = std::filesystem::u8path(path);
     std::filesystem::path beside = to;
@@ -588,7 +790,7 @@ bool Painting::open(const std::string& path, std::string& error)
 {
     std::string bytes;
     std::vector<SurfaceStroke> strokes;
-    if (!readAll(path, bytes, error) || !decodePainting(bytes, _model, strokes, error))
+    if (!readAll(path, bytes, error) || !decodePainting(bytes, *_model, strokes, error))
         return false;
     finish();
     _strokes = std::make_shared<std::vector<SurfaceStroke>>(std::move(strokes));

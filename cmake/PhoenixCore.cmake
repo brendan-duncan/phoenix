@@ -167,6 +167,7 @@ set(PHOENIX_CORE_FILE_SOURCES
     edit/scene3d.cpp
     paint3d/painted3d.cpp
     paint3d/painter.cpp
+    paint3d/rig.cpp
     paint3d/easel.cpp
     edit/psd_import.cpp
     edit/motion_object.cpp

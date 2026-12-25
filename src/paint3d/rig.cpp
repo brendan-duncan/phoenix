@@ -1,0 +1,238 @@
+#include "rig.h"
+
+#include "../util/parallel.h"
+
+#include <algorithm>
+
+namespace painted3d {
+
+namespace {
+
+/// A track's numbers at \a time; \a width of them.
+void sample(const Rig::Track& track, double time, size_t width, double* out)
+{
+    const bool cubic = track.way == Rig::Track::Way::Cubic;
+    const size_t each = cubic ? width * 3 : width;
+    const auto value = [&](size_t key, size_t part, size_t i) {
+        return static_cast<double>(track.values[key * each + part * width + i]);
+    };
+    const size_t middle = cubic ? 1 : 0;
+    const size_t after = static_cast<size_t>(std::upper_bound(track.times.begin(), track.times.end(), static_cast<float>(time))
+        - track.times.begin());
+    if (after == 0 || after == track.times.size() || track.way == Rig::Track::Way::Step)
+    {
+        const size_t key = after == 0 ? 0 : after - 1;
+        for (size_t i = 0; i < width; ++i)
+            out[i] = value(key, middle, i);
+        return;
+    }
+    const size_t a = after - 1;
+    const double span = static_cast<double>(track.times[after]) - track.times[a];
+    const double t = span > 0.0 ? (time - track.times[a]) / span : 0.0;
+    if (cubic)
+    {
+        const double t2 = t * t;
+        const double t3 = t2 * t;
+        for (size_t i = 0; i < width; ++i)
+            out[i] = value(a, 1, i) * (2 * t3 - 3 * t2 + 1) + value(a, 2, i) * span * (t3 - 2 * t2 + t)
+                + value(after, 1, i) * (3 * t2 - 2 * t3) + value(after, 0, i) * span * (t3 - t2);
+        return;
+    }
+    double left = 1.0 - t;
+    double right = t;
+    if (track.path == Rig::Track::Path::Turn)
+    {
+        // Evenly round the shorter way.
+        double cosine = 0.0;
+        for (size_t i = 0; i < 4; ++i)
+            cosine += value(a, 0, i) * value(after, 0, i);
+        const double side = cosine < 0.0 ? -1.0 : 1.0;
+        const double angle = std::acos(std::min(std::fabs(cosine), 1.0));
+        if (angle > 1e-4)
+        {
+            left = std::sin((1.0 - t) * angle) / std::sin(angle);
+            right = std::sin(t * angle) / std::sin(angle);
+        }
+        right *= side;
+    }
+    for (size_t i = 0; i < width; ++i)
+        out[i] = value(a, 0, i) * left + value(after, 0, i) * right;
+}
+
+} // namespace
+
+std::vector<Matrix> Rig::places(const Clip* clip, double time, std::vector<std::vector<float>>& weights) const
+{
+    std::vector<Node> now = nodes;
+    static const std::vector<Track> none;
+    for (const Track& track : clip ? clip->tracks : none)
+    {
+        Node& node = now[track.node];
+        double v[4];
+        switch (track.path)
+        {
+        case Track::Path::Move:
+            sample(track, time, 3, v);
+            node.move = {v[0], v[1], v[2]};
+            break;
+        case Track::Path::Size:
+            sample(track, time, 3, v);
+            node.size = {v[0], v[1], v[2]};
+            break;
+        case Track::Path::Turn:
+        {
+            sample(track, time, 4, v);
+            const double size = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2] + v[3] * v[3]);
+            for (int i = 0; i < 4; ++i)
+                node.turn[i] = size > 0.0 ? v[i] / size : (i == 3 ? 1.0 : 0.0);
+            break;
+        }
+        case Track::Path::Shapes:
+            for (size_t b = 0; b < bodies.size(); ++b)
+            {
+                const size_t width = track.values.size() / track.times.size() / (track.way == Track::Way::Cubic ? 3 : 1);
+                if (bodies[b].node != track.node || width == 0)
+                    continue;
+                std::vector<double> given(width);
+                sample(track, time, width, given.data());
+                weights[b].assign(given.begin(), given.end());
+            }
+            break;
+        }
+    }
+    std::vector<Matrix> made(now.size());
+    for (size_t i = 0; i < now.size(); ++i)
+    {
+        const Node& node = now[i];
+        const Matrix own = node.fixed ? node.matrix : Matrix::of(node.move, node.turn, node.size);
+        made[i] = node.parent >= 0 ? made[static_cast<size_t>(node.parent)] * own : own;
+    }
+    return made;
+}
+
+void Rig::pose(int which, double time, Vec3* out) const
+{
+    const Clip* clip = which >= 0 && static_cast<size_t>(which) < clips.size() ? &clips[static_cast<size_t>(which)] : nullptr;
+    std::vector<std::vector<float>> weights;
+    for (const Body& body : bodies)
+        weights.push_back(body.weights);
+    const std::vector<Matrix> place = places(clip, time, weights);
+    for (size_t b = 0; b < bodies.size(); ++b)
+    {
+        const Body& body = bodies[b];
+        std::vector<Matrix> pull;
+        if (body.skin >= 0)
+        {
+            const Skin& skin = skins[static_cast<size_t>(body.skin)];
+            for (size_t j = 0; j < skin.joints.size(); ++j)
+                pull.push_back(place[skin.joints[j]] * skin.inverse[j]);
+        }
+        fla::parallelFor(body.count, 4096, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i)
+            {
+                const size_t at = body.first + i;
+                Vec3 p{points[at * 3], points[at * 3 + 1], points[at * 3 + 2]};
+                for (size_t s = 0; s < std::min(body.shapes.size(), weights[b].size()); ++s)
+                {
+                    const float* by = &body.shapes[s][i * 3];
+                    if (weights[b][s] != 0.0f)
+                        p = p + Vec3{by[0], by[1], by[2]} * weights[b][s];
+                }
+                double whole = 0.0;
+                Vec3 pulled;
+                for (size_t k = 0; !pull.empty() && k < 4; ++k)
+                {
+                    const double by = pulls[at * 4 + k];
+                    if (by == 0.0)
+                        continue;
+                    whole += by;
+                    pulled = pulled + pull[joints[at * 4 + k]].map(p) * by;
+                }
+                out[at] = whole > 0.0 ? pulled * (1.0 / whole) : place[body.node].map(p);
+            }
+        });
+    }
+}
+
+double Rig::handedness(const Body& body) const
+{
+    std::vector<std::vector<float>> weights(bodies.size());
+    const std::vector<Matrix> place = places(nullptr, 0.0, weights);
+    if (body.skin < 0 || skins[static_cast<size_t>(body.skin)].joints.empty())
+        return place[body.node].determinant();
+    const Skin& skin = skins[static_cast<size_t>(body.skin)];
+    return (place[skin.joints[0]] * skin.inverse[0]).determinant();
+}
+
+bool Rig::sound() const
+{
+    const auto finite = [](const std::vector<float>& values) {
+        return std::all_of(values.begin(), values.end(), [](float v) { return std::isfinite(v); });
+    };
+    const size_t count = pointCount();
+    if (points.size() % 3 != 0 || !finite(points) || !finite(pulls) || joints.size() != pulls.size())
+        return false;
+    for (size_t i = 0; i < nodes.size(); ++i)
+    {
+        const Node& node = nodes[i];
+        if (node.parent < -1 || node.parent >= static_cast<int32_t>(i))
+            return false;
+        for (const double v : {node.move.x, node.move.y, node.move.z, node.turn[0], node.turn[1], node.turn[2], node.turn[3],
+                 node.size.x, node.size.y, node.size.z})
+            if (!std::isfinite(v))
+                return false;
+        for (const double v : node.matrix.m)
+            if (!std::isfinite(v))
+                return false;
+    }
+    for (const Skin& skin : skins)
+    {
+        if (skin.joints.empty() || skin.joints.size() != skin.inverse.size())
+            return false;
+        for (const uint32_t joint : skin.joints)
+            if (joint >= nodes.size())
+                return false;
+        for (const Matrix& matrix : skin.inverse)
+            for (const double v : matrix.m)
+                if (!std::isfinite(v))
+                    return false;
+    }
+    size_t next = 0;
+    for (const Body& body : bodies)
+    {
+        if (body.first != next || body.count > count - next || body.node >= nodes.size()
+            || body.skin >= static_cast<int32_t>(skins.size()) || body.skin < -1 || !finite(body.weights))
+            return false;
+        next += body.count;
+        for (const std::vector<float>& shape : body.shapes)
+            if (shape.size() != static_cast<size_t>(body.count) * 3 || !finite(shape))
+                return false;
+        if (body.skin < 0)
+            continue;
+        if (joints.size() != count * 4)
+            return false;
+        const size_t most = skins[static_cast<size_t>(body.skin)].joints.size();
+        for (size_t i = static_cast<size_t>(body.first) * 4; i < next * 4; ++i)
+            if (joints[i] >= most)
+                return false;
+    }
+    if (next != count)
+        return false;
+    for (const Clip& clip : clips)
+    {
+        if (!std::isfinite(clip.length) || clip.length < 0.0)
+            return false;
+        for (const Track& track : clip.tracks)
+        {
+            const size_t keys = track.times.size() * (track.way == Track::Way::Cubic ? 3 : 1);
+            const size_t width = track.path == Track::Path::Shapes ? 0 : track.path == Track::Path::Turn ? 4 : 3;
+            if (track.node >= nodes.size() || keys == 0 || track.path > Track::Path::Shapes || track.way > Track::Way::Cubic
+                || (width ? track.values.size() != keys * width : track.values.empty() || track.values.size() % keys != 0)
+                || !finite(track.times) || !finite(track.values) || !std::is_sorted(track.times.begin(), track.times.end()))
+                return false;
+        }
+    }
+    return true;
+}
+
+} // namespace painted3d

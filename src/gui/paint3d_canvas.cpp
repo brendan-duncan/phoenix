@@ -50,6 +50,15 @@ void Paint3DCanvas::setAir(const RenderSettings& air)
     update();
 }
 
+void Paint3DCanvas::setPose(const Pose& pose)
+{
+    // The one being moved is where the hand has it.
+    if (_drag != Drag::None || pose == _pose)
+        return;
+    _pose = pose;
+    update();
+}
+
 void Paint3DCanvas::setTool(Tool tool)
 {
     end();
@@ -68,12 +77,9 @@ void Paint3DCanvas::focusOn(const QPointF& at)
 {
     if (!_scene)
         return;
+    _scene->model->pose(_pose);
     const Camera camera = view();
-    const QPointF p = at * devicePixelRatioF();
-    const CameraAxes axes = cameraAxes(camera);
-    const double pixel = std::tan(camera.fov * 3.14159265358979 / 360.0) / (camera.height * 0.5);
-    const Vec3 ray = axes.forward + axes.right * ((p.x() - camera.width * 0.5) * pixel)
-        + axes.down * ((p.y() - camera.height * 0.5) * pixel);
+    const Vec3 ray = rayAt(at);
     const Hit hit = _scene->model->raycast(camera.eye, ray, camera.nearest, 1e6, -1, true);
     if (!hit.found)
         return;
@@ -81,8 +87,60 @@ void Paint3DCanvas::focusOn(const QPointF& at)
     update();
 }
 
+Vec3 Paint3DCanvas::rayAt(const QPointF& at) const
+{
+    const Camera camera = view();
+    const QPointF p = at * devicePixelRatioF();
+    const CameraAxes axes = cameraAxes(camera);
+    const double pixel = std::tan(camera.fov * 3.14159265358979 / 360.0) / (camera.height * 0.5);
+    return axes.forward + axes.right * ((p.x() - camera.width * 0.5) * pixel) + axes.down * ((p.y() - camera.height * 0.5) * pixel);
+}
+
+void Paint3DCanvas::pickUp(const QPointF& at)
+{
+    const Camera camera = view();
+    const Vec3 ray = rayAt(at);
+    const Hit hit = _scene->model->raycast(camera.eye, ray, camera.nearest, 1e6, -1, true);
+    if (!hit.found)
+        return;
+    _carried = _scene->model->itemOf(_scene->model->triangles[hit.triangle].part);
+    if (_carried >= _pose.size())
+        return;
+    _stood = _pose[_carried].place;
+    _hold = camera.eye + ray * hit.distance;
+    _heldAt = at;
+    _drag = Drag::Place;
+}
+
+void Paint3DCanvas::carry(const QPointF& at, Qt::KeyboardModifiers held)
+{
+    const Camera camera = view();
+    const CameraAxes axes = cameraAxes(camera);
+    const double depth = dot(_hold - camera.eye, axes.forward);
+    Placement to = _stood;
+    if (held & Qt::ControlModifier)
+        to.turn = _stood.turn + (at.x() - _heldAt.x()) * 0.5;
+    else if (held & Qt::ShiftModifier)
+        to.at.y -= (at.y() - _heldAt.y()) * depth * std::tan(camera.fov * 3.14159265358979 / 360.0) / (std::max(height(), 1) * 0.5);
+    else
+    {
+        // Over the level it was taken hold of at. Toward the horizon that
+        // runs off for ever, so no farther than a good way beyond.
+        const Vec3 ray = rayAt(at);
+        const double fall = _hold.y - camera.eye.y;
+        const double reach = std::fabs(ray.y) > 1e-9 ? fall / ray.y : -1.0;
+        if (!(reach > camera.nearest) || reach > depth * 8.0)
+            return;
+        const Vec3 by = camera.eye + ray * reach - _hold;
+        to.at = {_stood.at.x + by.x, _stood.at.y, _stood.at.z + by.z};
+    }
+    _pose[_carried].place = to;
+}
+
 void Paint3DCanvas::fit()
 {
+    if (_scene)
+        _scene->model->pose(_pose);
     if (_scene)
         _orbit.fit(_scene->model->bounds());
     update();
@@ -109,6 +167,11 @@ void Paint3DCanvas::end()
             painted("Erase 3D");
         tell();
     }
+    else if (was == Drag::Place && placed && _carried < _pose.size() && _pose[_carried].place != _stood)
+    {
+        placed(_carried, _pose[_carried].place);
+        tell();
+    }
     update();
 }
 
@@ -124,7 +187,7 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     how.guide = guide;
     PictureStats stats;
     const Color paper{0.93f, 0.92f, 0.89f};
-    QImage image = scene3d_picture::draw(*_scene, view(), _air, how, &paper, &stats);
+    QImage image = scene3d_picture::draw(*_scene, _pose, view(), _air, how, &paper, &stats);
     image.setDevicePixelRatio(devicePixelRatioF());
     painter.drawImage(QPointF(0, 0), image);
     if (say)
@@ -136,7 +199,7 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     if (side >= 1.0)
         for (const double x : {0.0, width() - side})
             painter.fillRect(QRectF(x, 0.0, side, height()), QColor(238, 235, 227, 150));
-    if (_over && _drag != Drag::Turn && _drag != Drag::Pan)
+    if (_over && _drag != Drag::Turn && _drag != Drag::Pan && _tool != Tool::Place)
     {
         painter.setRenderHint(QPainter::Antialiasing);
         const double r = _tool == Tool::Paint ? brush.size * 0.5 : 5.0;
@@ -185,9 +248,10 @@ void Paint3DCanvas::tabletEvent(QTabletEvent* event)
 void Paint3DCanvas::wheelEvent(QWheelEvent* event)
 {
     // The view a stroke is painted from holds still until it is done.
-    if (_drag != Drag::None)
+    if (_drag != Drag::None || !_scene)
         return;
-    if (event->modifiers() & Qt::ControlModifier && _scene)
+    _scene->model->pose(_pose);
+    if (event->modifiers() & Qt::ControlModifier)
         _orbit.travel(event->angleDelta().y() / 120.0 * 0.15 * _orbit.pace(*_scene->model), 0.0);
     else
         _orbit.zoom(std::pow(0.999, event->angleDelta().y()));
@@ -230,6 +294,7 @@ void Paint3DCanvas::press(const QPointF& at, Qt::MouseButton button, Qt::Keyboar
     if (!_scene || _drag != Drag::None)
         return;
     _button = button;
+    _scene->model->pose(_pose);
     const QPointF p = at * devicePixelRatioF();
     if (button == Qt::MiddleButton || (button == Qt::RightButton && held & Qt::ShiftModifier)
         || (button == Qt::LeftButton && held & Qt::AltModifier && held & Qt::ShiftModifier))
@@ -238,6 +303,8 @@ void Paint3DCanvas::press(const QPointF& at, Qt::MouseButton button, Qt::Keyboar
         _drag = Drag::Turn;
     else if (button != Qt::LeftButton)
         return;
+    else if (_tool == Tool::Place && !_eraserEnd)
+        pickUp(at);
     else if (held & Qt::ControlModifier)
     {
         if (_scene->painting.colorAt(view(), p.x(), p.y(), brush.color) && changed)
@@ -267,6 +334,8 @@ void Paint3DCanvas::move(const QPointF& at, double pressure, const QPointerEvent
     const QPointF by = at - _at;
     _at = at;
     _over = true;
+    if (_scene && _drag != Drag::None)
+        _scene->model->pose(_pose);
     switch (_drag)
     {
     case Drag::Reach:
@@ -298,6 +367,9 @@ void Paint3DCanvas::move(const QPointF& at, double pressure, const QPointerEvent
         break;
     case Drag::Pan:
         _orbit.pan(by.x(), by.y(), height());
+        break;
+    case Drag::Place:
+        carry(at, event->modifiers());
         break;
     case Drag::None:
         break;

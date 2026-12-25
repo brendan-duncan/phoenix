@@ -27,8 +27,12 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
 
     _paint = act("Paint", Qt::Key_B, "Paint on the model", [this] { setTool(Paint3DCanvas::Tool::Paint); });
     _erase = act("Erase", Qt::Key_E, "Rub out the strokes on top", [this] { setTool(Paint3DCanvas::Tool::Erase); });
+    _place = act("Place", Qt::Key_M,
+        "Move the scene's models: drag along the ground, Shift-drag up and down, Ctrl-drag to turn", [this] { setTool(Paint3DCanvas::Tool::Place); });
+    _place->setCheckable(true);
     _paint->setCheckable(true);
     _erase->setCheckable(true);
+    _bar->widgetForAction(_place)->setObjectName("paint3DPlace");
     _bar->widgetForAction(_paint)->setObjectName("paint3DPaint");
     _bar->widgetForAction(_erase)->setObjectName("paint3DErase");
     _undo = act("Undo", QKeySequence::Undo, "Undo", [this] { undo(); });
@@ -75,8 +79,8 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     key(Qt::Key_Home, [this] { _canvas->fit(); });
     key(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), [this] { redo(); });
 
-    statusBar()->addWidget(
-        new QLabel("Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color"));
+    _hint = new QLabel;
+    statusBar()->addWidget(_hint);
     auto* status = new QLabel;
     statusBar()->addPermanentWidget(status);
     _canvas->say = [status](const QString& text) { status->setText(text); };
@@ -119,6 +123,11 @@ void Paint3DWindow::refresh()
     _undo->setEnabled(canUndo && canUndo());
     _redo->setEnabled(canRedo && canRedo());
     _paint->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Paint);
+    _hint->setText(_canvas->tool() == Paint3DCanvas::Tool::Place
+            ? "Drag a model along the ground, Shift-drag up and down, Ctrl-drag to turn it; right-drag turns the view, middle-drag moves it"
+            : "Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color");
+    _place->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Place);
+    _place->setVisible(static_cast<bool>(_canvas->placed));
     _erase->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Erase);
     const painted3d::Color& c = _canvas->brush.color;
     QPixmap swatch(28, 16);

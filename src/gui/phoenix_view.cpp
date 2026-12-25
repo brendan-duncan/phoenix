@@ -5603,7 +5603,9 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     options.guide = _scene3DGuides && !_exporting && !_movie && !_maskPass;
     options.fine = _exporting;
     const painted3d::RenderSettings air = fla::scene3d::airOf(layer);
-    const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), state.frame->index + state.offset + _subframe);
+    const double at = state.frame->index + state.offset + _subframe;
+    const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), at);
+    const painted3d::Pose pose = fla::scene3d::poseAt(layer, *scene->model, at, document->frameRate);
     const QString how = QString("%1 %2 %3 %4 %5 %6").arg(options.guide).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
                             .arg(air.haze.g).arg(air.haze.b);
 
@@ -5611,7 +5613,7 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     for (size_t i = 0; i < _scene3DPictures.size(); ++i)
     {
         const Scene3DPicture& held = _scene3DPictures[i];
-        if (held.scene.lock() == scene && held.revision == scene->revision() && held.shot == shot && held.size == size &&
+        if (held.scene.lock() == scene && held.revision == scene->revision() && held.shot == shot && held.pose == pose && held.size == size &&
             held.how == how)
         {
             image = held.image;
@@ -5622,10 +5624,10 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     }
     if (image.isNull())
     {
-        image = scene3d_picture::draw(*scene, shot.camera(size.width(), size.height()), air, options);
+        image = scene3d_picture::draw(*scene, pose, shot.camera(size.width(), size.height()), air, options);
         if (image.isNull())
             return;
-        _scene3DPictures.insert(_scene3DPictures.begin(), {scene, scene->revision(), shot, size, how, image});
+        _scene3DPictures.insert(_scene3DPictures.begin(), {scene, scene->revision(), shot, pose, size, how, image});
         if (_scene3DPictures.size() > 4)
             _scene3DPictures.pop_back();
     }

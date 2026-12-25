@@ -133,6 +133,8 @@ fn projected(dab: Dab) -> Seen {
     let ground = dab.at - frame.eye.xyz;
     let rough = turned(ground);
     let reach = max(size.x, size.y) + abs(dab.lift);
+    // On something hidden.
+    if (reach <= 0.0) { return none; }
     if (rough.z - reach < frame.near) { return none; }
     let most = 2.5 * reach * frame.focal / (rough.z - reach) + 2.0;
     let middle = vec2f(frame.cx, frame.cy) + rough.xy * frame.focal / rough.z;

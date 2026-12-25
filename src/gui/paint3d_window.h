@@ -49,6 +49,8 @@ private:
     QToolBar* _bar = nullptr;
     QAction* _paint = nullptr;
     QAction* _erase = nullptr;
+    QAction* _place = nullptr;
+    class QLabel* _hint = nullptr;
     QAction* _undo = nullptr;
     QAction* _redo = nullptr;
     QToolButton* _color = nullptr;

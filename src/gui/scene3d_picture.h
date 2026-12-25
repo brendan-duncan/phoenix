@@ -15,7 +15,7 @@ namespace scene3d_picture {
 painted3d::Painter& painter(fla::scene3d::Scene& scene);
 
 /// The scene as \a camera sees it, over nothing, or over \a paper.
-QImage draw(fla::scene3d::Scene& scene, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
+QImage draw(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
     const painted3d::PictureOptions& options, const painted3d::Color* paper = nullptr, painted3d::PictureStats* stats = nullptr);
 
 } // namespace scene3d_picture

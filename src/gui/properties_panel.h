@@ -137,6 +137,8 @@ public:
     /// call at any time; a refresh asked for in the middle of one of the
     /// panel's own edits waits until the edit is done.
     void refresh();
+    /// Shows \a item of a 3D scene's models, one just added or moved.
+    void showModel3D(int item);
 
     /// Redraws the fill and stroke swatches after the style changed from
     /// outside the panel, such as from the eyedropper.
@@ -259,6 +261,9 @@ private:
         std::function<fla::ColorTransform()> get, std::function<void(const fla::ColorTransform&)> live,
         std::function<void(const fla::ColorTransform&, const fla::ColorTransform&, const char*)> commit);
 
+    /// The models in a 3D scene: where the one picked stands and what it plays.
+    void addModels3DSection(QVBoxLayout* layout, fla::Layer* layer);
+    int _model3D = 0;
     /// The camera keyframe \a frame's sections: where it looks, its zoom
     /// and turn, and its color effect over the whole scene.
     void addScene3DSections(QVBoxLayout* layout, fla::Layer* layer, fla::Frame* frame);

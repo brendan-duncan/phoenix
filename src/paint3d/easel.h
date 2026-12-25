@@ -61,6 +61,9 @@ class Painting
 {
 public:
     explicit Painting(const Model& model, std::vector<SurfaceStroke> strokes = {});
+    /// Goes on with \a model, which has the triangles there are paint on
+    /// where they were.
+    void take(const Model& model);
 
     const std::vector<SurfaceStroke>& strokes() const { return *_strokes; }
     /// The strokes as they are now, which stay so whatever is painted after.
@@ -114,7 +117,7 @@ private:
     void repaint();
     std::vector<SurfaceStroke>& own();
 
-    const Model& _model;
+    const Model* _model;
     std::shared_ptr<std::vector<SurfaceStroke>> _strokes;
     std::vector<Step> _steps;
     size_t _done = 0;

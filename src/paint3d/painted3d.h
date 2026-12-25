@@ -1,9 +1,13 @@
 #pragma once
 
+#include "rig.h"
+#include "vec3.h"
+
 #include "../edit/brush_stroke.h"
 
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -12,29 +16,6 @@
 /// filmed by a 3D camera, with the strokes drawn and the model not. How a
 /// document keeps them is in edit/scene3d.h. Free of Qt.
 namespace painted3d {
-
-struct Vec3
-{
-    double x = 0.0;
-    double y = 0.0;
-    double z = 0.0;
-
-    Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
-    Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
-    Vec3 operator*(double k) const { return {x * k, y * k, z * k}; }
-};
-inline double dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline Vec3 cross(const Vec3& a, const Vec3& b)
-{
-    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-inline double length(const Vec3& a) { return std::sqrt(dot(a, a)); }
-inline Vec3 normalized(const Vec3& a)
-{
-    const double l = length(a);
-    return l > 0.0 ? a * (1.0 / l) : Vec3{0.0, 1.0, 0.0};
-}
-inline Vec3 mix(const Vec3& a, const Vec3& b, double t) { return a + (b - a) * t; }
 
 struct Color
 {
@@ -92,7 +73,58 @@ struct Hit
     double distance = 0.0;
 };
 
-/// The guide model, in world space.
+/// Where an item of the scene stands and how its animation plays.
+struct Placement
+{
+    /// Where its own origin is, its turn about the upright, its tilt forward
+    /// and its lean to the side in degrees, and its size.
+    Vec3 at;
+    double turn = 0.0;
+    double tilt = 0.0;
+    double lean = 0.0;
+    double scale = 1.0;
+    bool shown = true;
+    /// The clip that plays, or -1; the frame it begins on, how fast it goes
+    /// (1 as made, under 0 backward) and whether it goes round again.
+    int clip = -1;
+    double start = 0.0;
+    double speed = 1.0;
+    bool loop = true;
+
+    bool operator==(const Placement& o) const;
+    bool operator!=(const Placement& o) const { return !(*this == o); }
+};
+
+/// One model brought into the scene: a range of its objects and points.
+struct Item
+{
+    std::string name;
+    uint32_t firstPart = 0;
+    uint32_t partCount = 0;
+    uint32_t firstPosition = 0;
+    uint32_t positionCount = 0;
+    /// Its size against the file's.
+    double unit = 1.0;
+    /// Where it stands until it is moved.
+    Placement home;
+    /// What moves it, or null.
+    std::shared_ptr<const Rig> rig;
+};
+
+/// How an item is at one moment.
+struct ItemPose
+{
+    Placement place;
+    /// How far into its clip it is, in seconds.
+    double time = 0.0;
+
+    /// The same but for the moment.
+    bool alike(const ItemPose& o) const;
+    bool operator==(const ItemPose& o) const { return alike(o) && time == o.time; }
+};
+using Pose = std::vector<ItemPose>;
+
+/// The guide model, in world space, as it stands in its pose.
 class Model
 {
 public:
@@ -100,11 +132,29 @@ public:
     std::vector<Triangle> triangles;
     std::vector<Part> parts;
     std::vector<Material> materials;
+    /// A model with none is given one of all there is.
+    std::vector<Item> items;
 
-    /// Works out the bounds and the search tree, after the geometry is set.
+    /// Works out the bounds and the search tree, after the geometry is set,
+    /// and takes the pose it has at home. The positions are then those of
+    /// the pose, and atRest() those that were set.
     void prepare();
-    /// The box around all of it.
+    const std::vector<Vec3>& atRest() const { return _rest; }
+    /// Moves the items; those not given stand at home, at the start of
+    /// their clips. Nothing is done for those that stay as they are.
+    void pose(const Pose& pose);
+    /// Goes up when anything moves, and which it was at for each part.
+    uint64_t moved() const { return _moved; }
+    uint64_t moved(uint32_t part) const { return _movedAt[part]; }
+    /// How much larger a triangle is than at rest, as a length: 0 for one
+    /// that is hidden.
+    double stretch(uint32_t triangle) const;
+
+    /// The box around all of it that is shown.
     Bounds bounds() const;
+    Bounds bounds(const Item& item) const;
+    /// The item a part belongs to.
+    size_t itemOf(uint32_t part) const;
     /// The nearest triangle along a ray between \a least and \a most, on
     /// \a part alone when it is not negative. With \a frontOnly, faces
     /// turned away from the ray are looked through.
@@ -120,16 +170,26 @@ private:
         uint32_t right = 0;
     };
     uint32_t build(uint32_t from, uint32_t to);
+    void refit(uint32_t part);
+    void place(const Item& item, const ItemPose& pose, Vec3* out) const;
+    void settle(const std::vector<bool>& items);
 
+    std::vector<Vec3> _rest;
     std::vector<Node> _nodes;
     /// Triangles in tree order, and each part's root.
     std::vector<uint32_t> _order;
     std::vector<uint32_t> _roots;
+    Pose _pose;
+    uint64_t _moved = 1;
+    std::vector<uint64_t> _movedAt;
 };
 
-/// Reads a static model from a glTF file, .glb or .gltf (buffers embedded or
-/// beside it): the scene's nodes with their transforms, triangle lists and
-/// material names and base colors. False, with \a error said, when it can't.
+/// \a model with \a added in it as one more item, standing at \a home.
+Model joined(const Model& model, const Model& added, const Placement& home);
+
+/// Reads a model from a glTF file, .glb or .gltf (buffers embedded or beside
+/// it): the scene's nodes with their transforms, triangle lists, material
+/// names and base colors, and skins, shapes and clips when it is animated. False, with \a error said, when it can't.
 bool loadGltf(const std::string& path, Model& model, std::string& error);
 
 /// A perspective camera and the size of the picture it makes, in pixels.

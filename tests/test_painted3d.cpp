@@ -543,3 +543,242 @@ TEST(painted3d_frames_are_vector_art)
     CHECK(artwork.paths.size() == shapes.size());
     CHECK_NEAR(artwork.width, 320.0);
 }
+
+namespace {
+
+/// A glTF file with its numbers in a file beside it.
+struct Gltf
+{
+    std::string bytes;
+    std::string views;
+    std::string accessors;
+    int count = 0;
+
+    template <typename T>
+    int add(const std::vector<T>& values, const char* type, int kind, int width)
+    {
+        const std::string comma = count ? "," : "";
+        while (bytes.size() % 4)
+            bytes += '\0';
+        views += comma + R"({"buffer":0,"byteOffset":)" + std::to_string(bytes.size()) + R"(,"byteLength":)"
+            + std::to_string(values.size() * sizeof(T)) + "}";
+        accessors += comma + R"({"bufferView":)" + std::to_string(count) + R"(,"componentType":)" + std::to_string(kind) + R"(,"count":)"
+            + std::to_string(values.size() / width) + R"(,"type":")" + type + "\"}";
+        bytes.append(reinterpret_cast<const char*>(values.data()), values.size() * sizeof(T));
+        return count++;
+    }
+    int floats(const std::vector<float>& values, const char* type, int width) { return add(values, type, 5126, width); }
+    std::string write(const std::string& name, const std::string& rest)
+    {
+        std::ofstream(temporary(name + ".bin"), std::ios::binary) << bytes;
+        const std::string path = temporary(name + ".gltf");
+        std::ofstream(path, std::ios::binary) << R"({"asset":{"version":"2.0"},"scene":0,"buffers":[{"byteLength":)" << bytes.size()
+            << R"(,"uri":")" << name << R"(.bin"}],"bufferViews":[)" << views << R"(],"accessors":[)" << accessors << "]," << rest << "}";
+        return path;
+    }
+};
+
+/// A square two across, facing +z.
+const std::vector<float> kSquare{-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0};
+const std::vector<uint16_t> kCorners{0, 1, 2, 0, 2, 3};
+
+/// Two squares: one whose node goes ten along x in a second, turns a quarter
+/// round z in the next half and doubles in size by a step, and one pulled up
+/// at the top by a joint, with a shape that brings it nearer.
+bool animated(Model& model)
+{
+    Gltf file;
+    const int square = file.floats(kSquare, "VEC3", 3);
+    const int corners = file.add(kCorners, "SCALAR", 5123, 1);
+    const int joints = file.add(std::vector<uint8_t>{0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, "VEC4", 5121, 4);
+    const int pulls = file.floats({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, "VEC4", 4);
+    const int nearer = file.floats({0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1}, "VEC3", 3);
+    const int second = file.floats({0, 1}, "SCALAR", 1);
+    const int later = file.floats({1, 1.5f}, "SCALAR", 1);
+    const int along = file.floats({0, 0, 0, 10, 0, 0}, "VEC3", 3);
+    const float half = std::sqrt(0.5f);
+    const int quarter = file.floats({0, 0, 0, 1, 0, 0, half, half}, "VEC4", 4);
+    const int doubled = file.floats({1, 1, 1, 2, 2, 2}, "VEC3", 3);
+    const int up = file.floats({0, 0, 0, 0, 2, 0}, "VEC3", 3);
+    // The curve through 0 and 1 with no slope at either.
+    const int eased = file.floats({0, 0, 0, 0, 1, 0}, "SCALAR", 1);
+    const auto n = [](int v) { return std::to_string(v); };
+    const std::string path = file.write("animated",
+        R"("scenes":[{"nodes":[0,1,2,3]}],"nodes":[{"name":"mover","mesh":0},{"name":"flag","mesh":1,"skin":0},{"name":"low"},{"name":"high"}],
+        "skins":[{"joints":[2,3]}],"meshes":[{"primitives":[{"attributes":{"POSITION":)" + n(square) + R"(},"indices":)" + n(corners)
+            + R"(}]},{"weights":[0.5],"primitives":[{"attributes":{"POSITION":)" + n(square) + R"(,"JOINTS_0":)" + n(joints) + R"(,"WEIGHTS_0":)"
+            + n(pulls) + R"(},"indices":)" + n(corners) + R"(,"targets":[{"POSITION":)" + n(nearer) + R"(}]}]}],
+        "animations":[{"name":"go","samplers":[{"input":)" + n(second) + R"(,"output":)" + n(along) + R"(},{"input":)" + n(later)
+            + R"(,"output":)" + n(quarter) + R"(},{"input":)" + n(second) + R"(,"output":)" + n(doubled)
+            + R"(,"interpolation":"STEP"}],"channels":[{"sampler":0,"target":{"node":0,"path":"translation"}},
+            {"sampler":1,"target":{"node":0,"path":"rotation"}},{"sampler":2,"target":{"node":0,"path":"scale"}}]},
+        {"samplers":[{"input":)" + n(second) + R"(,"output":)" + n(up) + R"(},{"input":)" + n(second) + R"(,"output":)" + n(eased)
+            + R"(,"interpolation":"CUBICSPLINE"}],"channels":[{"sampler":0,"target":{"node":3,"path":"translation"}},
+            {"sampler":1,"target":{"node":1,"path":"weights"}}]}])");
+    std::string error;
+    const bool read = loadGltf(path, model, error);
+    if (!read)
+        std::printf("    %s\n", error.c_str());
+    return read;
+}
+
+/// The one item's pose at a time in a clip.
+Pose playing(const Model& model, int clip, double time)
+{
+    ItemPose pose{model.items[0].home, time};
+    pose.place.clip = clip;
+    return {pose};
+}
+
+bool at(const Vec3& a, const Vec3& b)
+{
+    return length(a - b) < 1e-5;
+}
+
+} // namespace
+
+TEST(painted3d_plays_gltf_animation)
+{
+    Model model;
+    CHECK(animated(model));
+    CHECK(model.items.size() == 1 && model.items[0].rig && model.items[0].rig->clips.size() == 2);
+    if (model.items.size() != 1 || !model.items[0].rig || model.items[0].rig->clips.size() != 2)
+        return;
+    CHECK(model.items[0].home.clip == 0);
+    CHECK(model.items[0].rig->clips[0].name == "go" && model.items[0].rig->clips[1].name == "Animation 2");
+    CHECK_NEAR(model.items[0].rig->clips[0].length, 1.5);
+    // The square's far corner, (1, 1).
+    model.pose(playing(model, 0, 0.5));
+    CHECK(at(model.positions[2], {6.0, 1.0, 0.0}));
+    CHECK_NEAR(model.stretch(0), 1.0);
+    model.pose(playing(model, 0, 1.25));
+    CHECK(at(model.positions[2], {10.0, 2.0 * std::sqrt(2.0), 0.0}));
+    CHECK_NEAR(model.stretch(0), 2.0);
+    model.pose(playing(model, 0, 9.0));
+    CHECK(at(model.positions[2], {8.0, 2.0, 0.0}));
+    // The skin's top goes up and its foot stays, and its shape comes in.
+    model.pose(playing(model, 1, 0.0));
+    CHECK(at(model.positions[6], {1.0, 1.0, 0.0}));
+    model.pose(playing(model, 1, 0.5));
+    CHECK(at(model.positions[6], {1.0, 2.0, 0.5}) && at(model.positions[4], {-1.0, -1.0, 0.5}));
+    // With none playing it is as it was made, its shape at the file's half.
+    model.pose(playing(model, -1, 0.0));
+    CHECK(at(model.positions[6], {1.0, 1.0, 0.5}) && at(model.positions[2], {1.0, 1.0, 0.0}));
+    CHECK(model.positions == model.atRest());
+
+    // It can still be searched, and says what moved.
+    const uint64_t before = model.moved();
+    model.pose(playing(model, 0, 1.0));
+    CHECK(model.moved() > before);
+    CHECK(model.raycast({10.0, 0.0, 5.0}, {0.0, 0.0, -1.0}, 0.0, 100.0).found);
+    CHECK(model.raycast({0.0, 0.0, 5.0}, {0.0, 0.0, -1.0}, 0.0, 100.0, 0).found == false);
+    const uint64_t after = model.moved();
+    model.pose(playing(model, 0, 1.0));
+    CHECK(model.moved() == after);
+}
+
+TEST(painted3d_paint_goes_with_what_it_is_on)
+{
+    Model model;
+    CHECK(animated(model));
+    // Painted while it is twice its size, a dab is kept at the size it has
+    // at rest, so it shows on the stage as wide as it was painted.
+    model.pose(playing(model, 0, 1.0));
+    const Camera there = cameraFrom({10.0, 0.0, 9.0});
+    Camera view = there;
+    view.target = {10.0, 0.0, 0.0};
+    const std::vector<SurfaceStroke> large = paintedOn(model, view, 0);
+    model.pose(playing(model, 0, 0.0));
+    const std::vector<SurfaceStroke> small = paintedOn(model, cameraFrom({0.0, 0.0, 9.0}), 0);
+    CHECK(!large.empty() && !small.empty());
+    if (large.empty() || small.empty())
+        return;
+    CHECK_NEAR(large[0].dabs[5].width * 2.0, small[0].dabs[5].width);
+    const auto covered = [&](const std::vector<SurfaceStroke>& strokes, const Camera& camera) {
+        const Picture picture = rasterize(render(model, strokes, camera, {}), camera.width, camera.height);
+        double sum = 0.0, x = 0.0;
+        for (int i = 0; i < picture.width * picture.height; ++i)
+        {
+            sum += picture.rgba[static_cast<size_t>(i) * 4 + 3] / 255.0;
+            x += picture.rgba[static_cast<size_t>(i) * 4 + 3] / 255.0 * (i % picture.width);
+        }
+        return std::pair(sum, sum > 0.0 ? x / sum : 0.0);
+    };
+    // On its own model it is where the hand put it, four times as large
+    // when the model is twice as big, and gone with a model that is hidden.
+    // Measured halfway, where the other square is not before it.
+    model.pose(playing(model, 0, 0.5));
+    Camera halfway = cameraFrom({5.0, 0.0, 9.0});
+    halfway.target = {5.0, 0.0, 0.0};
+    const auto one = covered(small, halfway);
+    model.pose(playing(model, 0, 1.0));
+    const auto two = covered(small, view);
+    CHECK(one.first > 100.0);
+    CHECK(std::fabs(two.first / one.first - 4.0) < 0.15);
+    CHECK(std::fabs(one.second - 160.0) < 2.0 && std::fabs(two.second - 160.0) < 3.0);
+    Pose hidden = playing(model, 0, 1.0);
+    hidden[0].place.shown = false;
+    model.pose(hidden);
+    CHECK(covered(small, view).first == 0.0);
+    CHECK(!model.raycast(view.eye, {0.0, 0.0, -1.0}, 0.0, 100.0).found);
+}
+
+TEST(painted3d_joined_models_are_placed_apart)
+{
+    const Model wall = walls({{0.0, 2.0}});
+    Model moving;
+    CHECK(animated(moving));
+    Placement home = moving.items[0].home;
+    home.at = {5.0, 0.0, 0.0};
+    home.scale = 0.5;
+    Model both = joined(wall, moving, home);
+    CHECK(both.items.size() == 2 && both.parts.size() == 3 && both.triangles.size() == 6);
+    CHECK(both.itemOf(0) == 0 && both.itemOf(2) == 1);
+    CHECK(both.triangles[0].a == wall.triangles[0].a && both.positions[0] == wall.positions[0]);
+    // It stands at home, at the start of its clip.
+    CHECK(at(both.positions[6], {5.5, 0.5, 0.0}));
+    Pose pose{{both.items[0].home, 0.0}, {home, 0.5}};
+    pose[1].place.turn = 90.0;
+    both.pose(pose);
+    CHECK(at(both.positions[6], {5.0, 0.5, -3.0}));
+    CHECK(both.positions[0] == wall.positions[0]);
+    // Only what moved is said to have.
+    CHECK(both.moved(1) == both.moved() && both.moved(0) < both.moved(1));
+    pose[0].place.shown = false;
+    both.pose(pose);
+    CHECK(both.bounds().low.x > 4.0);
+
+    // All of it is kept, and what is damaged never read past the end.
+    std::string bytes = encodeModel(both);
+    Model read;
+    std::string error;
+    CHECK(decodeModel(bytes, read, error));
+    CHECK(encodeModel(read) == bytes);
+    CHECK(read.items.size() == 2 && read.items[1].home == home && read.items[1].rig);
+    read.pose(pose);
+    CHECK(at(read.positions[6], both.positions[6]));
+    for (size_t cut = 0; cut < bytes.size(); cut += 5)
+        CHECK(!decodeModel(std::string_view(bytes).substr(0, cut), read, error));
+    for (size_t i = 8; i < bytes.size(); ++i)
+        for (const char bad : {'\xff', '\x01'})
+        {
+            std::string bent = bytes;
+            bent[i] = bad;
+            if (decodeModel(bent, read, error) && read.items.size() == 2)
+                read.pose(pose);
+        }
+}
+
+TEST(painted3d_reads_models_of_the_first_version)
+{
+    const Model wall = walls({{0.0, 2.0}, {-1.0, 4.0}});
+    std::string bytes = encodeModel(wall);
+    // The same, without what is said of its one item at the end: the count,
+    // no name, its ranges, ten numbers, the clip and its traits.
+    bytes.resize(bytes.size() - (4 + 4 + 16 + 80 + 4 + 4));
+    bytes[7] = '1';
+    Model read;
+    std::string error;
+    CHECK(decodeModel(bytes, read, error));
+    CHECK(read.items.size() == 1 && read.items[0].partCount == 2 && read.positions == wall.positions);
+}

@@ -819,7 +819,7 @@ public:
         if (MainWindow::is3DModel(file))
         {
             QString why;
-            if (!_window.import3DScene(file, why))
+            if (!_window.import3DModel(file, why))
                 error = text(why);
             return error.empty();
         }

@@ -4089,6 +4089,8 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
         camera->addField(4, 1, "Roll", field(shown.roll, -3600.0, 3600.0, 1, degrees, [](Shot& s, double v) { s.roll = v; }));
     }
 
+    addModels3DSection(layout, layer);
+
     PropertySection* scene = addSection(layout, "3D Scene");
     const painted3d::RenderSettings air = fla::scene3d::airOf(*layer);
     const uint8_t haze[4] = {static_cast<uint8_t>(air.haze.r * 255.0f + 0.5f), static_cast<uint8_t>(air.haze.g * 255.0f + 0.5f),
@@ -4132,6 +4134,119 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
     paint->setToolTip("Turn the model and paint brush strokes on it");
     connect(paint, &QPushButton::clicked, this, &PropertiesPanel::paint3DRequested);
     scene->addWide(1, paint);
+}
+
+void PropertiesPanel::showModel3D(int item)
+{
+    _model3D = item;
+    refresh();
+}
+
+void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
+{
+    using Attributes = std::vector<std::pair<std::string, std::string>>;
+    using painted3d::Placement;
+    fla::Document* doc = document();
+    const fla::scene3d::ScenePtr scene = doc ? fla::scene3d::find(*doc, *layer) : nullptr;
+    if (!scene)
+        return;
+    const std::shared_ptr<const painted3d::Model> model = scene->model;
+    const size_t count = model->items.size();
+    const size_t item = static_cast<size_t>(std::clamp(_model3D, 0, static_cast<int>(count) - 1));
+    const painted3d::Item& held = model->items[item];
+    PropertySection* section = addSection(layout, "3D Models");
+
+    const auto named = [](const std::string& name) { return name.empty() ? QString("Model") : QString::fromStdString(name); };
+    auto* which = new QComboBox(this);
+    which->setObjectName("scene3DModel");
+    for (size_t i = 0; i < count; ++i)
+        which->addItem(named(model->items[i].name));
+    which->setCurrentIndex(static_cast<int>(item));
+    connect(which, &QComboBox::activated, this, [this](int index) {
+        _model3D = index;
+        refresh();
+    });
+    section->addLong(0, "Model", which);
+
+    const Placement shown = fla::scene3d::placementOf(*layer, *model, item);
+    auto before = std::make_shared<Attributes>();
+    const auto changed = [this]() {
+        if (_links.view)
+            _links.view->clearCaches();
+        emit documentEdited();
+    };
+    const auto live = [=](const std::function<void(Placement&)>& set) {
+        Placement now = fla::scene3d::placementOf(*layer, *model, item);
+        set(now);
+        fla::scene3d::setPlacement(layer->extraAttributes, item, now);
+    };
+    const auto field = [&](double value, double minimum, double maximum, int decimals, const QString& suffix,
+                           std::function<void(Placement&, double)> set) {
+        HotText* hot = makeHotText(minimum, maximum, decimals, suffix);
+        hot->setValue(value);
+        bindLive(hot,
+            [=]() { *before = layer->extraAttributes; },
+            [=](double to) {
+                live([&](Placement& p) { set(p, to); });
+                changed();
+            },
+            [=, this]() {
+                const Attributes after = layer->extraAttributes;
+                layer->extraAttributes = *before;
+                push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, *before, after, "Place 3D Model"));
+            });
+        return hot;
+    };
+    // At one go: a check box or a list.
+    const auto choose = [=, this](const char* name, const std::function<void(Placement&)>& set) {
+        const Attributes was = layer->extraAttributes;
+        live(set);
+        const Attributes after = layer->extraAttributes;
+        layer->extraAttributes = was;
+        if (after == was)
+            return;
+        push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, was, after, name));
+        changed();
+        refresh();
+    };
+    const QString degrees = QString::fromUtf8("\u00b0");
+    section->addField(1, 0, "X", field(shown.at.x, -1e6, 1e6, 2, "", [](Placement& p, double v) { p.at.x = v; }));
+    section->addField(1, 1, "Turn", field(shown.turn, -36000.0, 36000.0, 1, degrees, [](Placement& p, double v) { p.turn = v; }));
+    section->addField(2, 0, "Y", field(shown.at.y, -1e6, 1e6, 2, "", [](Placement& p, double v) { p.at.y = v; }));
+    section->addField(2, 1, "Tilt", field(shown.tilt, -3600.0, 3600.0, 1, degrees, [](Placement& p, double v) { p.tilt = v; }));
+    section->addField(3, 0, "Z", field(shown.at.z, -1e6, 1e6, 2, "", [](Placement& p, double v) { p.at.z = v; }));
+    section->addField(3, 1, "Lean", field(shown.lean, -3600.0, 3600.0, 1, degrees, [](Placement& p, double v) { p.lean = v; }));
+    section->addField(4, 0, "Size", field(shown.scale * 100.0, 0.001, 1e7, 1, "%", [](Placement& p, double v) { p.scale = v / 100.0; }));
+    auto* visible = new QCheckBox("Shown", this);
+    visible->setToolTip("Leave the model and the paint on it out of the picture");
+    visible->setChecked(shown.shown);
+    connect(visible, &QCheckBox::clicked, this, [=](bool on) { choose("Show 3D Model", [on](Placement& p) { p.shown = on; }); });
+    section->addField(4, 1, "", visible);
+    if (!held.rig || held.rig->clips.empty())
+        return;
+
+    auto* clips = new QComboBox(this);
+    clips->setObjectName("scene3DClip");
+    clips->setToolTip("The animation in the model's file that plays; the paint moves with it");
+    clips->addItem("None", -1);
+    for (size_t i = 0; i < held.rig->clips.size(); ++i)
+        clips->addItem(QString("%1 (%2 s)").arg(QString::fromStdString(held.rig->clips[i].name)).arg(held.rig->clips[i].length, 0, 'g', 3),
+            static_cast<int>(i));
+    clips->setCurrentIndex(std::max(clips->findData(shown.clip), 0));
+    connect(clips, &QComboBox::activated, this, [=](int index) {
+        const int clip = clips->itemData(index).toInt();
+        choose("3D Animation", [clip](Placement& p) { p.clip = clip; });
+    });
+    section->addLong(5, "Plays", clips);
+    if (shown.clip < 0)
+        return;
+    section->addField(6, 0, "From frame", field(shown.start + 1.0, -1e5, 1e6, 0, "", [](Placement& p, double v) { p.start = v - 1.0; }));
+    section->addField(6, 1, "Speed", field(shown.speed * 100.0, -1e4, 1e4, 0, "%", [](Placement& p, double v) { p.speed = v / 100.0; }));
+    auto* loop = new QCheckBox("Loop", this);
+    loop->setToolTip("Go round again at the end instead of holding the last moment");
+    loop->setChecked(shown.loop);
+    connect(loop, &QCheckBox::clicked, this, [=](bool on) { choose("3D Animation", [on](Placement& p) { p.loop = on; }); });
+    section->addField(7, 0, "", loop);
 }
 
 void PropertiesPanel::addCameraSections(QVBoxLayout* layout, fla::Frame* frame)

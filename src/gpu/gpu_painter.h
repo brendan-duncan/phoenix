@@ -23,6 +23,7 @@ public:
     ~GpuPainter() override;
 
     bool change(const std::vector<SurfaceStroke>& strokes, size_t first, std::string& error) override;
+    void posed(const std::vector<SurfaceStroke>& strokes) override;
     void hide(size_t stroke, bool hidden) override;
     Picture render(const Camera& camera, const RenderSettings& settings, const Color* paper, const PictureOptions& options,
         std::string& error, PictureStats* stats = nullptr) override;
