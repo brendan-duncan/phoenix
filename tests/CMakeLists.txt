@@ -129,6 +129,9 @@ if(PHOENIX_TESTS_HAVE_PARSER)
         test_fla_writer.cpp
         test_font_items.cpp
         test_vector_import.cpp
+    test_painted3d.cpp
+    ../prototypes/painted3d/painted3d.cpp
+    ../prototypes/painted3d/village.cpp
         test_shortcut_sets.cpp
         test_publish_settings.cpp
         test_swf_writer.cpp
@@ -180,6 +183,16 @@ endif()
 
 add_executable(phoenix_tests ${TEST_SOURCES})
 target_link_libraries(phoenix_tests PRIVATE ${TEST_CORE})
+target_compile_definitions(phoenix_tests PRIVATE PHOENIX_PAINTED3D_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/painted3d")
+
+# The painted 3D prototype's own program, which renders the whole flight.
+# Built only when asked for: cmake --build build --target painted3d
+add_executable(painted3d EXCLUDE_FROM_ALL ../prototypes/painted3d/main.cpp
+    ../prototypes/painted3d/painted3d.cpp ../prototypes/painted3d/village.cpp)
+target_link_libraries(painted3d PRIVATE ${TEST_CORE})
+if(MSVC)
+    target_compile_definitions(painted3d PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 # The Share formats ffmpeg writes are checked with the ffmpeg Phoenix ships.
 if(PHOENIX_FFMPEG_PROGRAM)
     target_compile_definitions(phoenix_tests PRIVATE PHOENIX_TEST_FFMPEG="${PHOENIX_FFMPEG_PROGRAM}")

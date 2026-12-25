@@ -1,0 +1,32 @@
+# Painted 3D prototype
+
+Brush strokes painted on a 3D model and filmed by a 3D camera. The strokes are drawn and the model is not. This is stage 1 of the [painted 3D roadmap](../../TODO/painted-3d.md). It is kept apart from the app: only the tests and the program below build it.
+
+## Try it
+
+```
+cmake --build build --config Release --target painted3d
+build/Release/painted3d tests/data/painted3d/village.glb out
+```
+
+This writes the 18-second fly-through of the village as 433 PNG pictures. Useful options:
+
+- `--frame N` draws one frame (from 0). Give it more than once for several.
+- `--size 1920x1080`, `--fps 12` and `--density 0.5` change the picture, the frame rate and how many strokes are painted.
+- `--guide` adds the unpainted model beside each frame.
+- `--svg` writes each frame's shapes as SVG. The files are large.
+- `--turntable` circles the village.
+- `--pick X,Y` says which stroke shows at a pixel.
+
+The tests are `phoenix_tests painted3d`. Set `PHOENIX_PAINTED3D_OUT` to a folder to keep the ten pictures the fly-through test checks.
+
+## How it works
+
+- [painted3d.h](painted3d.h) reads the glTF model, paints on it and draws it. `paint()` takes a pen gesture in a view, runs it through the app's own brush (`src/edit/brush_stroke.h`), and casts each dab onto the surface. A dab is kept as a triangle, a place on it, and a size and turn in the model's units.
+- `render()` projects the dabs for a camera, hides those behind the model with a depth buffer, and sweeps each stroke into filled polygons with the app's own code. The result is vector shapes.
+- [village.h](village.h) is a stand-in for an artist. It turns the view square to each surface and draws gestures over it, choosing brush and color by the material's name and the sun.
+- [make_village.py](make_village.py) builds the guide model.
+
+## What it leaves out
+
+There is no interface: nobody can paint by hand with it yet. Models are static. The visible strokes are worked out on the processor, not the graphics card. Each frame holds tens of thousands of shapes, so a baked SWF or FLA would be very large.

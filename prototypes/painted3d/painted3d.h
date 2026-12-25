@@ -1,0 +1,274 @@
+#pragma once
+
+#include "../../src/edit/brush_stroke.h"
+
+#include <cmath>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+/// The painted 3D prototype (TODO/painted-3d.md): brush strokes painted on
+/// a 3D model and filmed by a 3D camera, with the strokes drawn and the
+/// model not. Not part of the app; it is here to find out whether the look
+/// holds up in motion and what it costs. Free of Qt.
+namespace painted3d {
+
+struct Vec3
+{
+    double x = 0.0;
+    double y = 0.0;
+    double z = 0.0;
+
+    Vec3 operator+(const Vec3& o) const { return {x + o.x, y + o.y, z + o.z}; }
+    Vec3 operator-(const Vec3& o) const { return {x - o.x, y - o.y, z - o.z}; }
+    Vec3 operator*(double k) const { return {x * k, y * k, z * k}; }
+};
+inline double dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline Vec3 cross(const Vec3& a, const Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+inline double length(const Vec3& a) { return std::sqrt(dot(a, a)); }
+inline Vec3 normalized(const Vec3& a)
+{
+    const double l = length(a);
+    return l > 0.0 ? a * (1.0 / l) : Vec3{0.0, 1.0, 0.0};
+}
+inline Vec3 mix(const Vec3& a, const Vec3& b, double t) { return a + (b - a) * t; }
+
+struct Color
+{
+    float r = 0.0f;
+    float g = 0.0f;
+    float b = 0.0f;
+};
+
+struct Bounds
+{
+    Vec3 low{1e30, 1e30, 1e30};
+    Vec3 high{-1e30, -1e30, -1e30};
+    void add(const Vec3& p);
+    /// How far the nearest and the farthest point of the box are from \a p.
+    double nearest(const Vec3& p) const;
+    double farthest(const Vec3& p) const;
+};
+
+struct Material
+{
+    std::string name;
+    Color color;
+};
+
+/// One object of the model (a glTF node with a mesh): a range of triangles.
+struct Part
+{
+    std::string name;
+    uint32_t firstTriangle = 0;
+    uint32_t triangleCount = 0;
+    Bounds bounds;
+};
+
+struct Triangle
+{
+    uint32_t a = 0;
+    uint32_t b = 0;
+    uint32_t c = 0;
+    uint32_t material = 0;
+    uint32_t part = 0;
+};
+
+struct Hit
+{
+    bool found = false;
+    uint32_t triangle = 0;
+    /// Where on the triangle: a + u (b - a) + v (c - a).
+    double u = 0.0;
+    double v = 0.0;
+    double distance = 0.0;
+};
+
+/// The guide model, in world space.
+class Model
+{
+public:
+    std::vector<Vec3> positions;
+    std::vector<Triangle> triangles;
+    std::vector<Part> parts;
+    std::vector<Material> materials;
+
+    /// Works out the bounds and the search tree, after the geometry is set.
+    void prepare();
+    /// The nearest triangle along a ray between \a least and \a most, on
+    /// \a part alone when it is not negative. With \a frontOnly, faces
+    /// turned away from the ray are looked through.
+    Hit raycast(const Vec3& origin, const Vec3& direction, double least, double most, int part = -1, bool frontOnly = false) const;
+    Vec3 normal(uint32_t triangle) const;
+
+private:
+    struct Node
+    {
+        Bounds bounds;
+        uint32_t first = 0;
+        uint32_t count = 0;
+        uint32_t right = 0;
+    };
+    uint32_t build(uint32_t from, uint32_t to);
+
+    std::vector<Node> _nodes;
+    /// Triangles in tree order, and each part's root.
+    std::vector<uint32_t> _order;
+    std::vector<uint32_t> _roots;
+};
+
+/// Reads a static model from a glTF file, .glb or .gltf (buffers embedded or
+/// beside it): the scene's nodes with their transforms, triangle lists and
+/// material names and base colors. False, with \a error said, when it can't.
+bool loadGltf(const std::string& path, Model& model, std::string& error);
+
+/// A perspective camera and the size of the picture it makes, in pixels.
+struct Camera
+{
+    Vec3 eye{0.0, 0.0, 5.0};
+    Vec3 target;
+    Vec3 up{0.0, 1.0, 0.0};
+    /// Turn about the view direction, and the vertical view angle, in degrees.
+    double roll = 0.0;
+    double fov = 45.0;
+    /// Nothing nearer than this is seen, or painted on.
+    double nearest = 0.15;
+    int width = 1280;
+    int height = 720;
+};
+
+struct CameraKey
+{
+    double time = 0.0;
+    Vec3 eye;
+    Vec3 target;
+    double roll = 0.0;
+    double fov = 45.0;
+};
+
+/// The camera \a time seconds along smooth curves through \a keys.
+Camera cameraAt(const std::vector<CameraKey>& keys, double time, int width, int height);
+
+/// One imprint of the brush, kept by where it is on the model rather than on
+/// the stage. It follows its triangle however that moves.
+struct SurfaceDab
+{
+    uint32_t triangle = 0;
+    float u = 0.0f;
+    float v = 0.0f;
+    /// How far off the surface, along the normal.
+    float lift = 0.0f;
+    /// The tip's size in the model's units, and its turn from the
+    /// triangle's first edge in radians.
+    float width = 0.0f;
+    float height = 0.0f;
+    float angle = 0.0f;
+};
+
+struct SurfaceStroke
+{
+    std::vector<SurfaceDab> dabs;
+    Color color;
+    float opacity = 1.0f;
+    uint32_t part = 0;
+    /// Fine streaks drawn along the stroke once it is big enough to show
+    /// them, and what they vary by.
+    int bristles = 0;
+    uint32_t seed = 0;
+    /// How much lighter and darker than the stroke the streaks are.
+    float grain = 0.4f;
+    /// How much of the air's haze the stroke takes: none for a painted sky.
+    float haze = 1.0f;
+    /// The least a tip is foreshortened to, as a share of its width: 0 lies
+    /// flat on the surface as a texture would, 1 always faces the camera.
+    float facing = 0.35f;
+    /// Stands off the surface (grass, needles), so it shows from behind too.
+    bool standing = false;
+};
+
+struct PaintOptions
+{
+    /// Paint on this part only, as if the rest were hidden.
+    int part = -1;
+    /// Paint on this material only, as if the rest were masked off.
+    int material = -1;
+    /// Nothing farther than this is painted on.
+    double farthest = 1e6;
+    /// How far off the surface the stroke starts and ends.
+    double liftStart = 0.0;
+    double liftEnd = 0.0;
+    /// How far the stroke may run on past the edge of the surface.
+    double overshoot = 0.0;
+    /// The deepest step the stroke crosses; a deeper one ends it.
+    double jump = 1.0;
+};
+
+/// Paints a pen gesture, in \a view's pixels, on the model: the brush's own
+/// dabs, each cast onto the surface under it. The gesture comes back in
+/// several strokes when it crosses gaps, and in none when it misses. The
+/// smoothing and the dabs' spacing are settled here, once, so nothing about
+/// a stroke is worked out again as the camera moves.
+std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const std::vector<fla::BrushSample>& pen,
+    const fla::BrushSettings& brush, const PaintOptions& options);
+
+/// A filled vector shape in the picture: polygons that all wind one way,
+/// whose union is painted.
+struct PaintedShape
+{
+    std::vector<float> points;
+    std::vector<uint32_t> ends;
+    Color color;
+    float opacity = 1.0f;
+    uint32_t stroke = 0;
+    float left = 0.0f;
+    float top = 0.0f;
+    float right = 0.0f;
+    float bottom = 0.0f;
+};
+
+struct RenderSettings
+{
+    /// Far strokes fade toward this color, by half every hazeHalf units.
+    Color haze{0.80f, 0.76f, 0.78f};
+    double hazeHalf = 0.0;
+    /// Hide strokes behind the model.
+    bool occlusion = true;
+};
+
+struct RenderStats
+{
+    double depthMs = 0.0;
+    double strokesMs = 0.0;
+    size_t strokesDrawn = 0;
+    size_t shapes = 0;
+    size_t points = 0;
+};
+
+/// The model's depths as \a camera sees them, 1 / depth for each pixel and 0
+/// where there is nothing.
+std::vector<float> depthBuffer(const Model& model, const Camera& camera);
+
+/// The strokes as \a camera sees them, in the order to draw them: objects
+/// from the farthest to the nearest, and each object's strokes as painted.
+std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera,
+    const RenderSettings& settings, RenderStats* stats = nullptr);
+
+/// An RGBA picture, with alpha 0 where nothing was painted.
+struct Picture
+{
+    int width = 0;
+    int height = 0;
+    std::vector<uint8_t> rgba;
+};
+
+/// The shapes drawn smooth-edged over nothing, or over \a paper.
+Picture rasterize(const std::vector<PaintedShape>& shapes, int width, int height, const Color* paper = nullptr);
+/// The guide itself, flat shaded, to compare with.
+Picture guidePicture(const Model& model, const Camera& camera);
+std::string toSvg(const std::vector<PaintedShape>& shapes, int width, int height);
+bool savePng(const Picture& picture, const std::string& path);
+
+} // namespace painted3d

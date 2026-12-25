@@ -1,0 +1,363 @@
+#include "test_util.h"
+
+#include "../prototypes/painted3d/painted3d.h"
+#include "../prototypes/painted3d/village.h"
+#include "../src/edit/vector_import.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+
+using namespace painted3d;
+
+namespace {
+
+/// Rectangles facing +z, each a part of its own: a wall at each depth, with
+/// half its width and height.
+Model walls(const std::vector<std::pair<double, double>>& given)
+{
+    Model model;
+    model.materials.push_back({"wall", {0.5f, 0.5f, 0.5f}});
+    for (const auto& [z, half] : given)
+    {
+        const uint32_t base = static_cast<uint32_t>(model.positions.size());
+        const uint32_t part = static_cast<uint32_t>(model.parts.size());
+        for (const auto& [x, y] : {std::pair(-1, -1), std::pair(1, -1), std::pair(1, 1), std::pair(-1, 1)})
+            model.positions.push_back({x * half, y * half, z});
+        model.parts.push_back({"wall", static_cast<uint32_t>(model.triangles.size()), 2, {}});
+        model.triangles.push_back({base, base + 1, base + 2, 0, part});
+        model.triangles.push_back({base, base + 2, base + 3, 0, part});
+    }
+    model.prepare();
+    return model;
+}
+
+Camera cameraFrom(const Vec3& eye)
+{
+    Camera camera;
+    camera.eye = eye;
+    camera.width = 320;
+    camera.height = 180;
+    return camera;
+}
+
+/// A level drag through the middle of a 320 by 180 picture.
+std::vector<fla::BrushSample> drag()
+{
+    std::vector<fla::BrushSample> pen;
+    for (int i = 0; i <= 10; ++i)
+    {
+        fla::BrushSample sample;
+        sample.x = 130.0 + i * 6.0;
+        sample.y = 90.0;
+        sample.time = i * 16.0;
+        pen.push_back(sample);
+    }
+    return pen;
+}
+
+fla::BrushSettings roundBrush()
+{
+    fla::BrushSettings brush = fla::BrushSettings::inkDefaults();
+    brush.size = 12.0;
+    brush.stabilizer = 0.0;
+    brush.smoothing = 0;
+    brush.taperStart = brush.taperEnd = 0.0;
+    return brush;
+}
+
+std::vector<SurfaceStroke> paintedOn(const Model& model, const Camera& view, int part = -1)
+{
+    PaintOptions options;
+    options.part = part;
+    return paint(model, view, drag(), roundBrush(), options);
+}
+
+int alphaAt(const Picture& picture, int x, int y)
+{
+    return picture.rgba[(static_cast<size_t>(y) * picture.width + x) * 4 + 3];
+}
+
+std::string temporary(const std::string& name)
+{
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "phoenix_painted3d_tests";
+    std::filesystem::create_directories(folder);
+    return (folder / name).string();
+}
+
+const Model& village()
+{
+    static const Model model = [] {
+        Model loaded;
+        std::string error;
+        if (!loadGltf(std::string(PHOENIX_PAINTED3D_DATA) + "/village.glb", loaded, error))
+            std::printf("    %s\n", error.c_str());
+        return loaded;
+    }();
+    return model;
+}
+
+/// The whole painting, as the fly-through draws it.
+const std::vector<SurfaceStroke>& villageStrokes()
+{
+    static const std::vector<SurfaceStroke> strokes = paintVillage(village());
+    return strokes;
+}
+
+} // namespace
+
+TEST(painted3d_reads_gltf_with_embedded_data_and_node_transforms)
+{
+    // One triangle, (0,0,0) (1,0,0) (0,1,0), under a node scaled by two and a
+    // parent moved five along x.
+    const std::string path = temporary("triangle.gltf");
+    std::ofstream(path, std::ios::binary) << R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[{"translation":[5,0,0],"children":[1]},{"name":"sail","mesh":0,"scale":[2,2,2]}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],
+        "materials":[{"name":"cloth","pbrMetallicRoughness":{"baseColorFactor":[1,0.5,0.25,1]}}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}]})";
+    Model model;
+    std::string error;
+    CHECK(loadGltf(path, model, error));
+    CHECK(model.triangles.size() == 1 && model.parts.size() == 1);
+    if (model.triangles.size() != 1)
+        return;
+    CHECK(model.parts[0].name == "sail");
+    CHECK(model.materials[model.triangles[0].material].name == "cloth");
+    CHECK_NEAR(model.positions[1].x, 7.0);
+    CHECK_NEAR(model.positions[2].y, 2.0);
+    CHECK_NEAR(model.normal(0).z, 1.0);
+}
+
+TEST(painted3d_refuses_damaged_models)
+{
+    std::ifstream in(std::string(PHOENIX_PAINTED3D_DATA) + "/village.glb", std::ios::binary);
+    const std::string whole((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(whole.size() > 1000);
+    const std::string path = temporary("damaged.glb");
+    for (const size_t size : {size_t(0), size_t(10), size_t(30), whole.size() / 2, whole.size() - 100})
+    {
+        std::ofstream(path, std::ios::binary).write(whole.data(), static_cast<std::streamsize>(size));
+        Model model;
+        std::string error;
+        CHECK(!loadGltf(path, model, error));
+        CHECK(!error.empty());
+    }
+    // A triangle that uses a point past the end.
+    std::ofstream(path, std::ios::binary) << R"({"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":0,"componentType":5123,"count":18,"type":"SCALAR"}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "buffers":[{"byteLength":36,"uri":"data:;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}]})";
+    Model model;
+    std::string error;
+    CHECK(!loadGltf(path, model, error));
+}
+
+TEST(painted3d_stroke_shows_where_it_was_painted)
+{
+    const Model model = walls({{0.0, 3.0}});
+    const Camera view = cameraFrom({0, 0, 5});
+    const std::vector<SurfaceStroke> strokes = paintedOn(model, view);
+    CHECK(strokes.size() == 1);
+    const std::vector<PaintedShape> shapes = render(model, strokes, view, RenderSettings());
+    CHECK(shapes.size() == 1);
+    if (shapes.size() != 1)
+        return;
+    // The drag ran from 130 to 190 at a height of 90 with a brush 12 across.
+    CHECK(std::fabs(shapes[0].left - 124.0f) < 1.0f && std::fabs(shapes[0].right - 196.0f) < 1.0f);
+    CHECK(std::fabs(shapes[0].top - 84.0f) < 1.0f && std::fabs(shapes[0].bottom - 96.0f) < 1.0f);
+    // And from twice as far, half the size.
+    const std::vector<PaintedShape> far = render(model, strokes, cameraFrom({0, 0, 10}), RenderSettings());
+    CHECK(far.size() == 1 && std::fabs(far[0].right - far[0].left - 36.0f) < 1.0f);
+}
+
+TEST(painted3d_model_hides_strokes_but_is_not_drawn)
+{
+    // A small wall in front of a big one, paint on the big one only.
+    const Model model = walls({{0.0, 3.0}, {2.0, 0.8}});
+    const std::vector<SurfaceStroke> strokes = paintedOn(model, cameraFrom({0, 0, 5}), 0);
+    CHECK(strokes.size() == 1);
+    CHECK(render(model, strokes, cameraFrom({0, 0, 5}), RenderSettings()).empty());
+    RenderSettings open;
+    open.occlusion = false;
+    CHECK(render(model, strokes, cameraFrom({0, 0, 5}), open).size() == 1);
+    // From the side, past the small wall, it shows; from behind it doesn't.
+    CHECK(render(model, strokes, cameraFrom({6, 0, 5}), RenderSettings()).size() == 1);
+    CHECK(render(model, strokes, cameraFrom({0, 0, -5}), RenderSettings()).empty());
+    // Nothing is painted where there is no paint, walls or not.
+    const Picture picture = rasterize(render(model, strokes, cameraFrom({6, 0, 5}), RenderSettings()), 320, 180);
+    CHECK(std::count_if(picture.rgba.begin(), picture.rgba.end(), [](uint8_t v) { return v != 0; }) < 320 * 180);
+    CHECK(alphaAt(picture, 160, 20) == 0);
+}
+
+TEST(painted3d_stroke_comes_from_behind_gradually)
+{
+    const Model model = walls({{0.0, 3.0}, {2.0, 0.8}});
+    const std::vector<SurfaceStroke> strokes = paintedOn(model, cameraFrom({0, 0, 5}), 0);
+    double last = 0.0;
+    double biggest = 0.0;
+    double most = 0.0;
+    // A centimeter at a time, in a picture big enough that a pixel's step in
+    // the wall's edge is small beside a dab.
+    for (int i = 0; i <= 400; ++i)
+    {
+        Camera camera = cameraFrom({i * 0.01, 0, 5});
+        camera.width = 960;
+        camera.height = 540;
+        const Picture picture = rasterize(render(model, strokes, camera, RenderSettings()), camera.width, camera.height);
+        double covered = 0.0;
+        for (size_t k = 3; k < picture.rgba.size(); k += 4)
+            covered += picture.rgba[k] / 255.0;
+        biggest = std::max(biggest, std::fabs(covered - last));
+        most = std::max(most, covered);
+        last = covered;
+    }
+    CHECK(most > 2700.0);
+    CHECK(biggest < most * 0.08);
+    if (biggest >= most * 0.08)
+        std::printf("    biggest jump %.1f of %.1f\n", biggest, most);
+}
+
+TEST(painted3d_paint_follows_the_model)
+{
+    Model model = walls({{0.0, 3.0}});
+    const Camera view = cameraFrom({0, 0, 5});
+    const std::vector<SurfaceStroke> strokes = paintedOn(model, view);
+    const std::vector<PaintedShape> before = render(model, strokes, view, RenderSettings());
+    for (Vec3& p : model.positions)
+        p = p + Vec3{0.5, 0.0, 0.0};
+    model.prepare();
+    const std::vector<PaintedShape> after = render(model, strokes, view, RenderSettings());
+    CHECK(before.size() == 1 && after.size() == 1);
+    if (before.size() != 1 || after.size() != 1)
+        return;
+    // Half a unit, five away.
+    const double pixels = 0.5 / 5.0 * 90.0 / std::tan(45.0 * 3.14159265358979 / 360.0);
+    CHECK(std::fabs(after[0].left - before[0].left - pixels) < 0.5);
+}
+
+TEST(painted3d_masks_and_edges)
+{
+    // Off the edge of a wall 0.4 either side: the stroke ends there, or runs
+    // on as far as it is let.
+    const Model model = walls({{0.0, 0.4}});
+    const Camera view = cameraFrom({0, 0, 5});
+    PaintOptions options;
+    const std::vector<SurfaceStroke> ends = paint(model, view, drag(), roundBrush(), options);
+    options.overshoot = 0.2;
+    const std::vector<SurfaceStroke> runs = paint(model, view, drag(), roundBrush(), options);
+    CHECK(ends.size() == 1 && runs.size() == 1);
+    if (ends.size() == 1 && runs.size() == 1)
+        CHECK(render(model, runs, view, RenderSettings())[0].right > render(model, ends, view, RenderSettings())[0].right + 3.0f);
+    options.material = 7;
+    CHECK(paint(model, view, drag(), roundBrush(), options).empty());
+}
+
+TEST(painted3d_camera_passes_through_its_keys)
+{
+    const std::vector<CameraKey> keys = villageFlight();
+    for (const CameraKey& key : keys)
+    {
+        const Camera camera = cameraAt(keys, key.time, 320, 180);
+        CHECK(length(camera.eye - key.eye) < 1e-6 && length(camera.target - key.target) < 1e-6);
+    }
+    // Never a jump, and never into the ground.
+    Vec3 last = keys.front().eye;
+    for (double time = 0.0; time <= villageFlightLength(); time += 1.0 / 24.0)
+    {
+        const Camera camera = cameraAt(keys, time, 320, 180);
+        CHECK(length(camera.eye - last) < 1.5);
+        CHECK(village().raycast(camera.eye, {0.0, -1.0, 0.0}, 0.0, 100.0).found);
+        last = camera.eye;
+    }
+}
+
+TEST(painted3d_village_is_painted_the_same_each_time)
+{
+    VillagePaint light;
+    light.density = 0.05;
+    const std::vector<SurfaceStroke> one = paintVillage(village(), light);
+    const std::vector<SurfaceStroke> two = paintVillage(village(), light);
+    CHECK(!one.empty() && one.size() == two.size());
+    bool same = one.size() == two.size();
+    for (size_t i = 0; same && i < one.size(); ++i)
+        same = one[i].dabs.size() == two[i].dabs.size() && one[i].seed == two[i].seed && one[i].color.r == two[i].color.r
+            && std::memcmp(one[i].dabs.data(), two[i].dabs.data(), one[i].dabs.size() * sizeof(SurfaceDab)) == 0;
+    CHECK(same);
+}
+
+/// The fly-through of the painted village. The model is never drawn, so
+/// whatever is in the picture is paint: there has to be paint nearly
+/// everywhere, on every kind of surface, and it has to hold still.
+/// PHOENIX_PAINTED3D_OUT names a folder to keep the pictures in.
+TEST(painted3d_flies_through_the_painted_village)
+{
+    const Model& model = village();
+    const std::vector<SurfaceStroke>& strokes = villageStrokes();
+    CHECK(model.parts.size() > 100);
+    CHECK(strokes.size() > 100000);
+    std::vector<int> painted(model.materials.size(), 0);
+    for (const SurfaceStroke& stroke : strokes)
+        ++painted[model.triangles[stroke.dabs.front().triangle].material];
+    // The last is for triangles with none.
+    for (size_t i = 0; i + 1 < painted.size(); ++i)
+        CHECK(painted[i] > 0);
+
+    const char* keep = std::getenv("PHOENIX_PAINTED3D_OUT");
+    if (keep)
+        std::filesystem::create_directories(keep);
+    const std::vector<CameraKey> flight = villageFlight();
+    const int stops = 10;
+    for (int i = 0; i < stops; ++i)
+    {
+        const double time = villageFlightLength() * i / (stops - 1);
+        const Camera camera = cameraAt(flight, time, 640, 360);
+        const std::vector<PaintedShape> shapes = render(model, strokes, camera, villageAir());
+        const Picture picture = rasterize(shapes, camera.width, camera.height);
+        size_t bare = 0;
+        for (size_t k = 3; k < picture.rgba.size(); k += 4)
+            bare += picture.rgba[k] < 128;
+        const double share = static_cast<double>(bare) / (camera.width * camera.height);
+        CHECK(share < 0.01);
+
+        // A hundredth of a frame later hardly a pixel may have changed: more
+        // would be strokes popping in and out.
+        const Camera next = cameraAt(flight, time + (i + 1 < stops ? 1.0 : -1.0) / 2400.0, camera.width, camera.height);
+        const Picture after = rasterize(render(model, strokes, next, villageAir()), camera.width, camera.height);
+        size_t changed = 0;
+        for (size_t k = 0; k < picture.rgba.size(); k += 4)
+            changed += std::max({std::abs(picture.rgba[k] - after.rgba[k]), std::abs(picture.rgba[k + 1] - after.rgba[k + 1]),
+                           std::abs(picture.rgba[k + 2] - after.rgba[k + 2])})
+                > 45;
+        const double popped = static_cast<double>(changed) / (camera.width * camera.height);
+        CHECK(popped < 0.002);
+        if (keep)
+        {
+            const std::string name = std::string(keep) + "/village" + std::to_string(i);
+            CHECK(savePng(picture, name + ".png"));
+            std::printf("    stop %d: %zu shapes, %.3f%% bare, %.4f%% changed\n", i, shapes.size(), share * 100.0, popped * 100.0);
+        }
+    }
+}
+
+TEST(painted3d_frames_are_vector_art)
+{
+    // A small frame goes out as SVG and comes back into Phoenix as shapes.
+    const Model& model = village();
+    VillagePaint light;
+    light.density = 0.05;
+    const Camera camera = cameraAt(villageFlight(), 10.0, 320, 180);
+    const std::vector<PaintedShape> shapes = render(model, paintVillage(model, light), camera, villageAir());
+    CHECK(shapes.size() > 100);
+    const auto artwork = fla::vectors::readSvg(toSvg(shapes, camera.width, camera.height));
+    CHECK(artwork.paths.size() == shapes.size());
+    CHECK_NEAR(artwork.width, 320.0);
+}

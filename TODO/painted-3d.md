@@ -6,14 +6,21 @@ This is an idea, not a commitment. The prototype decides whether the rest goes a
 
 ## 1. Prototype
 
-One static model, one brush and an orbiting camera, exported as a frame sequence. Throwaway code.
+Built in [prototypes/painted3d](../prototypes/painted3d/README.md), with a fly-through of a painted village as its test scene.
 
-- [ ] Load a static glTF mesh and show it as a guide.
-- [ ] Raycast pen samples onto the mesh. Keep each as a triangle, a position within it and an offset along the normal, with its pressure and tilt.
-- [ ] Project the samples through the camera on each frame, scale their width by distance, and draw them with the existing dab and sweep code (`src/edit/brush_stroke.h`).
-- [ ] Hide strokes behind the model with a depth buffer.
-- [ ] Measure the time per frame with hundreds, then thousands, of strokes.
+- [x] Load a static glTF mesh and show it as a guide.
+- [x] Raycast pen samples onto the mesh. Each dab is kept as a triangle, a position within it and an offset along the normal.
+- [x] Project the dabs through the camera on each frame, scale their width by distance, and draw them with the existing sweep code (`src/edit/brush_stroke.h`).
+- [x] Hide strokes behind the model with a depth buffer.
+- [x] Measure the time per frame. The village is 306,000 strokes in 117 MB. A 1280 by 720 frame shows 18,000 to 87,000 of them and takes about 0.24 seconds on average with 32 threads, or 2 to 5 seconds with one. Nearly all of that is projecting and sweeping strokes.
 - [ ] **Decision** Do the strokes look painted in motion, or like a texture stuck to a model? Do they hold steady from frame to frame? Stop here if not.
+
+What it showed:
+
+- Hiding has to be gradual. Testing each dab as simply seen or hidden made strokes pop; many soft samples a dab fixed most of it.
+- Painting needs masks. Without keeping a stroke to one object and material, paint for a wall lands on the roof in front of it.
+- Coverage needs planning. A broad base coat and evenly spread strokes left under 1% of the picture bare. Strokes left to chance did not.
+- A dab lying flat on its surface looks like a texture at a slant, so dabs keep at least a third of their width.
 
 ## 2. Scene and camera
 
@@ -56,6 +63,6 @@ One static model, one brush and an orbiting camera, exported as a frame sequence
 
 ## Open questions
 
-- Should stroke width follow distance fully, or partly keep its size on screen?
-- Does hiding strokes need exact vector splits, or is testing each dab enough?
-- Can the web editor handle a useful number of strokes?
+- How large is a baked frame allowed to be? The village has 35,000 to 134,000 shapes in a 1280 by 720 frame, too many to bake into SWF or FLA as they are. Merging small far strokes would be the first thing to try.
+- Can the web editor handle a useful number of strokes? The prototype spreads the work over every processor core.
+- Is a third the right least width for a slanted dab, and should the artist set it for each brush?
