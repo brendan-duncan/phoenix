@@ -48,6 +48,7 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
         [this](int index) { _canvas->brush.kind = static_cast<painted3d::HandBrush::Kind>(index); });
     _bar->addWidget(kind);
     _color = new QToolButton;
+    _color->setObjectName("paint3DColor");
     _color->setToolTip("Color. Ctrl-click in the picture takes the color there.");
     connect(_color, &QToolButton::clicked, this, [this] { chooseColor(); });
     _bar->addWidget(_color);
@@ -172,6 +173,7 @@ QSlider* Paint3DWindow::slider(const QString& name, const QString& tip, int leas
 {
     _bar->addWidget(new QLabel(" " + name + " "));
     auto* made = new QSlider(Qt::Horizontal);
+    made->setObjectName("paint3D" + name);
     made->setRange(least, most);
     made->setValue(value);
     made->setFixedWidth(90);

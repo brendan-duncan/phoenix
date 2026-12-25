@@ -38,6 +38,7 @@ const NAV = [
     { href: "tutorial-sound-visualizer.html", title: "A sound visualizer" },
     { href: "tutorial-controls-null.html", title: "Controls on a null" },
     { href: "tutorial-3d-cards.html", title: "3D cards in the light" },
+    { href: "tutorial-painted-lighthouse.html", title: "Paint a lighthouse in 3D" },
     { href: "tutorial-motion-sketch.html", title: "Motion Sketch" },
     { href: "tutorial-template-fit.html", title: "A template that fits" },
     { href: "tutorial-node-graph.html", title: "Glow through a node graph" },
