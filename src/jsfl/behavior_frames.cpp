@@ -20,6 +20,7 @@
 #include "../edit/tween_ease.h"
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <memory>
 #include <tuple>
