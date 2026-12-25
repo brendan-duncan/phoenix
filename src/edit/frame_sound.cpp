@@ -320,6 +320,46 @@ bool splitAudio(Layer& layer, int frame, double frameRate)
     return true;
 }
 
+LayerMix mixOf(const Layer& layer)
+{
+    LayerMix mix;
+    for (const auto& [name, value] : layer.extraAttributes)
+    {
+        if (name == "phoenixSoundVolume")
+            mix.volume = std::clamp(std::atoi(value.c_str()), 0, 200);
+        else if (name == "phoenixSoundMuted")
+            mix.muted = value == "true";
+    }
+    return mix;
+}
+
+LayerMix mixOf(const Frame& frame)
+{
+    const auto* layer = dynamic_cast<const Layer*>(frame.parent);
+    return layer ? mixOf(*layer) : LayerMix();
+}
+
+std::vector<std::pair<std::string, std::string>> withMix(const Layer& layer, const LayerMix& mix)
+{
+    std::vector<std::pair<std::string, std::string>> attributes;
+    for (const auto& attribute : layer.extraAttributes)
+        if (attribute.first != "phoenixSoundVolume" && attribute.first != "phoenixSoundMuted")
+            attributes.push_back(attribute);
+    if (mix.volume != 100)
+        attributes.emplace_back("phoenixSoundVolume", std::to_string(std::clamp(mix.volume, 0, 200)));
+    if (mix.muted)
+        attributes.emplace_back("phoenixSoundMuted", "true");
+    return attributes;
+}
+
+bool sounds(const Layer& layer)
+{
+    return std::any_of(layer.frames.begin(), layer.frames.end(), [](const Frame* frame) {
+        return frame && std::any_of(frame->extraAttributes.begin(), frame->extraAttributes.end(),
+            [](const auto& each) { return each.first == "soundName" && !each.second.empty(); });
+    });
+}
+
 size_t sampleCount(const Document& document, const std::string& name)
 {
     for (const std::string& item : document.extraMedia)

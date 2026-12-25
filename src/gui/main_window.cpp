@@ -3862,6 +3862,39 @@ void MainWindow::setupUI()
         // Objects whose attributes change with the layer's: a feather of
         // their own on a mask.
         std::vector<std::pair<fla::Element*, Attributes>> elementChanges;
+        if (what.startsWith("sound:"))
+        {
+            // Mute, solo and volume. Solo is for listening, not an edit.
+            const auto heard = [this]() {
+                if (_timelineAudio)
+                    _timelineAudio->mixChanged();
+            };
+            if (what == "sound:solo")
+            {
+                layer->soundSolo = !layer->soundSolo;
+                if (_timelineView)
+                    _timelineView->refresh();
+                return heard();
+            }
+            fla::frame_sound::LayerMix mix = fla::frame_sound::mixOf(*layer);
+            if (what == "sound:mute")
+            {
+                mix.muted = !mix.muted;
+                apply(fla::frame_sound::withMix(*layer, mix), mix.muted ? "Mute Layer" : "Unmute Layer", {});
+                return heard();
+            }
+            const fla::FLADocument* asked = _flaDocument;
+            return modal::getInt(this, "Layer Volume", "Volume of this layer's sounds, in percent", mix.volume, 0, 200, 5,
+                [this, asked, layer, mix, apply, heard](int percent) {
+                    if (_flaDocument != asked)
+                        return;
+                    fla::frame_sound::LayerMix changed = mix;
+                    changed.volume = percent;
+                    changed.muted = false;
+                    apply(fla::frame_sound::withMix(*layer, changed), "Layer Volume", {});
+                    heard();
+                });
+        }
         if (what.startsWith("matte:"))
         {
             const QString kind = what.mid(6);
@@ -19767,6 +19800,7 @@ double MainWindow::loudnessAt(const fla::Document& document, int frame)
                 if (!layer)
                     continue;
                 sounds += layer->visible ? "|v" : "|h";
+                sounds += std::to_string(fla::frame_sound::mixOf(*layer).gain());
                 for (const fla::Frame* key : layer->frames)
                 {
                     if (!key)

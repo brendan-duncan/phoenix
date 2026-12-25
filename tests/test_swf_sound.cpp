@@ -2,6 +2,9 @@
 
 #include "../src/data/document.h"
 #include "../src/data/fla_document.h"
+#include "../src/data/layer.h"
+#include "../src/data/timeline.h"
+#include "../src/edit/frame_sound.h"
 #include "../src/edit/publish_settings.h"
 #include "../src/edit/swf_event_sounds.h"
 #include "../src/parser/document_parser.h"
@@ -10,6 +13,7 @@
 #include "../src/util/swf_sound.h"
 #include "../src/util/swf_writer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -474,6 +478,37 @@ TEST(swf_event_sounds_play_on_the_scene_and_in_movie_clips)
         clipSound = clipSound || (path.rfind("LIBRARY/", 0) == 0 && text.find("soundSync=\"start\"") != std::string::npos);
     }
     CHECK(clipSound);
+}
+
+TEST(swf_event_sounds_follow_their_layers_mix)
+{
+    Package package = open(beepPackage());
+    CHECK(package.document != nullptr);
+    if (!package.document)
+        return;
+    fla::Layer* sounding = nullptr;
+    for (fla::Layer* layer : package.document->currentScene()->layers)
+        if (layer && fla::frame_sound::sounds(*layer))
+            sounding = layer;
+    CHECK(sounding != nullptr);
+    if (!sounding)
+        return;
+    CHECK(fla::frame_sound::mixOf(*sounding) == fla::frame_sound::LayerMix());
+    const auto plain = sounding->extraAttributes;
+    // Half as loud: every level of the envelope halved.
+    sounding->extraAttributes = fla::frame_sound::withMix(*sounding, {50, false});
+    CHECK(fla::frame_sound::mixOf(*sounding).gain() == 0.5);
+    std::vector<Tag> tags = tagsOf(eventMovie(*package.document, rawEvents(), 10));
+    const auto start = std::find_if(tags.begin(), tags.end(), [](const Tag& tag) { return tag.first == 15; });
+    CHECK(start != tags.end() && u16At(start->second, 18) == 16384);
+    // Muted, its sound is not in the movie's scene.
+    sounding->extraAttributes = fla::frame_sound::withMix(*sounding, {50, true});
+    CHECK(fla::frame_sound::mixOf(*sounding).volume == 50);
+    tags = tagsOf(eventMovie(*package.document, rawEvents(), 10));
+    CHECK(std::none_of(tags.begin(), tags.end(), [](const Tag& tag) { return tag.first == 15; }));
+    // Back as it was, nothing is left in the file.
+    sounding->extraAttributes = fla::frame_sound::withMix(*sounding, {});
+    CHECK(sounding->extraAttributes == plain);
 }
 
 TEST(swf_event_sounds_keep_their_library_compression)

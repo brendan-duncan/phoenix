@@ -1636,7 +1636,10 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
                     const double half = frameHeight / 2.0 - 2.0;
                     const int centerY = y + frameHeight / 2;
                     painter.setRenderHint(QPainter::Antialiasing, false);
-                    painter.setPen(QPen(theme::color("frame.waveform"), 1.0));
+                    // Fainter where the layer is muted.
+                    const bool silent = fla::frame_sound::mixOf(*layer).gain() <= 0.0;
+                    painter.setPen(QPen(silent ? theme::withAlpha(theme::color("frame.waveform"), 80)
+                                               : theme::color("frame.waveform"), 1.0));
                     for (int px = left; px < right; ++px)
                     {
                         const size_t from = soundIn + static_cast<size_t>((px - x0) * perPixel);
@@ -1808,10 +1811,14 @@ void TimelineGrid::paintEvent(QPaintEvent* event)
 
                 if (track)
                 {
+                    painter.save();
+                    if (fla::frame_sound::mixOf(*frame).gain() <= 0.0)
+                        painter.setOpacity(0.35);
                     if (frame == _envelopeDrag.frame)
                         track->draw(painter, _envelopeDrag.points);
                     else
                         track->draw(painter, fla::frame_sound::envelope(*frame));
+                    painter.restore();
                 }
             }
         }

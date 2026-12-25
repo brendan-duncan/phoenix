@@ -44,6 +44,22 @@ Settings read(const Frame& frame);
 void write(const Settings& settings, size_t sampleCount,
     std::vector<std::pair<std::string, std::string>>& attributes, std::vector<std::string>& children);
 
+/// How a layer's sounds are mixed, when working and in what is exported: at
+/// \a volume percent of their own level (0 to 200), or not at all.
+struct LayerMix
+{
+    int volume = 100;
+    bool muted = false;
+    double gain() const { return muted ? 0.0 : volume / 100.0; }
+    bool operator==(const LayerMix&) const = default;
+};
+LayerMix mixOf(const Layer& layer);
+/// The mix of the layer \a frame is on.
+LayerMix mixOf(const Frame& frame);
+std::vector<std::pair<std::string, std::string>> withMix(const Layer& layer, const LayerMix& mix);
+/// Whether any keyframe of \a layer plays a sound.
+bool sounds(const Layer& layer);
+
 /// The length of the library sound \a name in 44.1 kHz samples, from its
 /// item's sampleCount; 0 when it is not known.
 size_t sampleCount(const Document& document, const std::string& name);

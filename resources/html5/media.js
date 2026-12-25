@@ -290,7 +290,7 @@ function startElement(url, channel, offset, loops) {
 
 /// Plays library sound \a index for a timeline: \a loops times, from
 /// \a offset milliseconds.
-phoenix._.playLibrarySound = function (index, loops, offset) {
+phoenix._.playLibrarySound = function (index, loops, offset, volume) {
     var entry = library[index];
     var channel = new SoundChannel();
     if (!entry)
@@ -298,6 +298,8 @@ phoenix._.playLibrarySound = function (index, loops, offset) {
     var sound = new Sound();
     sound._index = index;
     channel._sound = sound;
+    if (volume !== undefined)
+        channel._transform = new SoundTransform(volume, 0);
     start(entry, channel, offset || 0, Math.max(1, loops | 0));
     return channel;
 };

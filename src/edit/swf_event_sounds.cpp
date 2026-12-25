@@ -141,7 +141,7 @@ void clipsIn(const Element* element, std::vector<const SymbolInstance*>& out)
 bool eventSound(const Frame& key)
 {
     const frame_sound::Settings sound = frame_sound::read(key);
-    return !sound.name.empty() && (sound.sync == "event" || sound.sync == "start" || sound.sync == "stop");
+    return !sound.name.empty() && frame_sound::mixOf(key).gain() > 0.0 && (sound.sync == "event" || sound.sync == "start" || sound.sync == "stop");
 }
 
 /// Movie clips inside movie clips, this deep at most.
@@ -302,7 +302,18 @@ bool SwfEventSounds::soundInfo(const Frame& key, swf::SoundInfo& info)
     info.loops = sound.loop ? 0 : sound.loops;
     info.inPoint = static_cast<uint32_t>(in);
     info.outPoint = out < length ? static_cast<uint32_t>(out) : 0;
-    const std::vector<frame_sound::EnvelopePoint> points = frame_sound::envelope(key);
+    std::vector<frame_sound::EnvelopePoint> points = frame_sound::envelope(key);
+    // The layer's volume, as far as a SWF's envelope goes: to full.
+    if (const double gain = frame_sound::mixOf(key).gain(); gain != 1.0)
+    {
+        if (points.empty())
+            points.push_back({});
+        for (frame_sound::EnvelopePoint& point : points)
+        {
+            point.left = static_cast<int>(std::lround(std::min(32768.0, point.left * gain)));
+            point.right = static_cast<int>(std::lround(std::min(32768.0, point.right * gain)));
+        }
+    }
     const bool flat = std::all_of(points.begin(), points.end(),
         [](const frame_sound::EnvelopePoint& point) { return point.left == 32768 && point.right == 32768; });
     if (!flat)

@@ -10,6 +10,7 @@
 #include "../data/symbol_instance.h"
 #include "../data/layer.h"
 #include "../data/timeline.h"
+#include "../edit/frame_sound.h"
 
 #include <algorithm>
 #include <cmath>
@@ -261,6 +262,7 @@ std::vector<float> TimelineAudio::mixdown(int first, int last, bool events, cons
         size_t skip = 0;
         size_t cut = static_cast<size_t>(-1);
         std::shared_ptr<const AudioEnvelope> envelope;
+        float gain = 1.0f;
 
         size_t end() const
         {
@@ -280,6 +282,9 @@ std::vector<float> TimelineAudio::mixdown(int first, int last, bool events, cons
             for (const fla::Layer* layer : where.timeline->layers)
             {
                 if (!layer || (only ? layer != only : !layer->visible))
+                    continue;
+                const float gain = only ? 1.0f : static_cast<float>(fla::frame_sound::mixOf(*layer).gain());
+                if (gain <= 0.0f)
                     continue;
                 for (const fla::Frame* key : layer->frames)
                 {
@@ -316,6 +321,7 @@ std::vector<float> TimelineAudio::mixdown(int first, int last, bool events, cons
                     voice.out = sound.hasOut && sound.out > voice.in ? std::min(sound.out, pcm->frames()) : pcm->frames();
                     voice.loops = sound.loops;
                     voice.envelope = sound.envelope;
+                    voice.gain = gain;
                     if (voice.out <= voice.in)
                         continue;
                     if (sound.sync == "stream")
@@ -353,13 +359,25 @@ std::vector<float> TimelineAudio::mixdown(int first, int last, bool events, cons
             float right = 1.0f;
             if (voice.envelope)
                 voice.envelope->gainAt(voice.in + played, left, right);
-            mixed[at * 2] += voice.pcm->samples[source * 2] * left;
-            mixed[at * 2 + 1] += voice.pcm->samples[source * 2 + 1] * right;
+            mixed[at * 2] += voice.pcm->samples[source * 2] * left * voice.gain;
+            mixed[at * 2 + 1] += voice.pcm->samples[source * 2 + 1] * right * voice.gain;
         }
     }
     for (float& sample : mixed)
         sample = std::max(-1.0f, std::min(1.0f, sample));
     return mixed;
+}
+
+void TimelineAudio::mixChanged()
+{
+    if (!_playing)
+        return;
+    // The streams start again where they are, at the next frame. An event
+    // sound cannot be picked up part way, and stops.
+    stopStreams();
+    for (const auto& entry : _events)
+        AudioEngine::instance().stop(entry.second);
+    _events.clear();
 }
 
 void TimelineAudio::stopStreams()
@@ -407,13 +425,21 @@ void TimelineAudio::onFrameChanged(int frame)
     std::map<const fla::Frame*, int> stillStreaming;
     // Movie clips sound only while playing: a scrub holds them at their
     // first frame, as the stage shows them.
-    for (const Sounding& where : soundingAt(frame, _playing && _movieClipSounds))
+    const std::vector<Sounding> sounding = soundingAt(frame, _playing && _movieClipSounds);
+    const bool solo = std::any_of(sounding.begin(), sounding.end(), [](const Sounding& where) {
+        return std::any_of(where.timeline->layers.begin(), where.timeline->layers.end(),
+            [](const fla::Layer* layer) { return layer && layer->soundSolo; });
+    });
+    for (const Sounding& where : sounding)
     {
         const fla::Timeline* timeline = where.timeline;
         const int local = where.frame;
         for (const fla::Layer* layer : timeline->layers)
         {
-            if (!layer || !layer->visible)
+            if (!layer || !layer->visible || (solo && !layer->soundSolo))
+                continue;
+            const float gain = static_cast<float>(fla::frame_sound::mixOf(*layer).gain());
+            if (gain <= 0.0f)
                 continue;
             for (const fla::Frame* key : layer->frames)
             {
@@ -454,7 +480,7 @@ void TimelineAudio::onFrameChanged(int frame)
                     {
                         // A scrub: a frame's worth, so the sound can be found.
                         const size_t offset = in + elapsed % length;
-                        _scrubVoice = engine.play(pcm, offset, std::min(out, offset + samplesPerFrame), 1, 1.0f, sound.envelope);
+                        _scrubVoice = engine.play(pcm, offset, std::min(out, offset + samplesPerFrame), 1, gain, sound.envelope);
                         continue;
                     }
                     const auto running = _streams.find(key);
@@ -465,7 +491,7 @@ void TimelineAudio::onFrameChanged(int frame)
                     else
                     {
                         // It stops when the playhead leaves the span (below).
-                        const int voice = engine.play(pcm, in, out, sound.loops, 1.0f, sound.envelope, elapsed);
+                        const int voice = engine.play(pcm, in, out, sound.loops, gain, sound.envelope, elapsed);
                         if (voice >= 0)
                             stillStreaming[key] = voice;
                     }
@@ -485,7 +511,7 @@ void TimelineAudio::onFrameChanged(int frame)
                     if (already)
                         continue;
                 }
-                const int voice = engine.play(pcm, in, out, sound.loops, 1.0f, sound.envelope);
+                const int voice = engine.play(pcm, in, out, sound.loops, gain, sound.envelope);
                 if (voice >= 0)
                     _events.emplace(sound.name, voice);
             }

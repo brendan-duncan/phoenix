@@ -6,6 +6,7 @@ What changed in each release of Phoenix, newest first.
 
 - Groups in the Behaviors panel have a heading you can fold, rename, mute or turn off. Drag a heading to move the whole group, or drag behaviors in and out of it
 - [Sound Markers](https://phoenixanimate.com/sound.html#sound-markers) replaces Detect Beats. Mark hits, beats, bars or spoken lines on a waveform, pick the instrument by layer and frequency, fix the tempo by tapping, and hear a tick at each marker
+- Mute or solo a sound layer from the speaker beside its name, and right-click the layer to set its volume. Exports use the volume and mute
 - Sound to Keys makes a setting rise and fall with the sound
 - Snap Keyframes to Markers moves keyframes onto the nearest frame label
 - Fit Frames to Sound gives a sound's keyframe enough frames to play all of it

@@ -350,7 +350,8 @@ TestMovieWindow::TestMovieWindow(const fla::FLADocument& document, const QString
         // sound silencing it; a stream from the keyframe on.
         _movie->frameSound = [this](const fla::Frame& frame) {
             const fla::frame_sound::Settings sound = fla::frame_sound::read(frame);
-            if (sound.name.empty())
+            const double gain = fla::frame_sound::mixOf(frame).gain();
+            if (sound.name.empty() || gain <= 0.0)
                 return;
             std::vector<int>& voices = _frameVoices[sound.name];
             voices.erase(std::remove_if(voices.begin(), voices.end(),
@@ -368,7 +369,8 @@ TestMovieWindow::TestMovieWindow(const fla::FLADocument& document, const QString
             std::shared_ptr<const PcmBuffer> buffer = _audio->librarySound(sound.name);
             if (!buffer)
                 return;
-            const int voice = AudioEngine::instance().play(buffer, 0, SIZE_MAX, sound.loop ? 0 : std::max(1, sound.loops));
+            const int voice = AudioEngine::instance().play(buffer, 0, SIZE_MAX, sound.loop ? 0 : std::max(1, sound.loops),
+                static_cast<float>(gain));
             if (voice >= 0)
             {
                 voices.push_back(voice);

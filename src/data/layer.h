@@ -64,6 +64,9 @@ public:
 
     static DOMType staticDomType() { return DOMType::Layer; }
 
+    /// Heard alone while working, with the others soloed. Not kept in files.
+    bool soundSolo = false;
+
     /// Whether the layer shows. A folder's eye is not inherited: hiding a
     /// folder hides each layer in it (see the layers panel), and a file
     /// whose folder is hidden over layers that are not shows them.

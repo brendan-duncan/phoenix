@@ -164,6 +164,14 @@ std::vector<Badge> badgesOf(const fla::Layer& layer, const fla::Timeline* timeli
     std::vector<Badge> badges;
     if (layer.layerType == fla::Layer::Type::Folder)
         return badges;
+    if (fla::frame_sound::sounds(layer))
+    {
+        const fla::frame_sound::LayerMix mix = fla::frame_sound::mixOf(layer);
+        const QString volume = mix.volume == 100 ? QString() : QString(" at %1%").arg(mix.volume);
+        badges.push_back(mix.muted ? Badge{"muted", "Sound muted here and in exports. Click to hear it, Alt-click to solo"}
+            : layer.soundSolo      ? Badge{"solo", "Sound soloed" + volume + ": played alone while you work. Alt-click to end it"}
+                                   : Badge{"sound", "Sound" + volume + ". Click to mute it, Alt-click to solo"});
+    }
     if (fla::motionblur::on(layer))
         badges.push_back({"blur", "Motion blur: what moves fast on this layer smears along its path"});
     const fla::motionblur::LayerTime time = fla::motionblur::layerTimeOf(layer);
@@ -252,7 +260,8 @@ std::vector<QRect> badgeRects(const QRect& cell, int count)
 void drawBadge(QPainter& painter, const QRectF& box, const QString& kind)
 {
     static const std::map<QString, const char*> categories = {{"blur", "Blur"}, {"time", "Transition"},
-        {"mode", "Combine"}, {"edge", "Input"}, {"effect", "Generate"}, {"graph", "Output"}};
+        {"mode", "Combine"}, {"edge", "Input"}, {"effect", "Generate"}, {"graph", "Output"},
+        {"sound", "Input"}, {"solo", "Transition"}};
     const auto found = categories.find(kind);
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing, true);
@@ -286,6 +295,22 @@ void drawBadge(QPainter& painter, const QRectF& box, const QString& kind)
             painter.setBrush(faded);
             painter.drawEllipse(at(-3.2 + i * 3.2, 0.0), 2.2 * u, 2.2 * u);
         }
+    }
+    else if (kind == "sound" || kind == "solo" || kind == "muted")
+    {
+        // A speaker, with a wave or crossed out.
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(white);
+        painter.drawPolygon(QPolygonF({at(-5, -1.6), at(-3, -1.6), at(0, -4.4), at(0, 4.4), at(-3, 1.6), at(-5, 1.6)}));
+        painter.setPen(pen);
+        painter.setBrush(Qt::NoBrush);
+        if (kind == "muted")
+        {
+            painter.drawLine(at(2, -1.7), at(5, 1.7));
+            painter.drawLine(at(5, -1.7), at(2, 1.7));
+        }
+        else
+            painter.drawArc(QRectF(at(-1.5, -3.2), at(4.0, 3.2)), -55 * 16, 110 * 16);
     }
     else if (kind == "mode")
     {
@@ -1204,7 +1229,9 @@ bool LayersPanel::eventFilter(QObject* watched, QEvent* event)
                 if (!rects[static_cast<size_t>(i)].adjusted(-1, -1, 1, 1).contains(at))
                     continue;
                 const QString kind = kinds[i];
-                if (kind == "time")
+                if (kind == "sound" || kind == "solo" || kind == "muted")
+                    emit compositingRequested(layer, mouse->modifiers() & Qt::AltModifier ? "sound:solo" : "sound:mute");
+                else if (kind == "time")
                     emit compositingRequested(layer, "time");
                 else if (kind == "edge")
                     emit compositingRequested(layer, "maskedge");
@@ -1749,6 +1776,23 @@ void LayersPanel::showLayerMenu(QTreeWidgetItem* item, const QPoint& globalPos)
     menu->addAction("Paste Layers", this, [=, this]() { atRow(); emit layerClipboardRequested(2); });
     menu->addAction("Duplicate Layers", this, [=]() { onPicked(3); });
     menu->addSeparator();
+
+    if (fla::frame_sound::sounds(*layer))
+    {
+        const fla::frame_sound::LayerMix mix = fla::frame_sound::mixOf(*layer);
+        QAction* mute = menu->addAction("Mute Sound", this, [=, this]() { emit compositingRequested(layer, "sound:mute"); });
+        mute->setCheckable(true);
+        mute->setChecked(mix.muted);
+        mute->setStatusTip("Silence this layer's sounds, here and in exports");
+        QAction* solo = menu->addAction("Solo Sound", this, [=, this]() { emit compositingRequested(layer, "sound:solo"); });
+        solo->setCheckable(true);
+        solo->setChecked(layer->soundSolo);
+        solo->setStatusTip("Hear only this layer, and others soloed, while you work. Exports are not affected");
+        menu->addAction(QString("Sound Volume (%1%)...").arg(mix.volume), this,
+                [=, this]() { emit compositingRequested(layer, "sound:volume"); })
+            ->setStatusTip("How loud this layer's sounds are, here and in exports");
+        menu->addSeparator();
+    }
 
     if (!folder)
     {

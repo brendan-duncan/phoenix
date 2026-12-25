@@ -47,6 +47,8 @@ public:
     /// Exports always include them.
     void setMovieClipSounds(bool on) { _movieClipSounds = on; }
     bool movieClipSounds() const { return _movieClipSounds; }
+    /// A layer's volume, mute or solo changed: what is playing goes on with it.
+    void mixChanged();
 
     /// A library sound decoded, by name; null when it cannot be read.
     std::shared_ptr<const PcmBuffer> librarySound(const std::string& name) { return buffer(name); }
@@ -65,7 +67,8 @@ public:
     /// the scene's and its movie clips', for a SWF that plays them as
     /// events (see SwfEventSounds): the streams alone.
     /// With \a only, that layer of the scene's sounds and no others, though
-    /// the layer be hidden.
+    /// the layer be hidden or muted, at its full volume. Otherwise each layer
+    /// sounds at its own (see frame_sound::LayerMix); solo is only for playback.
     std::vector<float> mixdown(int first, int last, bool events = true, const fla::Layer* only = nullptr);
 
     /// How long the sound on \a frame plays, in 44.1 kHz samples, its trim

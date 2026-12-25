@@ -831,13 +831,15 @@ private:
                 if (!frame->name.empty() && frame->labelType != "comment" && labeled.insert(at).second)
                     labels.emplace_back(at, frame->name);
                 const frame_sound::Settings sound = frame_sound::read(*frame);
-                if (!sound.name.empty() && layer->layerType != Layer::Type::Guide)
+                const double gain = frame_sound::mixOf(*layer).gain();
+                if (!sound.name.empty() && gain > 0.0 && layer->layerType != Layer::Type::Guide)
                 {
                     const int index = _source.sound(sound.name);
                     if (index >= 0)
                         sounds.push_back("{\"f\":" + std::to_string(at) + ",\"s\":" + std::to_string(index) + ",\"y\":" +
                             quoted(sound.sync) + ",\"l\":" + std::to_string(sound.loop ? 9999 : std::max(1, sound.loops)) +
                             (sound.sync == "stream" ? ",\"e\":" + std::to_string(at + std::max(1, frame->duration)) : std::string()) +
+                            (gain != 1.0 ? ",\"v\":" + std::to_string(gain) : std::string()) +
                             "}");
                     else
                         note("The sound " + sound.name + " could not be written.");

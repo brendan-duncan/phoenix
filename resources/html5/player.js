@@ -221,7 +221,7 @@ function playFrameSound(owner, sound) {
     }
     if (sync === "start" && list.some(function (channel) { return !channel._stopped; }))
         return;
-    var channel = phoenix._.playLibrarySound(sound.s, sound.l || 1, 0);
+    var channel = phoenix._.playLibrarySound(sound.s, sound.l || 1, 0, sound.v);
     list = list.filter(function (each) { return !each._stopped; });
     list.push(channel);
     active.set(sound.s, list);
