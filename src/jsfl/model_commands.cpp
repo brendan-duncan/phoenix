@@ -106,7 +106,9 @@ void describeDocumentCommands(ClassDef<Document>& def)
         fla::Frame* frame = currentKeyframe(d.session, d.document);
         const fla::DrawingStyle& style = toolbarOf(d);
         const Value& box = arg(args, 0);
+        const fla::Transform toLayer = d.session.toLayer(d.document, frame);
         auto* rectangle = new fla::RectanglePrimitive(frame);
+        rectangle->transform = toLayer;
         rectangle->rect = fla::Rect(fla::Point(std::min(edge(box, "left"), edge(box, "right")),
                                         std::min(edge(box, "top"), edge(box, "bottom"))),
             fla::Point(std::max(edge(box, "left"), edge(box, "right")), std::max(edge(box, "top"), edge(box, "bottom"))));
@@ -127,7 +129,9 @@ void describeDocumentCommands(ClassDef<Document>& def)
         fla::Frame* frame = currentKeyframe(d.session, d.document);
         const fla::DrawingStyle& style = toolbarOf(d);
         const Value& box = arg(args, 0);
+        const fla::Transform toLayer = d.session.toLayer(d.document, frame);
         auto* oval = new fla::OvalPrimitive(frame);
+        oval->transform = toLayer;
         oval->rect = fla::Rect(fla::Point(std::min(edge(box, "left"), edge(box, "right")),
                                    std::min(edge(box, "top"), edge(box, "bottom"))),
             fla::Point(std::max(edge(box, "left"), edge(box, "right")), std::max(edge(box, "top"), edge(box, "bottom"))));
@@ -161,6 +165,7 @@ void describeDocumentCommands(ClassDef<Document>& def)
             fla::Transform moved = text->transform;
             moved.tx = left;
             moved.ty = top;
+            mapPoint(d.session.toLayer(d.document, dynamic_cast<fla::Frame*>(text->parent)), moved.tx, moved.ty);
             setTransform(d.session, d.document, text, moved, "Text Rectangle");
             d.push(fla::CommandPtr(new fla::SetPropertyCommand<double>(text->width, text->width, width, "Text Rectangle")), false);
             d.push(fla::CommandPtr(new fla::SetPropertyCommand<double>(text->height, text->height, height, "Text Rectangle")),

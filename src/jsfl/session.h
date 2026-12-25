@@ -16,6 +16,7 @@ namespace fla {
 class DOMElement;
 class Document;
 class FLADocument;
+class Frame;
 class Layer;
 class Timeline;
 } // namespace fla
@@ -85,6 +86,19 @@ public:
     /// Something outside push() changed what the document holds.
     void invalidate(fla::FLADocument* document);
 
+    // Where a tool works.
+    /// Set while a tool answers the pointer: the points and rectangles it
+    /// gives the document are then where the pointer is, not in the space of
+    /// the layer they land on. Any other script's are the layer's own.
+    void setAtPointer(bool on) { _atPointer = on; }
+    bool atPointer() const { return _atPointer; }
+    /// How \a frame's layer is placed under the pointer. Identity but for a
+    /// tool at the pointer.
+    fla::Transform placement(fla::FLADocument* document, const fla::Frame* frame) const;
+    /// From where the script gives its points to the space of \a frame's
+    /// layer; an error when the layer is out of sight.
+    fla::Transform toLayer(fla::FLADocument* document, const fla::Frame* frame) const;
+
     // What the run keeps.
     std::vector<std::string>& librarySelection(fla::FLADocument* document);
     std::vector<FrameRange>& frameSelection(fla::FLADocument* document, const fla::Timeline* timeline);
@@ -128,6 +142,7 @@ private:
     std::map<const fla::FLADocument*, DocumentState> _documents;
     std::map<const fla::Timeline*, Position> _positions;
     bool _finished = false;
+    bool _atPointer = false;
 };
 
 } // namespace jsfl

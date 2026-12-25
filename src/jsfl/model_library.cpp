@@ -359,6 +359,7 @@ std::shared_ptr<Item> wrapSymbol(Session& session, fla::FLADocument* document, f
 void placeItem(Session& session, fla::FLADocument* document, const Item& item, double x, double y)
 {
     fla::Frame* frame = currentKeyframe(session, document);
+    const fla::Transform toLayer = session.toLayer(document, frame);
     fla::Element* element = nullptr;
     if (fla::Symbol* symbol = item.symbol())
     {
@@ -384,12 +385,12 @@ void placeItem(Session& session, fla::FLADocument* document, const Item& item, d
     element->transform.ty = y;
     fla::Selection& selection = session.host().selection(document);
     session.push(document, fla::CommandPtr(new fla::AddElementCommand(frame, element, "Add Instance", &selection)));
-    // Centered on the point, as the library places it.
+    // Centered on the point, as the library places it, then onto the layer.
     const Rect box = session.host().bounds(document, element);
-    if (box.valid())
-        setTransform(session, document, element,
-            compose(fla::Transform::fromTranslate(x - (box.left + box.right) / 2, y - (box.top + box.bottom) / 2), element->transform),
-            "Add Instance");
+    const double dx = box.valid() ? x - (box.left + box.right) / 2 : 0.0;
+    const double dy = box.valid() ? y - (box.top + box.bottom) / 2 : 0.0;
+    setTransform(session, document, element,
+        compose(toLayer, compose(fla::Transform::fromTranslate(dx, dy), element->transform)), "Add Instance");
     selection.select(element);
 }
 

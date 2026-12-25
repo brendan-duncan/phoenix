@@ -542,6 +542,9 @@ public:
     /// Properties panel measure. (Culling uses bounds padded a little for
     /// antialiasing.)
     QRectF elementBounds(const fla::Element* element);
+    /// The upright box round \a element seen through \a placed: of the art
+    /// itself, so it stays close when \a placed turns it.
+    QRectF boundsThrough(const fla::Element* element, const QTransform& placed);
 
     /// The transform \a element shows with now: past the start of an object
     /// motion tween, where the motion has it; otherwise its own. Tools

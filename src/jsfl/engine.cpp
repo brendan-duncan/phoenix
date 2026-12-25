@@ -1727,6 +1727,8 @@ std::string ToolScript::call(const std::string& function, const State& state)
     // another tool) is part of that one, which settles once at its end.
     const bool nested = d.busy;
     d.busy = true;
+    if (!nested)
+        d.session->setAtPointer(true);
     std::string failed = d.eval("fl.tools.__set(" + numberText(state.penX) + "," + numberText(state.penY) + "," +
             numberText(state.downX) + "," + numberText(state.downY) + "," + (state.mouseDown ? "true" : "false") + "," +
             (state.alt ? "true" : "false") + "," + (state.ctrl ? "true" : "false") + "," + (state.shift ? "true" : "false") +
@@ -1737,6 +1739,7 @@ std::string ToolScript::call(const std::string& function, const State& state)
     if (!nested)
     {
         d.busy = false;
+        d.session->setAtPointer(false);
         d.settle();
     }
     return failed;

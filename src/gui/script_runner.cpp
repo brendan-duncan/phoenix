@@ -493,6 +493,23 @@ public:
         const QTransform t = _window._phoenixView->scopeToStage();
         return fla::Transform(t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy());
     }
+    fla::Transform layerPlacement(fla::FLADocument* document, const fla::Layer* layer) override
+    {
+        if (document != _window._flaDocument || !_window._phoenixView)
+            return fla::Transform();
+        const QTransform t = _window._phoenixView->placementOf(layer);
+        return fla::Transform(t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy());
+    }
+    jsfl::Rect boundsThrough(fla::FLADocument* document, const fla::Element* element, const fla::Transform& placed) override
+    {
+        if (!bounds(document, element).valid())
+            return {};
+        const QRectF box = _window._phoenixView->boundsThrough(element,
+            QTransform(placed.m11, placed.m12, placed.m21, placed.m22, placed.tx, placed.ty));
+        if (!box.isValid())
+            return {};
+        return {box.left(), box.top(), box.right(), box.bottom()};
+    }
     int currentFrame(fla::FLADocument* document) override
     {
         if (document == _window._flaDocument && _window._player)

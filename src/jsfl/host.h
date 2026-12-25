@@ -11,6 +11,7 @@ class CommandStack;
 class DrawingStyle;
 class Element;
 class FLADocument;
+class Layer;
 class Selection;
 class SymbolInstance;
 class Timeline;
@@ -136,6 +137,18 @@ public:
         (void)document;
         return fla::Transform();
     }
+    /// How \a layer of the timeline being edited is placed on the current
+    /// frame by its peg, parent layer, camera or pin: from the layer's own
+    /// space to the one the pointer is in. Flat when it is out of sight.
+    virtual fla::Transform layerPlacement(fla::FLADocument* document, const fla::Layer* layer)
+    {
+        (void)document;
+        (void)layer;
+        return fla::Transform();
+    }
+    /// The upright box round \a element seen through \a placed. Turning
+    /// bounds() gives one; measuring the art itself gives a closer one.
+    virtual Rect boundsThrough(fla::FLADocument* document, const fla::Element* element, const fla::Transform& placed);
     virtual int currentFrame(fla::FLADocument* document) = 0;
     virtual void setCurrentFrame(fla::FLADocument* document, int frame) = 0;
     virtual int currentLayer(fla::FLADocument* document) = 0;

@@ -333,7 +333,7 @@ before the error, as one closed step.
 model never touches Qt. It covers output and dialogs, documents (open, create, save, close, path,
 name, modified, readOnly), editing (`history`, `selection`, `changed`, `refresh`), where editing
 happens (`editedTimeline`, `editTimeline`, `editInPlace`, `viewMatrix`, the current frame and layer,
-`selectedFrames`, `setSelectedFrames`), drawing (`drawingStyle`, `bounds`, `bitmapPixels`), the
+`selectedFrames`, `setSelectedFrames`), drawing (`drawingStyle`, `bounds`, `boundsThrough`, `layerPlacement`, `bitmapPixels`), the
 toolbox and view (`tools`, `activeTool`, `selectTool`, `reloadTools`, `zoom`), and commands only the
 window can run (`runCommand`, `importFile`, `exportPNG`, `exportSWF`, `publish`, `callOperation`).
 Members that are not pure virtual have defaults that do nothing or fail with "needs the Phoenix
@@ -417,6 +417,15 @@ the script) are read off the `ToolObj`'s hidden fields. If the tool sets an opti
 `ToolScript::call(function, state)` evaluates `fl.tools.__set(...)` with the pen and key state, then
 `function({x, y})`. Each evaluation has a 10-second deadline. Afterwards the call settles: the undo
 step is renamed to the tool's name and closed, and the view refreshes.
+
+**Moved layers.** The pen and the preview are in stage space. While a call runs, the session is "at
+the pointer" (`Session::setAtPointer`), and `Session::toLayer(document, frame)` gives the way from
+there to the frame's layer, from `Host::layerPlacement`. Every document call that takes a point or a
+rectangle goes through it: the `addNew...` calls, `addItem`, `clipPaste` (centering),
+`setTextRectangle` and `moveSelectionBy`. `setSelectionRect` and `getSelectionRect` measure with
+`Host::boundsThrough`. For commands, panels and event listeners it is the identity, so their
+coordinates stay the layer's own. A new call that takes a position needs `toLayer` too. It throws
+when the layer is out of sight.
 
 **The busy flag.** `Impl::busy` is set while a call runs. A call made during another call (the
 script's own `fl.selectTool` triggers `deactivate`, for example) is treated as part of the outer

@@ -88,6 +88,10 @@ public:
         return inPlace ? inPlace->transform : fla::Transform();
     }
 
+    /// How a peg places every layer, for tools drawing on it.
+    fla::Transform placed;
+    fla::Transform layerPlacement(fla::FLADocument*, const fla::Layer*) override { return placed; }
+
     fla::FLADocument* add(fla::FLADocument* document, const std::string& path = std::string())
     {
         auto state = std::make_unique<State>();

@@ -16,6 +16,7 @@
 #include "../src/phx/phx_document.h"
 #include "../src/writer/xfl_folder_writer.h"
 
+#include <cmath>
 #include <filesystem>
 #include <memory>
 #include <string>
@@ -433,6 +434,99 @@ TEST(jsfl_tools_preview_while_dragging_and_draw_on_release)
     const int refreshes = f.host.refreshes;
     CHECK(tool.dispatch("frameChanged").empty());
     CHECK(f.host.refreshes == refreshes);
+}
+
+TEST(jsfl_tools_draw_under_the_pointer_on_a_moved_layer)
+{
+    const std::filesystem::path folder = std::filesystem::temp_directory_path() / "phoenix_jsfl_moved_tool_test";
+    std::filesystem::create_directories(folder);
+    {
+        std::FILE* script = std::fopen((folder / "Put.jsfl").u8string().c_str(), "wb");
+        std::fputs(
+            "function configureTool() { fl.tools.activeTool.setToolName('put'); }\n"
+            "function mouseDown() {\n"
+            "  var d = fl.getDocumentDOM(), a = fl.tools.penLoc;\n"
+            "  var box = {left: a.x, top: a.y, right: a.x + 40, bottom: a.y + 20};\n"
+            "  d.addNewPrimitiveRectangle(box, 0);\n"
+            "  d.addNewText(box, 'Hi');\n"
+            "  d.addItem(a, fl.getDocumentDOM().library.items[0]);\n"
+            "  d.addNewRectangle(box, 0);\n"
+            "}\n"
+            "function mouseMove() {\n"
+            "  var d = fl.getDocumentDOM();\n"
+            "  d.setSelectionRect({left: 0, top: 0, right: 130, bottom: 130});\n"
+            "  fl.trace(d.selection.length);\n"
+            "  var r = d.getSelectionRect(); fl.trace(Math.round(r.left) + ',' + Math.round(r.top));\n"
+            "  d.moveSelectionBy({x: 10, y: 0});\n"
+            "}\n",
+            script);
+        std::fclose(script);
+    }
+    Fixture f;
+    redFillBlackStroke(f);
+    f.host.style.objectDrawing = true;
+    CHECK(f.run("fl.getDocumentDOM().library.addNewItem('graphic', 'Dot');").ok);
+    f.take();
+    // A quarter turn, twice the size, moved: (x, y) shows at (100 - 2y, 50 + 2x).
+    f.host.placed = fla::Transform(0, 2, -2, 0, 100, 50);
+    jsfl::ToolScript tool(f.host, (folder / "Put.jsfl").u8string());
+    std::string error;
+    CHECK(tool.load(error));
+    jsfl::ToolScript::State state;
+    state.penX = 100;
+    state.penY = 90;
+    state.mouseDown = true;
+    const std::string failed = tool.call("mouseDown", state);
+    CHECK(failed.empty());
+    if (!failed.empty())
+        std::printf("    %s\n", failed.c_str());
+    fla::Frame* frame = f.scene().layers[0]->frames[0];
+    CHECK(frame->elements.size() == 4);
+    if (frame->elements.size() != 4)
+        return;
+    const auto shown = [&f](const fla::Element* element, double x, double y) {
+        fla::Transform t = f.host.placed;
+        t.concatenate(element->transform);
+        return std::make_pair(t.m11 * x + t.m21 * y + t.tx, t.m12 * x + t.m22 * y + t.ty);
+    };
+    const auto near = [](std::pair<double, double> p, double x, double y) {
+        return std::fabs(p.first - x) < 0.01 && std::fabs(p.second - y) < 0.01;
+    };
+    // The primitive's corners show where the pointer said, upright.
+    CHECK(near(shown(frame->elements[0], 100, 90), 100, 90));
+    CHECK(near(shown(frame->elements[0], 140, 110), 140, 110));
+    // The text too, at its own size.
+    CHECK(near(shown(frame->elements[1], 0, 0), 100, 90));
+    CHECK(near(shown(frame->elements[1], 40, 20), 140, 110));
+    // The instance (this host's bounds: its origin plus 10 by 10) centers on it.
+    CHECK(near(shown(frame->elements[2], 5, 5), 100, 90));
+    // The shape holds its points in the layer's own space.
+    const fla::Element* shape = frame->elements[3];
+    CHECK(shape->elementType() == fla::Element::Type::Shape);
+    CHECK(shape->transform.m11 == 1.0 && shape->transform.tx == 0.0);
+
+    // Selecting by rectangle, the selection's box and a move are the pointer's.
+    // This host's box for the primitive shows left of the rectangle, so three
+    // of the four are inside.
+    f.take();
+    state.mouseDown = false;
+    const auto before = shown(frame->elements[1], 0, 0);
+    CHECK(tool.call("mouseMove", state).empty());
+    expectOutput(f, "3\n75,50\n");
+    const auto after = shown(frame->elements[1], 0, 0);
+    CHECK(near(after, before.first + 10, before.second));
+
+    // Out of sight, the tool says so and adds nothing.
+    const size_t count = frame->elements.size();
+    f.host.placed = fla::Transform(0, 0, 0, 0, 0, 0);
+    state.mouseDown = true;
+    CHECK(tool.call("mouseDown", state).find("out of sight") != std::string::npos);
+    CHECK(frame->elements.size() == count);
+
+    // Any other script gives the layer's own coordinates.
+    f.host.placed = fla::Transform(0, 2, -2, 0, 100, 50);
+    CHECK(f.run("fl.getDocumentDOM().addNewPrimitiveRectangle({left: 5, top: 6, right: 25, bottom: 16}, 0);").ok);
+    CHECK(frame->elements.back()->transform.m11 == 1.0 && frame->elements.back()->transform.tx == 0.0);
 }
 
 TEST(jsfl_listeners_hear_events_after_their_script_ends)

@@ -4,9 +4,12 @@
 
 #include "../data/document.h"
 #include "../data/fla_document.h"
+#include "../data/frame.h"
+#include "../data/layer.h"
 #include "../edit/command_stack.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace jsfl {
 
@@ -48,6 +51,24 @@ void Session::settle()
     }
     forgetShapes(*this);
     _host.refresh();
+}
+
+fla::Transform Session::placement(fla::FLADocument* document, const fla::Frame* frame) const
+{
+    const auto* layer = _atPointer && frame ? dynamic_cast<const fla::Layer*>(frame->parent) : nullptr;
+    return layer ? _host.layerPlacement(document, layer) : fla::Transform();
+}
+
+fla::Transform Session::toLayer(fla::FLADocument* document, const fla::Frame* frame) const
+{
+    const fla::Transform t = placement(document, frame);
+    if (t.m11 == 1.0 && t.m12 == 0.0 && t.m21 == 0.0 && t.m22 == 1.0 && t.tx == 0.0 && t.ty == 0.0)
+        return t;
+    const double area = t.m11 * t.m22 - t.m12 * t.m21;
+    if (!(std::fabs(area) > 1e-12))
+        throw Error("The layer is out of sight on this frame. Go to a frame it shows on to draw on it.");
+    return fla::Transform(t.m22 / area, -t.m12 / area, -t.m21 / area, t.m11 / area, (t.m21 * t.ty - t.m22 * t.tx) / area,
+        (t.m12 * t.tx - t.m11 * t.ty) / area);
 }
 
 void Session::showFrameSelections()

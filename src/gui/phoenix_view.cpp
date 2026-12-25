@@ -6,7 +6,9 @@
 #include <QDataStream>
 #include "../edit/motion_blur.h"
 #include "scene3d_picture.h"
+#include "../edit/element_clone.h"
 #include "../edit/shape_operators.h"
+#include "../edit/shape_transform.h"
 #include "../edit/adjustments.h"
 #include "../edit/swf_movie.h"
 #include "../edit/templates.h"
@@ -13663,6 +13665,38 @@ QRectF PhoenixView::elementBounds(const fla::Element* element)
         _artBoundsCache.clear();
     _artBoundsCache.insert(key, bounds);
     return bounds;
+}
+
+QRectF PhoenixView::boundsThrough(const fla::Element* element, const QTransform& placed)
+{
+    if (placed.type() <= QTransform::TxScale)
+        return placed.mapRect(elementBounds(element));
+    if (element->elementType() == fla::Element::Type::Group)
+    {
+        QRectF bounds;
+        for (const fla::Element* member : static_cast<const fla::Group*>(element)->members)
+        {
+            const QRectF box = member ? boundsThrough(member, placed) : QRectF();
+            bounds = bounds.isNull() ? box : bounds.united(box);
+        }
+        return bounds;
+    }
+    if (element->elementType() == fla::Element::Type::Shape)
+    {
+        // Its points are in its layer's space, whatever its matrix says.
+        const std::unique_ptr<fla::Element> copy(fla::cloneElement(*element, nullptr));
+        auto* shape = static_cast<fla::Shape*>(copy.get());
+        shape->transform = fla::Transform(placed.m11(), placed.m12(), placed.m21(), placed.m22(), placed.dx(), placed.dy());
+        fla::bakeTransform(*shape);
+        const bool wasTight = _tightBounds;
+        _tightBounds = true;
+        const QRectF bounds = calculateShapeBounds(shape);
+        _tightBounds = wasTight;
+        return bounds;
+    }
+    ElapsedScope elapsed(_elapsed, std::max(0, boundsElapsed(element)));
+    const fla::Transform& t = element->transform;
+    return (QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty) * placed).mapRect(shownLocalBounds(element, 0));
 }
 
 QRectF PhoenixView::getElementBounds(const fla::Element* element)

@@ -30,6 +30,7 @@
 #include "../edit/scene_commands.h"
 #include "../edit/selection.h"
 #include "../edit/shape_merge.h"
+#include "../edit/shape_transform.h"
 #include "../edit/timeline_edit.h"
 #include "../edit/trace_bitmap.h"
 #include "../edit/vector_import.h"
@@ -102,6 +103,16 @@ fla::Frame* frameOf(const fla::Element* element)
     return element ? dynamic_cast<fla::Frame*>(element->parent) : nullptr;
 }
 
+/// The bounds of \a element where the script's points are: its layer's own
+/// space, or for a tool at the pointer, where it shows.
+Rect shownBounds(Session& session, fla::FLADocument* document, const fla::Element* element)
+{
+    const fla::Transform t = session.placement(document, frameOf(element));
+    if (t.m11 == 1.0 && t.m12 == 0.0 && t.m21 == 0.0 && t.m22 == 1.0 && t.tx == 0.0 && t.ty == 0.0)
+        return session.host().bounds(document, element);
+    return session.host().boundsThrough(document, element, t);
+}
+
 /// \a change about the point \a x, \a y, applied to each element.
 void transformAll(Session& session, fla::FLADocument* document, const std::vector<fla::Element*>& elements,
     const fla::Transform& change, double x, double y, const char* name)
@@ -160,6 +171,7 @@ void addShape(Document& doc, const std::string& path, bool fill, bool stroke)
     Session& session = doc.session;
     const fla::DrawingStyle* style = &toolbarStyle(doc);
     fla::Frame* frame = currentKeyframe(session, doc.document);
+    const fla::Transform toLayer = session.toLayer(doc.document, frame);
     const bool filled = fill && style->hasFill;
     const bool stroked = stroke && style->hasStroke;
     if (!filled && !stroked)
@@ -184,6 +196,11 @@ void addShape(Document& doc, const std::string& path, bool fill, bool stroke)
     if (!shape)
         throw Error("That could not be made into a shape.");
     shape->parent = frame;
+    if (session.atPointer())
+    {
+        shape->transform = compose(toLayer, shape->transform);
+        fla::bakeTransform(*shape);
+    }
     fla::Selection& selection = session.host().selection(doc.document);
     if (style->objectDrawing)
     {
@@ -617,7 +634,9 @@ const ClassInfo& Document::classInfo() const
             return Value();
         });
         def.method("getSelectionRect", 0, [](Document& d, const Args&) {
-            const Rect box = selectionBounds(d.session, d.document, needSelection(d.session, d.document));
+            Rect box;
+            for (const fla::Element* element : needSelection(d.session, d.document))
+                box = unite(box, shownBounds(d.session, d.document, element));
             return rectValue(box);
         });
         def.method("deleteSelection", 0, [](Document& d, const Args&) {
@@ -668,6 +687,7 @@ const ClassInfo& Document::classInfo() const
             if (copied.empty())
                 return Value();
             fla::Frame* frame = currentKeyframe(d.session, d.document);
+            const fla::Transform toLayer = d.session.toLayer(d.document, frame);
             fla::Selection& selection = d.session.host().selection(d.document);
             std::vector<fla::Element*> pasted;
             for (const auto& element : copied)
@@ -684,8 +704,11 @@ const ClassInfo& Document::classInfo() const
                 const Rect box = selectionBounds(d.session, d.document, pasted);
                 if (box.valid())
                 {
-                    const double dx = d.data().width / 2.0 - (box.left + box.right) / 2;
-                    const double dy = d.data().height / 2.0 - (box.top + box.bottom) / 2;
+                    double x = d.data().width / 2.0;
+                    double y = d.data().height / 2.0;
+                    mapPoint(toLayer, x, y);
+                    const double dx = x - (box.left + box.right) / 2;
+                    const double dy = y - (box.top + box.bottom) / 2;
                     for (fla::Element* element : pasted)
                         setTransform(d.session, d.document, element, compose(fla::Transform::fromTranslate(dx, dy), element->transform), "Paste");
                 }
@@ -721,9 +744,12 @@ const ClassInfo& Document::classInfo() const
             for (fla::Layer* layer : timeline ? timeline->layers : std::vector<fla::Layer*>())
             {
                 fla::Frame* key = layer && !layer->isLocked() && layer->visible ? fla::timeline::spanAt(*layer, frame) : nullptr;
+                const fla::Transform placed = d.session.placement(d.document, key);
+                if (!(std::fabs(placed.m11 * placed.m22 - placed.m12 * placed.m21) > 1e-12))
+                    continue; // Out of sight.
                 for (fla::Element* element : key ? key->elements : std::vector<fla::Element*>())
                 {
-                    const Rect bounds = d.session.host().bounds(d.document, element);
+                    const Rect bounds = shownBounds(d.session, d.document, element);
                     if (bounds.valid() && bounds.left >= area.left && bounds.right <= area.right && bounds.top >= area.top &&
                         bounds.bottom <= area.bottom && std::find(chosen.begin(), chosen.end(), element) == chosen.end())
                         chosen.push_back(element);
@@ -992,7 +1018,12 @@ const ClassInfo& Document::classInfo() const
             const double dx = field(arg(args, 0), "x");
             const double dy = field(arg(args, 0), "y");
             for (fla::Element* element : needSelection(d.session, d.document))
-                setTransform(d.session, d.document, element, compose(fla::Transform::fromTranslate(dx, dy), element->transform), "Move");
+            {
+                // A way to go rather than a point: turned and scaled only.
+                const fla::Transform to = d.session.toLayer(d.document, frameOf(element));
+                setTransform(d.session, d.document, element,
+                    compose(fla::Transform::fromTranslate(to.m11 * dx + to.m21 * dy, to.m12 * dx + to.m22 * dy), element->transform), "Move");
+            }
             return Value();
         });
         def.method("scaleSelection", 3, [](Document& d, const Args& args) {
@@ -1357,10 +1388,10 @@ const ClassInfo& Document::classInfo() const
         def.method("addNewText", 2, [](Document& d, const Args& args) {
             // A text block over the rectangle, in the toolbar's fill color.
             fla::Frame* frame = currentKeyframe(d.session, d.document);
+            const fla::Transform toLayer = d.session.toLayer(d.document, frame);
             auto* text = new fla::StaticText(frame);
             const Value& box = arg(args, 0);
-            text->transform.tx = field(box, "left");
-            text->transform.ty = field(box, "top");
+            text->transform = compose(toLayer, fla::Transform::fromTranslate(field(box, "left"), field(box, "top")));
             text->width = std::max(1.0, field(box, "right") - field(box, "left"));
             text->height = std::max(1.0, field(box, "bottom") - field(box, "top"));
             text->autoExpand = !box.field("right");
@@ -1571,6 +1602,25 @@ fla::Transform compose(const fla::Transform& a, const fla::Transform& b)
     fla::Transform result = a;
     result.concatenate(b);
     return result;
+}
+
+void mapPoint(const fla::Transform& t, double& x, double& y)
+{
+    const double from = x;
+    x = t.m11 * from + t.m21 * y + t.tx;
+    y = t.m12 * from + t.m22 * y + t.ty;
+}
+
+Rect Host::boundsThrough(fla::FLADocument* document, const fla::Element* element, const fla::Transform& placed)
+{
+    const Rect box = bounds(document, element);
+    if (!box.valid())
+        return box;
+    double x[4] = {box.left, box.right, box.right, box.left};
+    double y[4] = {box.top, box.top, box.bottom, box.bottom};
+    for (int i = 0; i < 4; ++i)
+        mapPoint(placed, x[i], y[i]);
+    return {*std::min_element(x, x + 4), *std::min_element(y, y + 4), *std::max_element(x, x + 4), *std::max_element(y, y + 4)};
 }
 
 } // namespace jsfl

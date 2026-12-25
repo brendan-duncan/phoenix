@@ -216,5 +216,7 @@ void setTransform(Session& session, fla::FLADocument* document, fla::Element* el
     const char* name);
 /// \a a after \a b: what a point goes through when \a b moves it, then \a a.
 fla::Transform compose(const fla::Transform& a, const fla::Transform& b);
+/// The point \a x, \a y through \a t.
+void mapPoint(const fla::Transform& t, double& x, double& y);
 
 } // namespace jsfl
