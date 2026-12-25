@@ -367,7 +367,8 @@ by drawing from the sheet.
   stream sound of the timeline); `flash.media.Video` draws its frames.
   While `vf` goes up by one a frame the element plays by itself, a little
   faster or slower as it falls behind or gets ahead (and put right when
-  it is more than four frames out); otherwise it is held on `vf`.
+  it is more than four frames out); otherwise it is held on `vf`. In a button's over state it plays on from
+  `vf`, round and round, while the pointer is over the button.
 - `m`: its matrix `[a, b, c, d, tx, ty]`; none for the identity. Tweens
   are worked out frame by frame, so each frame has its own.
 - `ct`: its color transform `[rm, gm, bm, am, ro, go, bo, ao]`.

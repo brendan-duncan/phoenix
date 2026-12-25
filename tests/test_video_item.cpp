@@ -471,10 +471,10 @@ TEST(an_html5_page_plays_a_video_in_step_with_its_timeline)
     CHECK(notes.size() == 1);
 }
 
-TEST(an_swf_button_holds_a_video_on_the_frame_each_state_shows)
+TEST(an_swf_button_plays_its_video_while_the_pointer_is_over_it)
 {
     // A button whose four states are one span holding a video: each state
-    // shows the frame of the video it is on.
+    // shows the frame of the video it is on, and the over state plays on.
     std::unique_ptr<fla::FLADocument> document = documentWithVideo(4);
     CHECK(document != nullptr);
     if (!document)
@@ -520,7 +520,7 @@ TEST(an_swf_button_holds_a_video_on_the_frame_each_state_shows)
     // A clip for each state: the pictures up to its frame, then the stream
     // placed at that frame.
     std::vector<std::vector<int>> clips;
-    int streams = 0, buttons = 0;
+    int streams = 0, buttons = 0, playing = 0;
     for (const auto& [code, body] : swfTags(writer.finish(false)))
     {
         streams += code == 60;
@@ -529,7 +529,7 @@ TEST(an_swf_button_holds_a_video_on_the_frame_each_state_shows)
         if (code != 39)
             continue;
         std::vector<int> pictures;
-        int ratio = -1;
+        int ratio = -1, shows = 0;
         std::vector<uint8_t> inner(8, 0);
         inner.push_back(0);
         inner.insert(inner.end(), 4, 0);
@@ -540,11 +540,17 @@ TEST(an_swf_button_holds_a_video_on_the_frame_each_state_shows)
                 pictures.push_back(innerBody[2]);
             if (innerCode == 26 && (innerBody[0] & 0x10))
                 ratio = innerBody[innerBody.size() - 2];
+            shows += innerCode == 1;
         }
+        // The over state (on the video's frame 1) plays on to its end, a
+        // frame of the video a frame; the others hold theirs.
+        playing += shows == 3 && pictures.size() == 4;
+        CHECK(shows == 1 || (shows == 3 && pictures.size() == 4));
         CHECK(!pictures.empty() && ratio == pictures.back() && static_cast<int>(pictures.size()) == ratio + 1);
         clips.push_back(pictures);
     }
     CHECK(streams == 1);
     CHECK(buttons == 1);
     CHECK(clips.size() == 4);
+    CHECK(playing == 1);
 }

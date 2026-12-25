@@ -603,6 +603,9 @@ class SimpleButton extends display.InteractiveObject {
         this._state = state;
         if (this._symbolDef && phoenix._.buttonSound)
             phoenix._.buttonSound(this, state === "down" ? 2 : state === "over" ? 1 : 0);
+        // A video in the over state plays while the pointer is over.
+        if (this._overState && phoenix._.rollVideos)
+            phoenix._.rollVideos(this._overState, state === "over");
         this._changed();
     }
     _contentBounds(strokes) {

@@ -489,6 +489,12 @@ own._attach(0, null);
 own._showFrame(7);
 var sized = new flash.media.Video(100, 50);
 sized._attach(0, [64, 36]);
+// A button's over state sets its videos playing; with no element, nothing
+// happens.
+var holder = new flash.display.Sprite();
+holder.addChild(own);
+phoenix._.rollVideos(holder, true);
+phoenix._.rollVideos(holder, false);
 __result = [own.width, own.height, own.videoWidth, own.videoHeight, own._frame, sized.width, sized.height,
     own.hitTestPoint(10, 10), own instanceof flash.display.DisplayObject].join(" ");
 )JS"),

@@ -157,7 +157,9 @@ struct Options
     /// cannot go in; asked for once a video. The stream is defined the
     /// first time the video is placed, and each timeline it is on gives its
     /// pictures frame by frame; a button's state holds the frame it shows,
-    /// in a clip of one frame. Without it, the movie has no videos.
+    /// in a clip of one frame, but for its over state, a clip that plays
+    /// the video on from there, round and round, while the pointer is over
+    /// the button. Without it, the movie has no videos.
     std::function<const swf::VideoStream*(const std::string& name)> video;
 };
 

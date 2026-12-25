@@ -89,7 +89,9 @@
   <li><strong>HTML5.</strong> The video is written beside the page as an MP4 file in the page's assets folder, and the page draws its frames on the canvas with everything else, under and over your artwork, masked, moved and faded like any other object.</li>
 </ul>
 
-<p>The video's sound is the stream sound on its layer, published with the rest of the soundtrack. A video inside a symbol's mask, or on a layer that Phoenix publishes as pictures (one with an effect a player has nothing like), goes out as a picture for each frame instead, which makes a larger file. A video inside a button does not play: each of the button's states shows the frame of the video that state is on.</p>
+<p>The video's sound is the stream sound on its layer, published with the rest of the soundtrack. A video inside a symbol's mask, or on a layer that Phoenix publishes as pictures (one with an effect a player has nothing like), goes out as a picture for each frame instead, which makes a larger file.</p>
+
+<p>A video inside a button plays while the pointer is over the button. The up, down and hit states each show the frame of the video they are on; the over state starts from its frame and plays the video to its end, round and round, until the pointer leaves or the button is pressed. Each time the pointer comes back it starts again, except in an ActionScript 3 SWF, where a player keeps the over state running unseen and the video carries on from where it has got to. On the stage in Phoenix, each state shows its frame.</p>
 
 <h3>Video formats</h3>
 

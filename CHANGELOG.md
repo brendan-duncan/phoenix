@@ -6,7 +6,7 @@ What changed in each release of Phoenix, newest first.
 
 - [Import Video](https://phoenixanimate.com/video.html) brings a video in as one library item that plays with the timeline. Move and scale it as a single object, drag it from the library to place it again, and keep it as reference or as part of the movie
 - A video on an ordinary layer is drawn in exported movies, image sequences and GIFs
-- Videos play in [SWF movies and HTML5 pages](https://phoenixanimate.com/video.html#video-in-swf-and-html5), in step with the timeline
+- Videos play in [SWF movies and HTML5 pages](https://phoenixanimate.com/video.html#video-in-swf-and-html5), in step with the timeline. A video in a button plays while the pointer is over it
 - Videos in FLA files from other apps can be selected, moved and resized, and keep those changes when saved
 - Scripts bring in a video with `document.importFile`
 - Text with letter animators is selected by the letters you see, and its selection box follows them. Drag Text on a Path, or nudge it with the arrow keys, to slide it along its line

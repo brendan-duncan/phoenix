@@ -717,7 +717,8 @@ struct Movie::State
     /// in), and the streams by their ids.
     std::map<std::string, int> videos;
     std::map<int, const swf::VideoStream*> videoStreams;
-    /// A video held on a frame (see holdVideo), by its stream and the frame.
+    /// A video held on a frame (see holdVideo), by its stream and the frame
+    /// (-1 - the frame for one that plays on from it).
     std::map<std::pair<int, int>, int> heldVideos;
     std::map<std::string, int> fonts;
     std::map<const StaticText*, int> fields;
@@ -1375,7 +1376,7 @@ struct Movie::State
                 if (now.empty())
                     continue;
                 for (auto& [depth, shown] : now)
-                    holdVideo(shown);
+                    holdVideo(shown, state == 1);
                 std::ostringstream key;
                 key.precision(6);
                 for (const auto& [depth, shown] : now)
@@ -1408,7 +1409,7 @@ struct Movie::State
             for (int state = 0; state < 4; ++state)
                 for (auto& [depth, shown] : shownOn(*timeline, captured, bands, state, false, -1))
                 {
-                    holdVideo(shown);
+                    holdVideo(shown, state == 1);
                     swf::ButtonRecord record;
                     record.states = 1 << state;
                     record.character = shown.character;
@@ -1796,25 +1797,41 @@ struct Movie::State
     /// give its pictures (a button's states): in place of the stream, a clip
     /// of one frame that has the pictures up to that one and the stream at
     /// it. Anything else is left as it is.
-    void holdVideo(Shown& shown)
+    /// With \a playing (a button's over state, which a player makes anew
+    /// each time the pointer comes over), the clip goes on from there: the
+    /// video plays to its end, a frame of it a frame, and round again.
+    void holdVideo(Shown& shown, bool playing = false)
     {
         const auto stream = shown.ratio < 0 ? videoStreams.end() : videoStreams.find(shown.character);
         if (stream == videoStreams.end())
             return;
-        int& held = heldVideos[{shown.character, shown.ratio}];
+        const int frames = static_cast<int>(stream->second->frames.size());
+        playing = playing && shown.ratio + 1 < frames;
+        int& held = heldVideos[{shown.character, playing ? -1 - shown.ratio : shown.ratio}];
         if (!held)
         {
             swf::Sprite sprite;
             Out out;
             out.sprite = &sprite;
             std::map<int, int> given;
-            giveVideo(out, shown, given);
+            Shown at = shown;
+            giveVideo(out, at, given);
             swf::Placement p;
             p.depth = 1;
             p.character = shown.character;
             p.ratio = shown.ratio;
             sprite.place(p);
             sprite.showFrame();
+            for (++at.ratio; playing && at.ratio < frames; ++at.ratio)
+            {
+                giveVideo(out, at, given);
+                swf::Placement next;
+                next.depth = 1;
+                next.move = true;
+                next.ratio = at.ratio;
+                sprite.place(next);
+                sprite.showFrame();
+            }
             held = writer.defineSprite(sprite);
         }
         shown.character = held;

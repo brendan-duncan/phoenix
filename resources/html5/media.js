@@ -429,12 +429,53 @@ class Video extends flash.display.DisplayObject {
         if (Math.abs(element.currentTime - time) > 0.001)
             element.currentTime = time;
     }
+    /// Plays on from the frame shown, round and round (\a on), or goes
+    /// back to holding that frame: a button's over state, while the pointer
+    /// is over the button.
+    _roll(on) {
+        var desc = this._desc, element = this._element;
+        on = !!on && !!desc && this._frame >= 0 && this._frame + 1 < desc.n;
+        if (!element || on === !!this._rolling)
+            return;
+        this._rolling = on;
+        if (!on) {
+            this._hold();
+            this._changed();
+            return;
+        }
+        clearTimeout(this._held);
+        var self = this, fps = desc.fps || 24;
+        var stage = phoenix._.stage;
+        var rate = stage && stage._frameRate ? stage._frameRate : fps;
+        var start = (this._frame + 0.3) / fps, end = (desc.n - 0.5) / fps;
+        var play = function () {
+            element.currentTime = start;
+            element.playbackRate = Math.min(Math.max(rate / fps, 0.1), 8);
+            var started = element.play();
+            if (started && started.catch)
+                started.catch(function () {});
+        };
+        // The canvas is drawn again for each picture while it plays.
+        var step = function () {
+            if (!self._rolling)
+                return;
+            if (element.ended || element.currentTime >= end)
+                play();
+            self._changed();
+            if (typeof requestAnimationFrame !== "undefined")
+                requestAnimationFrame(step);
+            else
+                setTimeout(step, 1000 / rate);
+        };
+        play();
+        step();
+    }
     /// Shows frame \a frame (from 0) of the video.
     _showFrame(frame) {
         var previous = this._frame;
         var desc = this._desc, element = this._element;
         this._frame = frame;
-        if (!desc || !element)
+        if (!desc || !element || this._rolling)
             return;
         if (frame === previous)
             return;
@@ -496,6 +537,14 @@ class Video extends flash.display.DisplayObject {
     }
 }
 phoenix.defineClass("flash.media.Video", Video);
+/// Sets the videos in \a object playing (or holding their frames again).
+phoenix._.rollVideos = function roll(object, on) {
+    if (object instanceof Video)
+        object._roll(on);
+    var children = object && object._children;
+    for (var i = 0; children && i < children.length; ++i)
+        roll(children[i], on);
+};
 
 phoenix.defineClass("flash.media.Sound", Sound);
 phoenix.defineClass("flash.media.SoundChannel", SoundChannel);
