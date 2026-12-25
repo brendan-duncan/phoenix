@@ -255,6 +255,13 @@ std::vector<Point> convexHull(std::vector<Point> points);
 /// winds; a polygon that crosses itself is cut as far as it can be.
 std::vector<std::vector<Point>> triangulate(const std::vector<Point>& polygon);
 
+/// \a dabs without the ones a straight sweep between their neighbors
+/// already covers, to within \a tolerance (in the dabs' units). The hull of
+/// two dabs holds every dab blended between them, so the painted area stays
+/// the same and a sweep has fewer hulls. Only for sweeping: pressure and
+/// opacity are not looked at. The first and last dab always stay.
+std::vector<BrushDab> reduceDabs(const std::vector<BrushDab>& dabs, double tolerance);
+
 /// The polygons whose union is the painted stroke: the hull of each pair of
 /// neighboring dabs, so the tip is swept between them, or the one dab of a
 /// tap. All wind the same way.

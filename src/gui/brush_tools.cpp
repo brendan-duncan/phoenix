@@ -29,6 +29,7 @@
 #include "../edit/selection.h"
 #include "../edit/shape_transform.h"
 #include "../geom/shape_geometry.h"
+#include "../util/parallel.h"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -428,6 +429,24 @@ fla::Shape* outlineShape(const QPainterPath& outline, double tolerance, fla::Fra
                 fitTolerance *= 0.75;
             }
         }
+        // The fit sees only the points: with none along a long straight edge
+        // a curve could bulge away from it unnoticed.
+        std::vector<fla::Point> spaced;
+        for (size_t i = 0; i < ring.size(); ++i)
+        {
+            if (i > 0)
+            {
+                const fla::Point a = ring[i - 1];
+                const double dx = ring[i].x - a.x;
+                const double dy = ring[i].y - a.y;
+                const int count = static_cast<int>(std::clamp(std::hypot(dx, dy) / (6.0 * tolerance), 1.0, 16.0));
+                for (int k = 1; k < count; ++k)
+                    spaced.push_back(fla::Point(a.x + dx * k / count, a.y + dy * k / count));
+            }
+            spaced.push_back(ring[i]);
+        }
+        ring = std::move(spaced);
+
         fla::CurveFit::Options options;
         options.tolerance = fitTolerance;
         options.minimumSpacing = fitTolerance * 0.4;
@@ -507,7 +526,7 @@ fla::Shape* brushOutlineShape(const std::vector<fla::Point>& points, double widt
     return outlineShape(brushOutline(points, width, smooth, 1.0), 0.3, parent, style, asFill);
 }
 
-QPainterPath sweptOutline(const std::vector<fla::BrushDab>& dabs, double zoom, bool resolve)
+QPainterPath sweptOutline(const std::vector<fla::BrushDab>& dabs, double zoom)
 {
     QPainterPath path;
     path.setFillRule(Qt::WindingFill);
@@ -522,7 +541,123 @@ QPainterPath sweptOutline(const std::vector<fla::BrushDab>& dabs, double zoom, b
         path.addPolygon(ring);
         path.closeSubpath();
     }
-    return resolve ? path.simplified() : path;
+    return path;
+}
+
+/// \a polygon grown about its center by a few thousandths of a pixel, a
+/// different amount for each \a index. Merging areas goes wrong, losing
+/// whole stretches of paint, where the edges of two lie exactly on each
+/// other, as they do along a straight stroke or one that is its own mirror
+/// image. Grown, no two do.
+static QPolygonF apart(const QPolygonF& polygon, size_t index, double pixel)
+{
+    // Multiples of the golden ratio, so near indices never fall together.
+    const double by = 0.004 * pixel * (1.0 + std::fmod(static_cast<double>(index) * 0.6180339887498949, 1.0));
+    const QRectF box = polygon.boundingRect();
+    const double half = std::max(box.width(), box.height()) / 2.0;
+    if (!(half > 0.0))
+        return polygon;
+    const QPointF center = box.center();
+    QPolygonF grown;
+    grown.reserve(polygon.size());
+    for (const QPointF& point : polygon)
+        grown << center + (point - center) * (1.0 + by / half);
+    return grown;
+}
+
+/// Areas, each resolved on its own, merged into one outline.
+static QPainterPath joined(const std::vector<QPainterPath>& areas, double pixel)
+{
+    QPainterPath all;
+    all.setFillRule(Qt::WindingFill);
+    size_t index = 0;
+    for (const QPainterPath& area : areas)
+    {
+        // Outlines wound one way and holes the other, so every area counts
+        // once under the winding rule, mirrored or not.
+        const QList<QPolygonF> loops = area.toSubpathPolygons();
+        for (const QPolygonF& loop : loops)
+        {
+            if (loop.size() < 3)
+                continue;
+            int around = 0;
+            for (const QPolygonF& other : loops)
+            {
+                if (&other != &loop && other.boundingRect().contains(loop.front()) &&
+                    other.containsPoint(loop.front(), Qt::OddEvenFill))
+                    ++around;
+            }
+            double turn = 0.0;
+            for (int i = 0; i < loop.size(); ++i)
+            {
+                const QPointF& a = loop[i];
+                const QPointF& b = loop[(i + 1) % loop.size()];
+                turn += a.x() * b.y() - b.x() * a.y();
+            }
+            QPolygonF ring = apart(loop, ++index, pixel);
+            if ((turn < 0.0) != (around % 2 == 1))
+                std::reverse(ring.begin(), ring.end());
+            all.addPolygon(ring);
+            all.closeSubpath();
+        }
+    }
+    return all.simplified();
+}
+
+/// The area a finished stroke covers, with its \a copies and the inside of a
+/// closed one (\a loop, empty for none), as one outline with no overlaps.
+/// Merging thousands of hulls at once costs far more than their number,
+/// since each crosses the many beside it. Short runs are merged on their
+/// own, which leaves only their edges to join.
+static QPainterPath strokeArea(const std::vector<fla::BrushDab>& dabs, double zoom, double tolerance,
+    const std::vector<QTransform>& copies, const QPolygonF& loop = {})
+{
+    const std::vector<fla::BrushDab> lean = fla::BrushStroke::reduceDabs(dabs, tolerance);
+    if (lean.empty())
+        return {};
+    const double pixel = 1.0 / zoom;
+    constexpr size_t kRun = 12;
+    // Neighboring runs share a dab, so no gap opens between them.
+    std::vector<QPainterPath> runs(lean.size() < 2 ? 1 : (lean.size() - 2) / kRun + 1);
+    fla::parallelFor(runs.size(), 1, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i)
+        {
+            const size_t first = i * kRun;
+            const size_t last = std::min(first + kRun + 1, lean.size());
+            QPainterPath path;
+            path.setFillRule(Qt::WindingFill);
+            size_t index = first;
+            for (const std::vector<fla::Point>& polygon : fla::BrushStroke::sweep(std::vector<fla::BrushDab>(
+                     lean.begin() + static_cast<long long>(first), lean.begin() + static_cast<long long>(last)), zoom))
+            {
+                if (polygon.size() < 3)
+                    continue;
+                QPolygonF ring;
+                ring.reserve(static_cast<int>(polygon.size()));
+                for (const fla::Point& point : polygon)
+                    ring << QPointF(point.x, point.y);
+                path.addPolygon(apart(ring, ++index, pixel));
+                path.closeSubpath();
+            }
+            runs[i] = path.simplified();
+        }
+    });
+    if (!loop.isEmpty())
+    {
+        QPainterPath inside;
+        inside.addPolygon(loop);
+        inside.closeSubpath();
+        runs.push_back(inside.simplified());
+    }
+    QPainterPath area = joined(runs, pixel);
+    if (!copies.empty())
+    {
+        std::vector<QPainterPath> all{area};
+        for (const QTransform& copy : copies)
+            all.push_back(copy.map(area));
+        area = joined(all, pixel);
+    }
+    return area;
 }
 
 // --------------------------------------------------------- sweep preview
@@ -609,6 +744,8 @@ void SweepPreview::reset()
     _painted = QRect();
     _tailRect = QRect();
     _pixels = QSize();
+    _shown = QImage();
+    _shownBrush = QBrush();
 }
 
 bool SweepPreview::prepare(QPainter& painter, const std::vector<QTransform>& copies, const QColor& color)
@@ -637,6 +774,7 @@ bool SweepPreview::prepare(QPainter& painter, const std::vector<QTransform>& cop
     _image.setDevicePixelRatio(1.0);
     _image.fill(Qt::transparent);
     _tailSaved = QImage();
+    _shown = QImage();
     _baked.clear();
     _previous.clear();
     _painted = QRect();
@@ -649,24 +787,115 @@ bool SweepPreview::prepare(QPainter& painter, const std::vector<QTransform>& cop
     return true;
 }
 
-QRect SweepPreview::area(const QPainterPath& path) const
+std::vector<SweepPreview::Piece> SweepPreview::pieces(const std::vector<fla::BrushDab>& dabs, double zoom) const
 {
-    const QRectF bounds = path.boundingRect();
-    QRectF pixels = _transform.mapRect(bounds);
+    // A tenth of a pixel is less than antialiasing shows.
+    const double scale = std::sqrt(std::fabs(_transform.determinant()));
+    const std::vector<fla::BrushDab> lean = fla::BrushStroke::reduceDabs(dabs, 0.1 / std::max(scale, 1.0e-6));
+    // Hulls filled together have no seams between them, but cost more the
+    // more of them overlap.
+    constexpr size_t kRun = 24;
+    const size_t runs = lean.size() < 2 ? 1 : (lean.size() - 2) / kRun + 1;
+    std::vector<QTransform> placed{_transform};
     for (const QTransform& copy : _copies)
-        pixels |= _transform.mapRect(copy.mapRect(bounds));
-    // Antialiasing reaches a pixel past the outline.
-    return pixels.toAlignedRect().adjusted(-2, -2, 2, 2) & _image.rect();
+        placed.push_back(copy * _transform);
+    std::vector<Piece> made(runs * placed.size());
+    fla::parallelFor(runs, 4, [&](size_t from, size_t to) {
+        for (size_t run = from; run < to; ++run)
+        {
+            const size_t first = run * kRun;
+            const size_t last = std::min(first + kRun + 1, lean.size());
+            const auto swept = fla::BrushStroke::sweep(std::vector<fla::BrushDab>(
+                lean.begin() + static_cast<long long>(first), lean.begin() + static_cast<long long>(last)), zoom);
+            for (size_t copy = 0; copy < placed.size(); ++copy)
+            {
+                Piece& piece = made[run * placed.size() + copy];
+                QRectF all;
+                for (const std::vector<fla::Point>& polygon : swept)
+                {
+                    if (polygon.size() < 3)
+                        continue;
+                    QPolygonF ring;
+                    ring.reserve(static_cast<int>(polygon.size()) + 1);
+                    for (const fla::Point& point : polygon)
+                        ring << placed[copy].map(QPointF(point.x, point.y));
+                    ring << ring.front();
+                    piece.bounds.push_back(ring.boundingRect());
+                    all |= piece.bounds.back();
+                    piece.polygons.push_back(std::move(ring));
+                }
+                // Antialiasing reaches a pixel past the outline.
+                piece.area = all.toAlignedRect().adjusted(-2, -2, 2, 2) & _image.rect();
+            }
+        }
+    });
+    return made;
 }
 
-void SweepPreview::fill(const QPainterPath& path)
+QRect SweepPreview::area(const std::vector<Piece>& pieces) const
 {
-    QPainter painter(&_image);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setWorldTransform(_transform);
-    painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(_color));
-    drawaids::drawWithCopies(painter, path, _copies);
+    QRect all;
+    for (const Piece& piece : pieces)
+        all |= piece.area;
+    return all;
+}
+
+/// \a body for bands of \a rows, each on a view of that part of \a image,
+/// with the band's place in it. No two bands share a pixel.
+static void eachBand(QImage& image, const QRect& rows, const std::function<void(QImage&, const QRect&)>& body)
+{
+    if (rows.isEmpty())
+        return;
+    // Detached here, once, rather than by the threads.
+    uchar* bits = image.bits();
+    const qsizetype stride = image.bytesPerLine();
+    fla::parallelFor(static_cast<size_t>(rows.height()), 24, [&](size_t from, size_t to) {
+        const QRect band(0, rows.top() + static_cast<int>(from), image.width(), static_cast<int>(to - from));
+        QImage view(bits + stride * band.top(), band.width(), band.height(), stride, image.format());
+        body(view, band);
+    });
+}
+
+void SweepPreview::fill(const std::vector<Piece>& pieces)
+{
+    eachBand(_image, area(pieces), [&](QImage& view, const QRect& band) {
+        QPainter painter(&view);
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.translate(0, -band.top());
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor(_color));
+        for (const Piece& piece : pieces)
+        {
+            if (!piece.area.intersects(band))
+                continue;
+            QPainterPath path;
+            path.setFillRule(piece.rule);
+            for (size_t i = 0; i < piece.polygons.size(); ++i)
+            {
+                if (piece.bounds[i].bottom() >= band.top() - 1 && piece.bounds[i].top() <= band.bottom() + 2)
+                    path.addPolygon(piece.polygons[i]);
+            }
+            if (!path.isEmpty())
+                painter.drawPath(path);
+        }
+    });
+}
+
+void SweepPreview::texture(const QBrush& brush, const QRect& dirty, bool smooth)
+{
+    const QImage& coverage = _image;
+    eachBand(_shown, dirty, [&](QImage& view, const QRect& band) {
+        const QRect part = dirty & band;
+        QPainter painter(&view);
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, smooth);
+        painter.translate(0, -band.top());
+        painter.setCompositionMode(QPainter::CompositionMode_Source);
+        painter.drawImage(part.topLeft(), coverage, part);
+        painter.setClipRect(part);
+        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
+        painter.setWorldTransform(_transform * painter.worldTransform());
+        painter.fillRect(_transform.inverted().mapRect(QRectF(part)).adjusted(-1, -1, 1, 1), brush);
+    });
 }
 
 void SweepPreview::restoreTail()
@@ -686,37 +915,52 @@ void SweepPreview::restoreTail()
 }
 
 void SweepPreview::paint(QPainter& painter, const std::vector<fla::BrushDab>& dabs, double zoom,
-    const std::vector<QTransform>& copies, double reach)
+    const std::vector<QTransform>& copies, double reach, const QPolygonF& loop)
 {
-    const QColor color = painter.brush().color();
-    if (dabs.size() < 2 || !std::isfinite(reach) || painter.brush().style() != Qt::SolidPattern ||
-        !prepare(painter, copies, color))
+    const QBrush brush = painter.brush();
+    const bool textured = brush.style() == Qt::TexturePattern;
+    // Under a texture only the area counts, and any opaque color marks it.
+    const QColor color = textured ? QColor(Qt::black) : brush.color();
+    if (dabs.empty() || (!textured && brush.style() != Qt::SolidPattern) || !prepare(painter, copies, color))
     {
-        drawaids::drawWithCopies(painter, sweptOutline(dabs, zoom, false), copies);
+        QPainterPath path = sweptOutline(dabs, zoom);
+        if (!loop.isEmpty())
+        {
+            // Wound as the hulls are, so neither cuts a hole in the other.
+            QPainterPath inside;
+            inside.addPolygon(loop);
+            inside.closeSubpath();
+            path.addPath(signedArea(inside) >= 0.0 ? inside : inside.toReversed());
+        }
+        drawaids::drawWithCopies(painter, path, copies);
         return;
     }
 
+    QRect dirty = _tailRect;
     restoreTail();
     // The dabs kept must still be the stroke's; when one behind the pen has
     // changed, the image starts over.
     if (samePrefix(_baked, dabs) < _baked.size())
     {
+        dirty |= _painted;
         _image.fill(Qt::transparent);
         _baked.clear();
         _painted = QRect();
     }
     // What has settled: the dabs this build and the last agree on, out of
     // the pen's reach, and never the one under the pen.
-    const size_t settled = std::min({samePrefix(_previous, dabs), dabsBehind(dabs, reach), dabs.size() - 1});
+    const size_t settled = std::isfinite(reach)
+        ? std::min({samePrefix(_previous, dabs), dabsBehind(dabs, reach), dabs.size() - 1}) : 0;
     if (settled > _baked.size() && settled >= 2)
     {
         // The hulls from the last dab in the image on to the last settled.
         const size_t from = _baked.empty() ? 0 : _baked.size() - 1;
-        const std::vector<fla::BrushDab> part(dabs.begin() + static_cast<long long>(from),
-            dabs.begin() + static_cast<long long>(settled));
-        const QPainterPath path = sweptOutline(part, zoom, false);
-        _painted |= area(path);
-        fill(path);
+        const auto part = pieces(std::vector<fla::BrushDab>(dabs.begin() + static_cast<long long>(from),
+            dabs.begin() + static_cast<long long>(settled)), zoom);
+        const QRect touched = area(part);
+        _painted |= touched;
+        dirty |= touched;
+        fill(part);
         _baked.assign(dabs.begin(), dabs.begin() + static_cast<long long>(settled));
     }
     _previous = dabs;
@@ -724,27 +968,60 @@ void SweepPreview::paint(QPainter& painter, const std::vector<fla::BrushDab>& da
     // The tail, from the last dab in the image to the pen, for this paint
     // only: what it covers is kept to put back next time.
     const size_t from = _baked.empty() ? 0 : _baked.size() - 1;
-    const std::vector<fla::BrushDab> tail(dabs.begin() + static_cast<long long>(from), dabs.end());
-    const QPainterPath path = sweptOutline(tail, zoom, false);
-    _tailRect = area(path);
+    auto tail = pieces(std::vector<fla::BrushDab>(dabs.begin() + static_cast<long long>(from), dabs.end()), zoom);
+    if (!loop.isEmpty())
+    {
+        const auto inside = [&](const QTransform& placed) {
+            Piece piece;
+            piece.rule = Qt::OddEvenFill;
+            piece.polygons.push_back(placed.map(loop));
+            piece.bounds.push_back(piece.polygons.back().boundingRect());
+            piece.area = piece.bounds.back().toAlignedRect().adjusted(-2, -2, 2, 2) & _image.rect();
+            tail.push_back(std::move(piece));
+        };
+        inside(_transform);
+        for (const QTransform& copy : _copies)
+            inside(copy * _transform);
+    }
+    _tailRect = area(tail);
     if (!_tailRect.isEmpty())
     {
         _tailSaved = _image.copy(_tailRect);
         _painted |= _tailRect;
-        fill(path);
+        dirty |= _tailRect;
+        fill(tail);
     }
 
     if (_painted.isEmpty())
         return;
+    const QImage* shown = &_image;
+    if (textured)
+    {
+        if (_shown.size() != _image.size())
+        {
+            _shown = QImage(_image.size(), QImage::Format_ARGB32_Premultiplied);
+            if (_shown.isNull())
+                return;
+            _shown.fill(Qt::transparent);
+            dirty = _painted;
+        }
+        // Another grain or color: all of it is laid on again.
+        if (!(brush == _shownBrush))
+            dirty |= _painted;
+        _shownBrush = brush;
+        texture(brush, dirty, painter.testRenderHint(QPainter::SmoothPixmapTransform));
+        shown = &_shown;
+    }
     // The painted pixels back onto the device, pixel for pixel: the target
     // is in the painter's logical pixels, the source in the image's.
     painter.save();
     painter.setWorldTransform(QTransform());
-    painter.setOpacity(painter.opacity() * color.alphaF());
+    if (!textured)
+        painter.setOpacity(painter.opacity() * color.alphaF());
     painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
     const QRectF target(_painted.x() / _ratio, _painted.y() / _ratio, _painted.width() / _ratio,
         _painted.height() / _ratio);
-    painter.drawImage(target, _image, QRectF(_painted));
+    painter.drawImage(target, *shown, QRectF(_painted));
     painter.restore();
 }
 
@@ -838,6 +1115,7 @@ bool BrushTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF&
     _samples.clear();
     _preview.reset();
     _previewTip = {};
+    _previewGrain = QBrush();
     _axis = 0;
     // Snap to Guides: a stroke begun on a ruler guide keeps to it.
     _guideAxis = 0;
@@ -958,17 +1236,9 @@ fla::Shape* BrushTool::vectorShape(const Stroke& stroke, const std::vector<fla::
 {
     const double precision = std::clamp(stroke.brush.precision, 0, 100) / 100.0;
     const double tolerance = (0.15 + (1.0 - precision) * 1.35) / stroke.zoom;
-    QPainterPath outline = sweptOutline(dabs, stroke.zoom, false);
     const QPolygonF loop = closedLoop(dabs, stroke.brush.size, stroke.zoom, stroke.style.brushAutoFill);
-    if (!loop.isEmpty())
-    {
-        // Union avoids a clockwise loop canceling a counterclockwise sweep.
-        QPainterPath fill;
-        fill.addPolygon(loop);
-        fill.closeSubpath();
-        outline = outline.united(fill);
-    }
-    auto* shape = outlineShape(drawaids::withCopies(outline, stroke.copies), tolerance,
+    const QPainterPath outline = strokeArea(dabs, stroke.zoom, tolerance * 0.1, stroke.copies, loop);
+    auto* shape = outlineShape(outline, tolerance,
         stroke.frame, stroke.style, true, true);
     if (shape)
         recordPaint(*shape, stroke.style, dabs, stroke.copies, !loop.isEmpty());
@@ -1615,18 +1885,15 @@ void BrushTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
                 paint = brushpaint::materialBrush(color, spec,
                     {withCopies(dabs, copies), dabs.size(), _style.brushTexturePressure, !loop.isEmpty()},
                     view.textureTile(spec.name));
-            painter.setBrush(paint.style() == Qt::NoBrush ? view.texturedBrush(color, spec) : paint);
-            auto outline = sweptOutline(dabs, zoom, false);
-            if (!loop.isEmpty())
+            if (paint.style() == Qt::NoBrush)
             {
-                QPainterPath filled;
-                filled.addPolygon(loop);
-                outline = outline.united(filled);
+                // The same grain for the whole stroke, made once.
+                if (_previewGrain.style() == Qt::NoBrush)
+                    _previewGrain = view.texturedBrush(color, spec);
+                paint = _previewGrain;
             }
-            if (copies.empty())
-                painter.drawPath(outline);
-            else
-                painter.drawPath(drawaids::withCopies(outline, copies));
+            painter.setBrush(paint);
+            _preview.paint(painter, dabs, zoom, copies, settleReach(brush, zoom), loop);
         }
         else
             _preview.paint(painter, dabs, zoom, copies, settleReach(brush, zoom));
@@ -1801,7 +2068,7 @@ void EraserTool::finish(PhoenixView& view)
     const std::vector<fla::BrushDab> dabs = fla::BrushStroke::dabs(_samples, nib(), zoom, true);
     std::unique_ptr<fla::Shape> cutter(dabs.empty()
             ? brushOutlineShape(_points, _style.eraserSize, false, nullptr, _style, false)
-            : outlineShape(drawaids::withCopies(sweptOutline(dabs, zoom, false), copies), 0.3 / zoom,
+            : outlineShape(strokeArea(dabs, zoom, 0.03 / zoom, copies), 0.3 / zoom,
                   nullptr, _style, false));
     _points.clear();
     _samples.clear();

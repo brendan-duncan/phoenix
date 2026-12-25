@@ -93,6 +93,19 @@ double worstDeviation(const EditablePath& path, const std::vector<Point>& points
 
 } // namespace
 
+TEST(curve_fit_keeps_both_corners_of_a_bare_straight_edge)
+{
+    // A box given by its corners alone, started mid-edge: neighbors in the
+    // list, but far apart, so each is a corner of its own.
+    const std::vector<fla::Point> box = {{50, 0}, {100, 0}, {100, 60}, {0, 60}, {0, 0}, {50, 0}};
+    fla::CurveFit::Options options;
+    options.tolerance = 1.0;
+    const fla::EditablePath path = fla::CurveFit::fit(box, options);
+    CHECK(path.anchors.size() == 6);
+    for (size_t i = 1; i + 1 < path.anchors.size(); ++i)
+        CHECK(!path.anchors[i].smooth && !path.anchors[i].hasInCurve() && !path.anchors[i].hasOutCurve());
+}
+
 TEST(curve_fit_needs_at_least_two_points)
 {
     CurveFit::Options options;

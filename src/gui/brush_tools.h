@@ -7,9 +7,11 @@
 #include "../edit/brush_texture.h"
 #include "../edit/region_split.h"
 
+#include <QBrush>
 #include <QImage>
 #include <QPainterPath>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRect>
 #include <QTransform>
 
@@ -34,10 +36,8 @@ fla::Shape* brushOutlineShape(const std::vector<fla::Point>& points, double widt
     bool smooth, fla::Frame* parent, const fla::DrawingStyle& style, bool asFill);
 
 /// The area a brush stroke paints: its tip swept from dab to dab, the hulls
-/// gathered with the winding rule. \a resolve merges them into one outline
-/// with no overlaps, which a finished stroke needs; a preview can fill them
-/// as they are.
-QPainterPath sweptOutline(const std::vector<fla::BrushDab>& dabs, double zoom, bool resolve);
+/// gathered with the winding rule, overlapping as they are.
+QPainterPath sweptOutline(const std::vector<fla::BrushDab>& dabs, double zoom);
 
 /// A stroke under way, drawn as it grows. Filling the whole sweep again
 /// with each move costs as much as the stroke is long (in the web editor
@@ -58,20 +58,36 @@ public:
     fla::BrushStroke::FilterCache filters;
 
     /// Fills the sweep of \a dabs, and its \a copies, with the painter's
-    /// brush, as drawing the swept outline with drawWithCopies would.
+    /// brush, as one area: where the stroke crosses itself or a copy the
+    /// paint does not build up. A textured brush is laid over the finished
+    /// area, so its grain costs no more on a long stroke. \a loop is a
+    /// closed stroke's inside, filled too; empty for none.
     /// Dabs within \a reach of the pen (settleReach) are never kept, so a
     /// pen pausing does not keep what will change when it goes on.
     void paint(QPainter& painter, const std::vector<fla::BrushDab>& dabs, double zoom,
-        const std::vector<QTransform>& copies, double reach);
+        const std::vector<QTransform>& copies, double reach, const QPolygonF& loop = {});
 
 private:
     /// Makes the image fit the painter, the copies and the color, starting
     /// over when any changed; false when the painter cannot use one.
     bool prepare(QPainter& painter, const std::vector<QTransform>& copies, const QColor& color);
-    /// The image pixels a fill of \a path, and its copies, can touch.
-    QRect area(const QPainterPath& path) const;
-    /// Fills \a path, and its copies, into the image.
-    void fill(const QPainterPath& path);
+    /// An area to fill, in the image's pixels: polygons filled together
+    /// with the winding rule, and the pixels they can touch.
+    struct Piece
+    {
+        std::vector<QPolygonF> polygons;
+        std::vector<QRectF> bounds;
+        QRect area;
+        Qt::FillRule rule = Qt::WindingFill;
+    };
+    /// The sweep of \a dabs and its copies, cut into short pieces.
+    std::vector<Piece> pieces(const std::vector<fla::BrushDab>& dabs, double zoom) const;
+    /// The image pixels \a pieces can touch.
+    QRect area(const std::vector<Piece>& pieces) const;
+    /// Fills \a pieces into the image, its rows shared out across cores.
+    void fill(const std::vector<Piece>& pieces);
+    /// Lays \a brush over the area painted in \a dirty, into _shown.
+    void texture(const QBrush& brush, const QRect& dirty, bool smooth);
     /// Puts back what the last paint's tail was drawn over.
     void restoreTail();
 
@@ -90,6 +106,10 @@ private:
     /// Where the last tail went, and the pixels under it.
     QRect _tailRect;
     QImage _tailSaved;
+    /// The image with a textured brush laid over it, for those that have
+    /// one, and what the brush was.
+    QImage _shown;
+    QBrush _shownBrush;
 };
 
 /// How far behind the pen a stroke's dabs can still change as it goes on,
@@ -184,6 +204,7 @@ private:
 
     std::shared_ptr<Stroke> _lastStroke;
     QImage _previewTip;
+    QBrush _previewGrain;
 
     /// The settings of this brush.
     const fla::BrushSettings& settings() const;

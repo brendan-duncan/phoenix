@@ -1004,6 +1004,51 @@ std::vector<std::vector<Point>> triangulate(const std::vector<Point>& given)
     return triangles;
 }
 
+std::vector<BrushDab> reduceDabs(const std::vector<BrushDab>& dabs, double tolerance)
+{
+    if (dabs.size() < 3 || !(tolerance > 0.0))
+        return dabs;
+    // Bounds the work of trying ever longer runs.
+    constexpr size_t kLongestRun = 32;
+    const auto covered = [&](size_t from, size_t to) {
+        const BrushDab& a = dabs[from];
+        const BrushDab& b = dabs[to];
+        const double dx = b.x - a.x;
+        const double dy = b.y - a.y;
+        const double squared = dx * dx + dy * dy;
+        const double turn = b.angle - a.angle;
+        for (size_t i = from + 1; i < to; ++i)
+        {
+            const BrushDab& d = dabs[i];
+            const double t = squared > 0.0 ? clamp01(((d.x - a.x) * dx + (d.y - a.y) * dy) / squared) : 0.0;
+            const double off = std::hypot(d.x - a.x - dx * t, d.y - a.y - dy * t);
+            const double width = std::fabs(d.width - a.width - (b.width - a.width) * t) * 0.5;
+            const double height = std::fabs(d.height - a.height - (b.height - a.height) * t) * 0.5;
+            // A round tip looks the same however it is turned.
+            double turned = 0.0;
+            if (d.rectangular || d.shape || d.width != d.height)
+            {
+                const double reach = std::hypot(d.width, d.height) * 0.5;
+                turned = (std::fabs(d.angle - a.angle - turn * t) + turn * turn / 8.0) * reach;
+            }
+            if (!(off + std::max(width, height) + turned <= tolerance))
+                return false;
+        }
+        return true;
+    };
+    std::vector<BrushDab> kept{dabs.front()};
+    size_t from = 0;
+    while (from + 1 < dabs.size())
+    {
+        size_t to = from + 1;
+        while (to + 1 < dabs.size() && to + 1 - from <= kLongestRun && covered(from, to + 1))
+            ++to;
+        kept.push_back(dabs[to]);
+        from = to;
+    }
+    return kept;
+}
+
 std::vector<std::vector<Point>> sweep(const std::vector<BrushDab>& dabs, double zoom)
 {
     std::vector<std::vector<Point>> polygons;

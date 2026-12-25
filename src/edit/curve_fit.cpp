@@ -442,6 +442,15 @@ std::vector<size_t> findCorners(const std::vector<Point>& points, double window,
         const double cosine = measurable ? -dot(in, out) : 1.0;
         const bool corner = measurable && cosine < threshold;
 
+        // The next point along is only a neighbor when it is near: at the two
+        // ends of a long straight edge are two corners.
+        if (inCluster && std::hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y) > window)
+        {
+            corners.push_back(bestInCluster);
+            inCluster = false;
+            bestTurn = 2.0;
+        }
+
         if (corner)
         {
             if (!inCluster || cosine < bestTurn)

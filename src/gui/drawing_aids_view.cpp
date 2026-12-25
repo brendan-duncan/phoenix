@@ -336,16 +336,6 @@ std::vector<QTransform> copiesInScope(const PhoenixView& view)
     return copies;
 }
 
-QPainterPath withCopies(const QPainterPath& path, const std::vector<QTransform>& copies)
-{
-    // Joined as areas rather than added as outlines: a mirrored copy winds
-    // the other way, and added it would cut holes where it overlaps.
-    QPainterPath all = path.simplified();
-    for (const QTransform& copy : copies)
-        all = all.united(copy.map(path).simplified());
-    return all;
-}
-
 void drawWithCopies(QPainter& painter, const QPainterPath& path, const std::vector<QTransform>& copies)
 {
     painter.drawPath(path);

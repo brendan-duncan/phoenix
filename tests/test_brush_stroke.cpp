@@ -777,6 +777,58 @@ TEST(shift_constrains_tablet_positions_without_altering_readings)
     CHECK(sample.x == 10 && sample.y == 2);
 }
 
+TEST(reduced_dabs_sweep_the_same_area_with_fewer_hulls)
+{
+    // A straight line that thins evenly needs only its ends, up to the
+    // longest run looked at; a bend and a sudden bulge stay.
+    std::vector<fla::BrushDab> line(30);
+    for (size_t i = 0; i < line.size(); ++i)
+    {
+        line[i].x = 3.0 * static_cast<double>(i);
+        line[i].width = line[i].height = 40.0 - static_cast<double>(i);
+    }
+    CHECK(fla::BrushStroke::reduceDabs(line, 0.1).size() == 2);
+    line[12].width = line[12].height = 60.0;
+    const auto bulged = fla::BrushStroke::reduceDabs(line, 0.1);
+    CHECK(std::any_of(bulged.begin(), bulged.end(), [](const fla::BrushDab& d) { return d.width == 60.0; }));
+
+    // Every dab left out lies within the tolerance of the sweep that stays.
+    std::vector<fla::BrushSample> samples;
+    for (int i = 0; i < 300; ++i)
+        samples.push_back({i * 2.0, 60.0 * std::sin(i * 0.05), 0.6 + 0.4 * std::sin(i * 0.09), 0.0, 0.0, i * 5.0});
+    auto brush = fla::BrushSettings::fluidDefaults();
+    brush.size = 57.0;
+    brush.taperStart = 20.0;
+    brush.taperEnd = 30.0;
+    const auto dabs = fla::BrushStroke::dabs(samples, brush, 1.0, true);
+    const auto lean = fla::BrushStroke::reduceDabs(dabs, 0.1);
+    CHECK(lean.size() * 4 < dabs.size() * 3);
+    CHECK(lean.front().x == dabs.front().x && lean.back().x == dabs.back().x);
+    for (const auto& d : dabs)
+    {
+        double nearest = 1.0e9;
+        for (size_t i = 1; i < lean.size(); ++i)
+        {
+            const auto& a = lean[i - 1];
+            const auto& b = lean[i];
+            const double dx = b.x - a.x, dy = b.y - a.y;
+            const double t = std::max(0.0, std::min(1.0, ((d.x - a.x) * dx + (d.y - a.y) * dy) / (dx * dx + dy * dy)));
+            nearest = std::min(nearest, std::hypot(d.x - a.x - dx * t, d.y - a.y - dy * t) +
+                std::fabs(d.width - a.width - (b.width - a.width) * t) * 0.5);
+        }
+        CHECK(nearest <= 0.1 + 1.0e-9);
+    }
+
+    // A flat tip that turns keeps the dabs that turn it.
+    for (size_t i = 0; i < line.size(); ++i)
+    {
+        line[i].width = 40.0;
+        line[i].height = 4.0;
+        line[i].angle = 0.1 * static_cast<double>(i);
+    }
+    CHECK(fla::BrushStroke::reduceDabs(line, 0.1).size() > 10);
+}
+
 TEST(dense_brush_outlines_keep_their_corners_and_closure)
 {
     std::vector<fla::Point> ring;

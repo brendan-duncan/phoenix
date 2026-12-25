@@ -2,6 +2,11 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.33.1 (Unreleased)
+
+- Long brush strokes keep up with the pen, with a texture, tapered ends or symmetry turned on, and land right away when you lift it
+- Straight brush and eraser strokes keep their full width and square corners when you lift the pen
+
 ## 0.33.0
 
 - Sketch and shade with pencil grades from 4H to 8B, Mechanical Pencil, Animation Blue and Animation Red. Choose a preset in the Ink Brush or bitmap brush. Press harder to darken a mark or tilt a graphite pencil to shade a wider area
