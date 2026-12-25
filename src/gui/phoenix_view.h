@@ -195,7 +195,40 @@ public:
     /// grab distance stays constant on screen however the element is scaled.
     static double toleranceInLocalSpace(const QTransform& elementToDocument, double tolerance);
 
-    double zoom() const { return _zoom; }
+    /// Screen pixels to a unit of the space the tools work in.
+    double zoom() const { return _zoom * _layerScale; }
+
+    /// While one lives, the space the tools work in is that of the layer
+    /// drawn on, wherever a parent layer, the camera or a pin has it on the
+    /// frame shown, for a \a tool that draws there (Tool::drawsInLayer).
+    /// With any other tool or none it is the timeline's, as without one.
+    class LayerSpace
+    {
+    public:
+        LayerSpace(PhoenixView& view, const Tool* tool);
+        ~LayerSpace();
+        LayerSpace(const LayerSpace&) = delete;
+        LayerSpace& operator=(const LayerSpace&) = delete;
+
+    private:
+        PhoenixView& _view;
+        QTransform _placement;
+        double _scale;
+    };
+    /// Maps the space the tools work in to the timeline's: the identity but
+    /// in a LayerSpace.
+    const QTransform& layerSpace() const { return _layerSpace; }
+    /// The direction in the layer's space that looks like \a degrees on the
+    /// stage.
+    double angleInLayer(double degrees) const;
+    /// Maps the timeline's space to that of the layer drawn on, for putting
+    /// what was made on the stage on it: the identity where the layer isn't
+    /// moved, or is out of sight.
+    QTransform stageToLayer();
+    QPointF mapToLayer(const QPointF& documentPos) { return stageToLayer().map(documentPos); }
+    /// Whether the layer drawn on is anywhere on the frame shown. When it is
+    /// behind the camera, or a model hides what it is pinned to, says so.
+    bool layerInSight();
 
     /// A tablet's pen pressure, 0 to 1, while the pen is down; 1 for a mouse.
     /// The brush reads it to vary its width.
@@ -376,6 +409,8 @@ public:
     QString scopeName(int depth) const;
 
 signals:
+    /// Something to tell the user in the status bar.
+    void notice(const QString& text);
     /// The stage went back to the CPU on its own (\a why): the GPU lacks
     /// what it needs, or failed.
     void stageRendererChanged(PhoenixView::StageRenderer renderer, const QString& why);
@@ -519,6 +554,9 @@ public:
     /// (a peg, a parent layer), and by the camera: the identity for a layer
     /// placed by nothing.
     QTransform layerPlacementOf(const fla::Element* element);
+    /// The element's art's bounds with its layer's placement, unlike
+    /// elementBounds(), which are in the layer's own space.
+    QRectF placedBounds(const fla::Element* element);
     /// Maps  element's own coordinates to the document's: its shown
     /// transform, then its layer's placement. A tool that edits a shape's
     /// points in the shape's space draws and picks them through this, so
@@ -1522,6 +1560,8 @@ private:
     /// ctrl took over at the press. A gesture finishes with the tool that began
     /// it, whatever happens to the modifier part way through.
     Tool* _gestureTool = nullptr;
+    QTransform _layerSpace;
+    double _layerScale = 1.0;
 
     /// The tool a mouse gesture should go to.
     Tool* gestureTool() const { return _gestureTool ? _gestureTool : _activeTool; }

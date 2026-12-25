@@ -397,6 +397,8 @@ bool PenTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF& d
 
     if (!view.activeFrame())
         return false;
+    if (!view.layerInSight())
+        return true;
 
     const bool shift = (event->modifiers() & Qt::ShiftModifier) != 0;
 
@@ -665,6 +667,8 @@ void PenTool::finish(PhoenixView& view, bool close)
         return;
     }
 
+    // Drawn on the stage, and kept in the space of its layer.
+    _path = mapped(_path, view.stageToLayer());
     fla::Element* shape = createShape(frame);
     if (!shape)
     {

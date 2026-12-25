@@ -88,7 +88,7 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 - [ ] Let 2D characters pass behind and in front of parts of the scene.
 - [x] Pin a 2D layer to a place in a 3D scene, so that it follows the camera.
 - [ ] Cut pinned art along the edges of the models in front of it. It fades as a whole now.
-- [ ] Draw new art where the pointer is on a layer that a pin, a peg or a panned camera has moved. It lands offset now, except on the frame the layer was pinned on.
+- [x] Draw new art where the pointer is on a layer that a pin, a peg or a panned camera has moved.
 - [x] Make samples: a village with people and 2D animation in it, and a lighthouse small enough to paint by hand.
 
 ## Open questions

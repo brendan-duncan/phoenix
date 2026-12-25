@@ -301,12 +301,18 @@ bool TextTool::mouseDoubleClick(PhoenixView& view, QMouseEvent* event, const QPo
 void TextTool::beginNew(PhoenixView& view, const QPointF& documentPos, double width)
 {
     fla::Frame* frame = view.activeFrame();
-    if (!frame)
+    if (!frame || !view.layerInSight())
         return;
 
+    // Kept in the space of its layer, which may be moved.
+    const fla::Layer* layer = view.activeLayer();
+    const QTransform placed = layer ? view.placementOf(layer) : QTransform();
+    const QPointF at = placed.inverted().map(documentPos);
+    width *= 1.0 / std::max(std::hypot(placed.m11(), placed.m12()), 1.0e-9);
+
     fla::StaticText* text = new fla::StaticText(nullptr);
-    text->left = documentPos.x();
-    text->top = documentPos.y();
+    text->left = at.x();
+    text->top = at.y();
     text->autoExpand = width <= 0.0;
     text->width = width;
     text->textType = static_cast<fla::StaticText::TextType>(_style.textType);
@@ -321,7 +327,7 @@ void TextTool::beginNew(PhoenixView& view, const QPointF& documentPos, double wi
     _owned = true;
     _frame = frame;
     _view = &view;
-    _toDocument = QTransform();
+    _toDocument = placed;
     _caret = 0;
     _anchor = -1;
 

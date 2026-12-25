@@ -190,6 +190,7 @@ public:
 
     QString name() const override;
     bool drawsOnStage() const override { return true; }
+    bool drawsInLayer() const override { return true; }
 
     Kind kind() const { return _kind; }
 
@@ -246,7 +247,7 @@ private:
     fla::BrushSettings effective(PhoenixView& view) const;
 
     /// Keeps a sample to the ruler guide the stroke began on, if any.
-    void addSample(fla::BrushSample sample, bool shift, double zoom);
+    void addSample(fla::BrushSample sample, bool shift, double zoom, const QTransform& toStage);
 
     /// The texture the style gives a stroke.
     fla::texture::Spec textureSpec() const;

@@ -13319,6 +13319,7 @@ void MainWindow::setupPropertiesPanel()
     });
     connect(_phoenixView, &PhoenixView::libraryItemDropped, this, &MainWindow::placeLibraryItem);
     connect(_phoenixView, &PhoenixView::stageMenuRequested, this, &MainWindow::showStageMenu);
+    connect(_phoenixView, &PhoenixView::notice, this, [this](const QString& text) { statusBar()->showMessage(text, 6000); });
 
     // The pen's eraser end picks the eraser, and turning the pen back picks
     // whatever tool was in use before, unless another was chosen meanwhile.
@@ -13875,8 +13876,9 @@ void MainWindow::placeLibraryItem(const QString& kind, const QString& droppedNam
     // Centered on the drop.
     const QRectF bounds = _phoenixView->elementBounds(element);
     const QPointF center = bounds.isValid() ? bounds.center() : QPointF();
-    element->transform.tx = position.x() - center.x();
-    element->transform.ty = position.y() - center.y();
+    const QPointF onLayer = _phoenixView->mapToLayer(position);
+    element->transform.tx = onLayer.x() - center.x();
+    element->transform.ty = onLayer.y() - center.y();
     _phoenixView->invalidateBounds();
 
     placeDrawnElement(*_phoenixView, _editContext.commandStack(), _selection, frame, element,
@@ -14228,6 +14230,10 @@ void MainWindow::importMedia(const QStringList& paths, bool toStage, const QPoin
     fla::Document* document = _flaDocument->document;
     _phoenixView->flushPendingMerge();
     fla::Frame* frame = toStage ? _phoenixView->activeFrame() : nullptr;
+    // Where it was dropped, in the space of the layer it goes on.
+    const QPointF onLayer = at ? _phoenixView->mapToLayer(*at) : QPointF();
+    if (at)
+        at = &onLayer;
     if (toStage && !frame && std::any_of(paths.begin(), paths.end(), MediaImport::isImage))
         statusBar()->showMessage("The current layer is locked or hidden; the images went into the library.", 4000);
 
@@ -19278,9 +19284,11 @@ bool MainWindow::pasteFromSystemClipboard(const char* name, bool centerInView)
         stack.beginMacro(name);
         fla::BitmapInstance* instance = new fla::BitmapInstance(frame);
         instance->libraryItemName = bitmap->name;
-        const QPointF center = centerInView
+        QPointF center = centerInView
             ? _phoenixView->mapToDocument(QPointF(_phoenixView->width() / 2.0, _phoenixView->height() / 2.0))
             : QPointF(image.width() / 2.0, image.height() / 2.0);
+        if (centerInView)
+            center = _phoenixView->mapToLayer(center);
         instance->transform.tx = center.x() - image.width() / 2.0;
         instance->transform.ty = center.y() - image.height() / 2.0;
         stack.push(fla::CommandPtr(new fla::AddBitmapCommand(document, bitmap, name)));
@@ -19456,8 +19464,8 @@ void MainWindow::placeCopies(const std::vector<const fla::Element*>& sources, co
 
         if (bounds.isValid())
         {
-            const QPointF center = _phoenixView->mapToDocument(
-                QPointF(_phoenixView->width() / 2.0, _phoenixView->height() / 2.0));
+            const QPointF center = _phoenixView->mapToLayer(_phoenixView->mapToDocument(
+                QPointF(_phoenixView->width() / 2.0, _phoenixView->height() / 2.0)));
             const QPointF delta = center - bounds.center();
             for (fla::Element* copy : copies)
             {

@@ -1126,6 +1126,8 @@ qreal PhoenixView::stagePixelRatio() const
 
 void PhoenixView::paintEvent(QPaintEvent *event)
 {
+    // A tool may have the stage painted while it works in its layer's space.
+    const LayerSpace whole(*this, nullptr);
     if (_zoom != _toldZoom || _rotation != _toldRotation)
     {
         _toldZoom = _zoom;
@@ -4643,7 +4645,64 @@ QTransform PhoenixView::layerPlacementOf(const fla::Element* element)
     const fla::Layer* layer = frame ? dynamic_cast<const fla::Layer*>(frame->parent) : nullptr;
     if (!layer)
         return QTransform();
-    return parentTransform(layer, frame, fla::LoopType::PlayOnce, 0);
+    const QTransform placed = parentTransform(layer, frame, fla::LoopType::PlayOnce, 0);
+    return _layerSpace.isIdentity() ? placed : placed * _layerSpace.inverted();
+}
+
+QRectF PhoenixView::placedBounds(const fla::Element* element)
+{
+    const QRectF bounds = elementBounds(element);
+    return bounds.isValid() ? layerPlacementOf(element).mapRect(bounds) : bounds;
+}
+
+PhoenixView::LayerSpace::LayerSpace(PhoenixView& view, const Tool* tool)
+    : _view(view)
+    , _placement(view._layerSpace)
+    , _scale(view._layerScale)
+{
+    _view._layerSpace = QTransform();
+    _view._layerScale = 1.0;
+    const fla::Layer* layer = tool && tool->drawsInLayer() ? _view.activeLayer() : nullptr;
+    if (!layer)
+        return;
+    const QTransform placed = _view.placementOf(layer);
+    const double area = std::fabs(placed.determinant());
+    if (!(area > 1e-12))
+        return;
+    _view._layerSpace = placed;
+    _view._layerScale = std::sqrt(area);
+}
+
+PhoenixView::LayerSpace::~LayerSpace()
+{
+    _view._layerSpace = _placement;
+    _view._layerScale = _scale;
+}
+
+QTransform PhoenixView::stageToLayer()
+{
+    const fla::Layer* layer = activeLayer();
+    const QTransform placed = layer ? placementOf(layer) : QTransform();
+    return std::fabs(placed.determinant()) > 1e-12 ? placed.inverted() : QTransform();
+}
+
+double PhoenixView::angleInLayer(double degrees) const
+{
+    if (_layerSpace.type() <= QTransform::TxTranslate)
+        return degrees;
+    QLineF line;
+    line.setP2(QPointF(std::cos(qDegreesToRadians(degrees)), std::sin(qDegreesToRadians(degrees))));
+    line = _layerSpace.inverted().map(line);
+    return qRadiansToDegrees(std::atan2(line.dy(), line.dx()));
+}
+
+bool PhoenixView::layerInSight()
+{
+    const fla::Layer* layer = activeLayer();
+    if (!layer || std::fabs(placementOf(layer).determinant()) > 1e-12)
+        return true;
+    emit notice("The layer is out of sight on this frame. Go to a frame it shows on to draw on it.");
+    return false;
 }
 
 QTransform PhoenixView::elementToDocumentOf(const fla::Element* element)
@@ -9525,7 +9584,7 @@ double PhoenixView::pickTolerance() const
     // A few screen pixels, expressed in document units, so picking feels the
     // same at every zoom level.
     const double screenPixels = Preferences::clickPixels();
-    return _zoom > 0.0 ? screenPixels / _zoom : screenPixels;
+    return _zoom > 0.0 ? screenPixels / zoom() : screenPixels;
 }
 
 namespace {
@@ -9553,6 +9612,16 @@ HitResult PhoenixView::hitTest(const QPointF& documentPos, double tolerance) con
     // exactly as drawing does, and returns non-const elements because the caller
     // is about to edit them.
     PhoenixView* self = const_cast<PhoenixView*>(this);
+
+    if (!_layerSpace.isIdentity())
+    {
+        const QTransform space = _layerSpace;
+        const double scale = _layerScale;
+        const LayerSpace whole(*self, nullptr);
+        result = hitTest(space.map(documentPos), tolerance * scale);
+        result.elementToDocument = result.elementToDocument * space.inverted();
+        return result;
+    }
 
     const fla::Document* document = _flaDocument->document;
     if (!document->visible)
@@ -10413,10 +10482,11 @@ void PhoenixView::mousePressEvent(QMouseEvent *event)
         }
     }
 
-    if (!forcePan && _gestureTool &&
-        _gestureTool->mousePress(*this, event, mapToDocument(event->position())))
+    if (!forcePan && _gestureTool)
     {
-        return;
+        const LayerSpace space(*this, _gestureTool);
+        if (_gestureTool->mousePress(*this, event, mapToDocument(event->position())))
+            return;
     }
 
     // A press the tool declines marquees on a forgiving stage, as the arrow
@@ -10531,10 +10601,11 @@ void PhoenixView::mouseMoveEvent(QMouseEvent *event)
             setCursor(_activeTool ? _activeTool->cursor() : QCursor(Qt::ArrowCursor));
     }
 
-    if (!_isDragging && gestureTool() &&
-        gestureTool()->mouseMove(*this, event, mapToDocument(event->position())))
+    if (Tool* tool = _isDragging ? nullptr : gestureTool())
     {
-        return;
+        const LayerSpace space(*this, tool);
+        if (tool->mouseMove(*this, event, mapToDocument(event->position())))
+            return;
     }
 
     if (_isDragging)
@@ -10670,10 +10741,11 @@ void PhoenixView::mouseReleaseEvent(QMouseEvent *event)
     Tool* tool = gestureTool();
     _gestureTool = nullptr;
 
-    if (!_isDragging && tool &&
-        tool->mouseRelease(*this, event, mapToDocument(event->position())))
+    if (!_isDragging && tool)
     {
-        return;
+        const LayerSpace space(*this, tool);
+        if (tool->mouseRelease(*this, event, mapToDocument(event->position())))
+            return;
     }
 
     if (_isDragging)
@@ -10691,10 +10763,11 @@ void PhoenixView::contextMenuEvent(QContextMenuEvent* event)
 
 void PhoenixView::mouseDoubleClickEvent(QMouseEvent* event)
 {
-    if (_activeTool &&
-        _activeTool->mouseDoubleClick(*this, event, mapToDocument(event->position())))
+    if (_activeTool)
     {
-        return;
+        const LayerSpace space(*this, _activeTool);
+        if (_activeTool->mouseDoubleClick(*this, event, mapToDocument(event->position())))
+            return;
     }
 
     QWidget::mouseDoubleClickEvent(event);
@@ -10717,13 +10790,22 @@ void PhoenixView::tabletEvent(QTabletEvent* event)
     }
 
     fla::BrushSample sample;
+    const LayerSpace space(*this, gestureTool());
     const QPointF documentPos = mapToDocument(event->position());
     sample.x = documentPos.x();
     sample.y = documentPos.y();
     sample.pressure = std::max(0.0, std::min(1.0, event->pressure()));
     sample.tiltX = event->xTilt();
     sample.tiltY = event->yTilt();
-    sample.rotation = event->rotation();
+    sample.rotation = angleInLayer(event->rotation());
+    // The pen leans the same way on the stage, however the layer is turned.
+    if (_layerSpace.type() > QTransform::TxTranslate && (sample.tiltX != 0.0 || sample.tiltY != 0.0))
+    {
+        const double lean = std::hypot(sample.tiltX, sample.tiltY);
+        const double way = qDegreesToRadians(angleInLayer(qRadiansToDegrees(std::atan2(sample.tiltY, sample.tiltX))));
+        sample.tiltX = lean * std::cos(way);
+        sample.tiltY = lean * std::sin(way);
+    }
     sample.time = static_cast<double>(event->timestamp());
     switch (event->type())
     {
@@ -10825,8 +10907,12 @@ void PhoenixView::keyPressEvent(QKeyEvent* event)
         cancelStagePicks();
         return;
     }
-    if (_activeTool && _activeTool->keyPress(*this, event))
-        return;
+    if (_activeTool)
+    {
+        const LayerSpace space(*this, _activeTool);
+        if (_activeTool->keyPress(*this, event))
+            return;
+    }
 
     // Space held is the hand tool for as long as it is down.
     if (event->key() == Qt::Key_Space && !event->isAutoRepeat())
@@ -10964,14 +11050,21 @@ std::vector<fla::Element*> PhoenixView::elementsIn(const QRectF& documentRect)
             if (!state.frame || !state.frame->visible)
                 continue;
 
+            // Top-level elements carry their own transform into the bounds,
+            // and the layer may be moved as a whole.
+            QTransform placed = parentTransform(layer, state.frame, fla::LoopType::PlayOnce, 0);
+            if (!_layerSpace.isIdentity())
+                placed = placed * _layerSpace.inverted();
+            const bool moved = !placed.isIdentity();
+
             for (fla::Element* element : state.frame->elements)
             {
                 if (!element || !element->visible || element->isLocked || outsideGroup(element))
                     continue;
 
-                // Top-level elements carry their own transform into the bounds,
-                // so these are already document-space.
-                const QRectF bounds = getElementBounds(element);
+                QRectF bounds = getElementBounds(element);
+                if (moved && bounds.isValid())
+                    bounds = placed.mapRect(bounds);
                 if (bounds.isValid() && documentRect.intersects(bounds))
                     found.push_back(element);
             }
@@ -10981,7 +11074,9 @@ std::vector<fla::Element*> PhoenixView::elementsIn(const QRectF& documentRect)
                 {
                     if (!element || !element->visible || element->isLocked)
                         continue;
-                    const QRectF bounds = getElementBounds(element);
+                    QRectF bounds = getElementBounds(element);
+                    if (moved && bounds.isValid())
+                        bounds = placed.mapRect(bounds);
                     if (bounds.isValid() && documentRect.intersects(bounds))
                         found.push_back(element);
                 }
@@ -11207,8 +11302,7 @@ bool PhoenixView::selectRegionAt(const HitResult& hit, const QPointF& documentPo
         // If the piece had already been edited it was dropped back in by the
         // merge, and the source carries the result either way.
         shape = source;
-        const fla::Transform& t = shape->transform;
-        toDocument = QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty);
+        toDocument = elementToDocumentOf(shape);
     }
 
     bool invertible = false;
@@ -11294,7 +11388,7 @@ bool PhoenixView::selectRegionsIn(const QPainterPath& area, bool additive, const
     {
         if (only && element != only)
             continue;
-        const QRectF bounds = getElementBounds(element);
+        const QRectF bounds = layerPlacementOf(element).mapRect(getElementBounds(element));
         if (!bounds.isValid() || !(area.intersects(bounds) || area.contains(bounds)))
             continue;
 
@@ -11313,10 +11407,8 @@ bool PhoenixView::selectRegionsIn(const QPainterPath& area, bool additive, const
         // Partly covered merge artwork is divided along the area's outline and
         // the regions inside are lifted out, which is what lets half a fill be
         // dragged away.
-        const fla::Transform& t = shape->transform;
-        const QTransform toDocument(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty);
         bool invertible = false;
-        const QTransform toShape = toDocument.inverted(&invertible);
+        const QTransform toShape = elementToDocumentOf(shape).inverted(&invertible);
         if (!invertible)
             continue;
 
@@ -11519,6 +11611,9 @@ void PhoenixView::setSnapper(fla::Snapper* snapper)
 void PhoenixView::gatherSnapCandidates(fla::Snapper& snapper,
     const std::vector<fla::Element*>& exclude)
 {
+    // In the timeline's space, whichever the tool asking works in: that is
+    // where the grid and the guides are.
+    const LayerSpace whole(*this, nullptr);
     snapper.clearCandidates();
 
     if (!snapper.objectSnapEnabled() || !_flaDocument || !_flaDocument->document)
@@ -11558,6 +11653,8 @@ void PhoenixView::gatherSnapCandidates(fla::Snapper& snapper,
         _snapBoundsValid = true;
     }
 
+    // Where each layer has its art, worked out once.
+    std::map<const fla::Frame*, QTransform> placements;
     for (const SnapEntry& entry : _snapBounds)
     {
         fla::Element* element = entry.element;
@@ -11567,7 +11664,14 @@ void PhoenixView::gatherSnapCandidates(fla::Snapper& snapper,
         if (skip)
             continue;
 
-        const QRectF bounds = entry.bounds;
+        const fla::Frame* frame = owningFrame(element);
+        auto known = placements.find(frame);
+        if (known == placements.end())
+            known = placements.emplace(frame, layerPlacementOf(element)).first;
+        const QTransform& placed = known->second;
+        const QRectF bounds = placed.mapRect(entry.bounds);
+        if (!bounds.isValid())
+            continue;
 
         snapper.addCandidateX(bounds.left());
         snapper.addCandidateX(bounds.center().x());
@@ -11582,9 +11686,15 @@ void PhoenixView::gatherSnapCandidates(fla::Snapper& snapper,
                  bounds.bottomRight(), bounds.center()})
             snapper.addCandidatePoint(corner.x(), corner.y());
         for (const QPointF& vertex : entry.vertices)
-            snapper.addCandidatePoint(vertex.x(), vertex.y());
-        for (const QLineF& piece : entry.outline)
+        {
+            const QPointF at = placed.map(vertex);
+            snapper.addCandidatePoint(at.x(), at.y());
+        }
+        for (const QLineF& kept : entry.outline)
+        {
+            const QLineF piece = placed.map(kept);
             snapper.addCandidateSegment(piece.x1(), piece.y1(), piece.x2(), piece.y2());
+        }
     }
 }
 
@@ -11932,7 +12042,9 @@ void PhoenixView::drawToolOverlay(QPainter& painter)
     if (_activeTool)
     {
         painter.save();
-        _activeTool->paintOverlay(*this, painter, scale);
+        const LayerSpace space(*this, _activeTool);
+        painter.setTransform(_layerSpace, true);
+        _activeTool->paintOverlay(*this, painter, scale / _layerScale);
         painter.restore();
     }
 }
@@ -12165,8 +12277,7 @@ void PhoenixView::drawShapeHighlight(QPainter& painter, const fla::Shape* shape,
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, false);
 
-    const fla::Transform& t = shape->transform;
-    painter.setTransform(QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty), true);
+    painter.setTransform(elementToDocumentOf(shape), true);
 
     // The screen is a texture of device pixels, so the brush is given the
     // inverse of the painter's mapping and lands on whole pixels whatever the
@@ -12374,7 +12485,7 @@ QRectF PhoenixView::contentBounds()
     const QRectF everything(-1.0e6, -1.0e6, 2.0e6, 2.0e6);
     for (fla::Element* element : elementsIn(everything))
     {
-        const QRectF elementBounds = getElementBounds(element);
+        const QRectF elementBounds = placedBounds(element);
         if (elementBounds.isValid())
             bounds = bounds.isValid() ? bounds.united(elementBounds) : elementBounds;
     }
@@ -12502,8 +12613,8 @@ QTransform PhoenixView::scopeToDocument() const
 {
     for (auto level = _scope.rbegin(); level != _scope.rend(); ++level)
         if (!level->group)
-            return level->toDocument;
-    return QTransform();
+            return _layerSpace * level->toDocument;
+    return _layerSpace;
 }
 
 std::vector<const fla::Timeline*> PhoenixView::editableTimelines() const

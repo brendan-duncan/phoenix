@@ -50,6 +50,8 @@ bool PencilTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF
 
     if (!view.activeFrame())
         return false;
+    if (!view.layerInSight())
+        return true;
 
     _drawing = true;
     _points.clear();
@@ -84,6 +86,8 @@ void PencilTool::beginExtension(PhoenixView& view, const QPointF& documentPos)
     fla::Shape* shape = static_cast<fla::Shape*>(element);
     const double tolerance = view.pickTolerance() * 1.5;
     double bestDistance = 0.0;
+    const QTransform placed = view.elementToDocumentOf(shape);
+    const fla::Transform toStage(placed.m11(), placed.m12(), placed.m21(), placed.m22(), placed.dx(), placed.dy());
 
     for (fla::Edge* edge : shape->edges)
     {
@@ -94,7 +98,7 @@ void PencilTool::beginExtension(PhoenixView& view, const QPointF& documentPos)
             if (!edge->paths[pathIndex])
                 continue;
             const fla::EditablePath path =
-                fla::EditablePath::fromPath(*edge->paths[pathIndex]).transformed(shape->transform);
+                fla::EditablePath::fromPath(*edge->paths[pathIndex]).transformed(toStage);
             if (path.closed || path.anchors.size() < 2)
                 continue;
 
@@ -231,6 +235,9 @@ void PencilTool::finish(PhoenixView& view)
     _points = steadied(view, true);
     const std::vector<QTransform> copies = drawaids::copiesInScope(view);
     fla::EditablePath path = fla::CurveFit::fit(_points, options);
+    // Drawn on the stage, and kept in the space of its layer.
+    const QTransform onto = view.stageToLayer();
+    const fla::Transform toLayer(onto.m11(), onto.m12(), onto.m21(), onto.m22(), onto.dx(), onto.dy());
 
     // Straighten mode tidies what it drew: ends that nearly meet are joined,
     // and a stroke that is clearly a rectangle or an oval becomes one.
@@ -295,7 +302,10 @@ void PencilTool::finish(PhoenixView& view)
             {
                 if (frame)
                 {
-                    placeDrawnElement(view, _commandStack, _selection, frame, createShape(frame, copiesOf(path, copies)),
+                    std::vector<fla::EditablePath> placed;
+                    for (const fla::EditablePath& copy : copiesOf(path, copies))
+                        placed.push_back(copy.transformed(toLayer));
+                    placeDrawnElement(view, _commandStack, _selection, frame, createShape(frame, placed),
                         "Pencil", _style.objectDrawing);
                 }
                 _commandStack.endMacro();
@@ -340,6 +350,8 @@ void PencilTool::finish(PhoenixView& view)
     std::vector<fla::EditablePath> paths = {path};
     for (fla::EditablePath& copy : copiesOf(path, copies))
         paths.push_back(std::move(copy));
+    for (fla::EditablePath& each : paths)
+        each = each.transformed(toLayer);
     fla::Element* shape = createShape(frame, paths, brush, profile);
     if (shape)
         placeDrawnElement(view, _commandStack, _selection, frame, shape, "Pencil", _style.objectDrawing);

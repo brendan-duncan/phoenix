@@ -42,9 +42,9 @@
 
 namespace {
 
-QTransform toQTransform(const fla::Transform& t)
+fla::Transform toFla(const QTransform& t)
 {
-    return QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty);
+    return fla::Transform(t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy());
 }
 
 using fla::regionfill::ensureFill;
@@ -131,7 +131,7 @@ bool paintUnderLines(PhoenixView& view, fla::CommandStack& commandStack, const f
         if (!target)
             target = shape;
         bool inverts = false;
-        const QPointF at = toQTransform(shape->transform).inverted(&inverts).map(documentPos);
+        const QPointF at = view.elementToDocumentOf(shape).inverted(&inverts).map(documentPos);
         if (inverts && fla::RegionSplitter(*shape).faceAt(fla::Point(at.x(), at.y())) >= 0)
         {
             target = shape;
@@ -140,11 +140,11 @@ bool paintUnderLines(PhoenixView& view, fla::CommandStack& commandStack, const f
     }
     std::unique_ptr<fla::Shape> working(target ? fla::cloneShape(*target, nullptr) : new fla::Shape(nullptr));
     bool invertible = false;
-    const QTransform toShape = target ? toQTransform(target->transform).inverted(&invertible) : QTransform();
-    if (target && !invertible)
+    const QTransform toShape = (target ? view.elementToDocumentOf(target) : view.placementOf(layer)).inverted(&invertible);
+    if (!invertible)
         return false;
-    const fla::Transform stageToShape(toShape.m11(), toShape.m12(), toShape.m21(), toShape.m22(), toShape.dx(), toShape.dy());
-    const std::vector<fla::Curve> lines = fla::colorart::lineCutters(*line, view.playheadFrame(), stageToShape);
+    const std::vector<fla::Curve> lines =
+        fla::colorart::lineCutters(*line, view.playheadFrame(), toFla(view.placementOf(line) * toShape));
     if (lines.empty())
         return false;
     const std::vector<fla::Curve> cutters = fla::colorart::withoutShared(lines, *working);
@@ -316,7 +316,7 @@ void PaintBucketTool::pressRegion(PhoenixView& view, const QPointF& documentPos)
     for (fla::Shape* shape : shapesNear(view, documentPos))
     {
         bool invertible = false;
-        const QTransform toShape = toQTransform(shape->transform).inverted(&invertible);
+        const QTransform toShape = view.elementToDocumentOf(shape).inverted(&invertible);
         if (!invertible)
             continue;
 
@@ -335,7 +335,8 @@ void PaintBucketTool::pressRegion(PhoenixView& view, const QPointF& documentPos)
         std::unique_ptr<fla::RegionSplitter> closed;
         if (face < 0 && _style.gapSize != fla::DrawingStyle::GapSize::None)
         {
-            const std::vector<fla::Curve> joins = open.gapJoins(gapFor(view, _style));
+            const std::vector<fla::Curve> joins = open.gapJoins(
+                PhoenixView::toleranceInLocalSpace(toShape.inverted(), gapFor(view, _style)));
             if (!joins.empty())
             {
                 closed.reset(new fla::RegionSplitter(*painted, joins));
@@ -471,7 +472,8 @@ PaintBucketTool::Target* PaintBucketTool::targetFor(PhoenixView& view, fla::Shap
     _targets.push_back(std::move(target));
     made->shape = shape;
     bool invertible = true;
-    made->toStage = shape ? toQTransform(shape->transform) : QTransform();
+    const fla::Layer* active = view.activeLayer();
+    made->toStage = shape ? view.elementToDocumentOf(shape) : active ? view.placementOf(active) : QTransform();
     made->toShape = made->toStage.inverted(&invertible);
     if (!invertible)
         return nullptr;
@@ -485,9 +487,8 @@ PaintBucketTool::Target* PaintBucketTool::targetFor(PhoenixView& view, fla::Shap
     const fla::Layer* line = nullptr;
     if (_colorArt && editedLayer(view, layer, timeline, line) && line)
     {
-        const QTransform& m = made->toShape;
-        const fla::Transform stageToShape(m.m11(), m.m12(), m.m21(), m.m22(), m.dx(), m.dy());
-        cutters = fla::colorart::withoutShared(fla::colorart::lineCutters(*line, view.playheadFrame(), stageToShape), *made->working);
+        const fla::Transform lineToShape = toFla(view.placementOf(line) * made->toShape);
+        cutters = fla::colorart::withoutShared(fla::colorart::lineCutters(*line, view.playheadFrame(), lineToShape), *made->working);
     }
     std::unique_ptr<fla::RegionSplitter> open(cutters.empty() ? new fla::RegionSplitter(*made->working)
                                                               : new fla::RegionSplitter(*made->working, cutters));
@@ -495,7 +496,7 @@ PaintBucketTool::Target* PaintBucketTool::targetFor(PhoenixView& view, fla::Shap
         return nullptr;
     if (_gap > 0.0)
     {
-        const std::vector<fla::Curve> joins = open->gapJoins(_gap);
+        const std::vector<fla::Curve> joins = open->gapJoins(PhoenixView::toleranceInLocalSpace(made->toStage, _gap));
         if (!joins.empty())
         {
             cutters.insert(cutters.end(), joins.begin(), joins.end());
@@ -696,7 +697,9 @@ bool PaintBucketTool::fillAcrossFrames(PhoenixView& view, const QPointF& documen
 
     fla::regionfill::AcrossSettings settings;
     settings.style = &_style;
-    settings.stagePoint = fla::Point(documentPos.x(), documentPos.y());
+    // Each drawing is looked at in the layer's own space.
+    const QPointF inLayer = view.mapToLayer(documentPos);
+    settings.stagePoint = fla::Point(inLayer.x(), inLayer.y());
     settings.gap = gapFor(view, _style);
     settings.follow = _style.fillAcrossFollow;
     fla::regionfill::AcrossResult result = fla::regionfill::fillAcross(*timeline, *layer, drawings, here.front(), settings);
@@ -842,13 +845,13 @@ bool InkBottleTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPoi
     for (fla::Shape* shape : shapesNear(view, documentPos))
     {
         bool invertible = false;
-        const QTransform toShape = toQTransform(shape->transform).inverted(&invertible);
+        const QTransform toStage = view.elementToDocumentOf(shape);
+        const QTransform toShape = toStage.inverted(&invertible);
         if (!invertible)
             continue;
 
         const QPointF local = toShape.map(documentPos);
-        const double tolerance = PhoenixView::toleranceInLocalSpace(
-            toQTransform(shape->transform), view.pickTolerance());
+        const double tolerance = PhoenixView::toleranceInLocalSpace(toStage, view.pickTolerance());
 
         std::unique_ptr<fla::Shape> inked(fla::cloneShape(*shape, nullptr));
         fla::RegionSplitter regions(*inked);

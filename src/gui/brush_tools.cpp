@@ -176,12 +176,10 @@ struct Arranged
 {
     fla::Shape* shape = nullptr;
     std::unique_ptr<fla::RegionSplitter> regions;
+    /// From the shape's space to the tool's.
+    QTransform placed;
 
-    QTransform toLocal() const
-    {
-        const auto& t = shape->transform;
-        return QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty).inverted();
-    }
+    QTransform toLocal() const { return placed.inverted(); }
 
     int faceAt(const fla::Point& p) const
     {
@@ -190,13 +188,13 @@ struct Arranged
     }
 };
 
-Arranged arrange(fla::Shape* shape)
+Arranged arrange(PhoenixView& view, fla::Shape* shape)
 {
     // Hit testing must leave the live shape and its cached paths untouched.
     Arranged entry;
     entry.shape = shape;
-    const auto& t = shape->transform;
-    if (!QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty).isInvertible())
+    entry.placed = view.elementToDocumentOf(shape);
+    if (!entry.placed.isInvertible())
         return entry;
     entry.regions.reset(new fla::RegionSplitter(*shape));
     return entry;
@@ -216,7 +214,7 @@ std::vector<Arranged> arrangeShapesIn(PhoenixView& view, const QRectF& area,
         fla::Shape* shape = static_cast<fla::Shape*>(element);
         if (!includeObjects && !fla::isMergeArtwork(*shape))
             continue;
-        if (Arranged entry = arrange(shape); entry.regions)
+        if (Arranged entry = arrange(view, shape); entry.regions)
             arranged.push_back(std::move(entry));
     }
     return arranged;
@@ -234,7 +232,7 @@ std::vector<Arranged> arrangeSelectedRegions(PhoenixView& view, const fla::Selec
         {
             continue;
         }
-        if (Arranged entry = arrange(static_cast<fla::Shape*>(element)); entry.regions)
+        if (Arranged entry = arrange(view, static_cast<fla::Shape*>(element)); entry.regions)
             arranged.push_back(std::move(entry));
     }
     return arranged;
@@ -262,7 +260,8 @@ fla::Shape* restrictTo(const fla::Shape& brush, const std::vector<Arranged>& arr
     std::vector<fla::Curve> cutters;
     for (const Arranged& entry : arranged)
     {
-        const auto& t = entry.shape->transform;
+        const QTransform& p = entry.placed;
+        const fla::Transform t(p.m11(), p.m12(), p.m21(), p.m22(), p.dx(), p.dy());
         for (const fla::ShapeCurve& curve : fla::shapeCurves(*entry.shape))
         {
             const auto& c = curve.curve;
@@ -1181,7 +1180,7 @@ void BrushTool::takeSamples(PhoenixView& view, QMouseEvent* event, const QPointF
     if (_pen)
     {
         for (const auto& sample : view.takeTabletSamples())
-            addSample(sample, shift, view.zoom());
+            addSample(sample, shift, view.zoom(), view.layerSpace());
         if (!_samples.empty())
             return;
     }
@@ -1190,14 +1189,26 @@ void BrushTool::takeSamples(PhoenixView& view, QMouseEvent* event, const QPointF
     sample.y = documentPos.y();
     sample.pressure = _pen ? view.pressure() : 1.0;
     sample.time = event ? static_cast<double>(event->timestamp()) : 0.0;
-    addSample(sample, shift, view.zoom());
+    addSample(sample, shift, view.zoom(), view.layerSpace());
 }
 
-void BrushTool::addSample(fla::BrushSample sample, bool shift, double zoom)
+void BrushTool::addSample(fla::BrushSample sample, bool shift, double zoom, const QTransform& toStage)
 {
-    if (!_guideAxis && shift && !_samples.empty() &&
-        !fla::BrushStroke::constrainSample(sample, _samples.front(), zoom, _axis))
-        return;
+    if (!_guideAxis && shift && !_samples.empty())
+    {
+        // Straight across or down the stage, however the layer is turned.
+        const auto mapped = [](fla::BrushSample at, const QTransform& by) {
+            const QPointF p = by.map(QPointF(at.x, at.y));
+            at.x = p.x();
+            at.y = p.y();
+            return at;
+        };
+        const double scale = std::sqrt(std::fabs(toStage.determinant()));
+        sample = mapped(sample, toStage);
+        if (!fla::BrushStroke::constrainSample(sample, mapped(_samples.front(), toStage), zoom / scale, _axis))
+            return;
+        sample = mapped(sample, toStage.inverted());
+    }
     if (_guideAxis == 1)
         sample.x = _guideAt;
     else if (_guideAxis == 2)
@@ -1210,6 +1221,7 @@ fla::BrushSettings BrushTool::effective(PhoenixView& view) const
     fla::BrushSettings brush = settings();
     if (!brush.useTilt && fla::material::grade(_style.brushTexture))
         brush.tiltStretch = 0;
+    brush.angle = view.angleInLayer(brush.angle);
     if (brush.sizeFollowsCamera)
         brush.size /= view.cameraScaleFor(view.activeFrame());
     return brush;
@@ -1219,6 +1231,8 @@ bool BrushTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF&
 {
     if (event->button() != Qt::LeftButton || !view.activeFrame())
         return false;
+    if (!view.layerInSight())
+        return true;
 
     // Paint Inside keeps to the region the stroke begins in, so that is
     // found now, before anything is drawn.
@@ -1463,6 +1477,7 @@ void BrushTool::refineLast(PhoenixView& view)
                 return;
             if (adjusted->style.lockFill)
             {
+                const PhoenixView::LayerSpace space(view, this);
                 const QRectF stage = view.stageInScope();
                 fla::DrawingStyle::fitFillsTo(*shape, stage.left(), stage.top(), stage.right(), stage.bottom());
             }

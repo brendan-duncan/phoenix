@@ -586,7 +586,7 @@ void SelectionTool::beginMove(PhoenixView& view, const QPointF& documentPos)
     const std::vector<fla::Element*> topLevel = topLevelElements(_selection);
     for (fla::Element* element : topLevel)
     {
-        const QRectF elementBounds = view.elementBounds(element);
+        const QRectF elementBounds = view.placedBounds(element);
         if (elementBounds.isValid())
         {
             bounds = first ? elementBounds : bounds.united(elementBounds);

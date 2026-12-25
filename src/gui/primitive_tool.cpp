@@ -3,6 +3,7 @@
 #include "draw_placement.h"
 #include "modal.h"
 #include "phoenix_view.h"
+#include "../edit/shape_transform.h"
 
 #include "../data/frame.h"
 #include "../data/oval_primitive.h"
@@ -159,6 +160,8 @@ bool PrimitiveTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPoi
 
     if (!view.activeFrame())
         return false;
+    if (!view.layerInSight())
+        return true;
 
     // Nothing else on stage moves while drawing, so the candidates hold for the
     // whole gesture.
@@ -243,6 +246,14 @@ void PrimitiveTool::drawBetween(PhoenixView& view, fla::Frame* frame, const QPoi
         // Too small to be a shape, so the click drew nothing.
         view.update();
         return;
+    }
+
+    // Drawn on the stage, and kept in the space of its layer.
+    if (const QTransform t = view.stageToLayer(); !t.isIdentity())
+    {
+        element->transform = fla::Transform(t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy());
+        if (element->elementType() == fla::Element::Type::Shape)
+            fla::bakeTransform(*static_cast<fla::Shape*>(element));
     }
 
     placeDrawnElement(view, _commandStack, _selection, frame, element, name(),

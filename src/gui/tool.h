@@ -162,6 +162,13 @@ public:
     /// draw on past the end of its layer.
     virtual bool drawsOnStage() const { return false; }
 
+    /// Whether the tool works in the space of the layer it draws on, which a
+    /// parent layer, the camera or a pin in a 3D scene may have moved. The
+    /// view then gives it positions, its zoom and its overlay's painter in
+    /// that space, as it does an open symbol's (PhoenixView::LayerSpace), so
+    /// what it makes goes into the frame as it is.
+    virtual bool drawsInLayer() const { return false; }
+
     /// Called when the tool stops being the active one, so it can abandon any
     /// gesture in progress.
     virtual void deactivate(PhoenixView& view) { (void)view; }
