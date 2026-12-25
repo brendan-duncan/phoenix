@@ -69,6 +69,7 @@ const NAV = [
     { href: "brushes.html", title: "Pencils and dry brushes" },
     { href: "selecting.html", title: "Selecting and transforming" },
     { href: "3d.html", title: "3D rotation and translation" },
+    { href: "painted-3d.html", title: "Painting 3D scenes" },
     { href: "color.html", title: "Color, fills and strokes" },
     { href: "ink-and-paint.html", title: "Ink, paint and palettes" },
     { href: "text.html", title: "Text" },

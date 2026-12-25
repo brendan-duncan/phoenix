@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painting 3D scenes · Phoenix Animate Guide</title>
+<meta name="description" content="Paint brush strokes on 3D models and film them with an animated 3D camera: importing glTF models, painting, moving and animating models, and pinning 2D layers in the scene.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Phoenix Animate">
+<meta property="og:title" content="Painting 3D scenes · Phoenix Animate Guide">
+<meta property="og:description" content="Paint brush strokes on 3D models and film them with an animated 3D camera.">
+<meta property="og:url" content="https://phoenixanimate.com/painted-3d.html">
+<link rel="canonical" href="https://phoenixanimate.com/painted-3d.html">
+<meta property="og:image" content="https://phoenixanimate.com/assets/samples/3d/fjord-morning.webp">
+<meta property="og:image:type" content="image/webp">
+<meta property="og:image:width" content="960">
+<meta property="og:image:height" content="540">
+<meta property="og:image:alt" content="A painted village of thatched houses by a fjord, with a red-sailed ship at the pier and mountains behind">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://phoenixanimate.com/assets/samples/3d/fjord-morning.webp">
+<meta name="keywords" content="painted 3d scene gltf glb 3d model import paint on 3d 3d camera dolly orbit fly through haze materials texture walk cycle blend animation place model key model pin layer pin in 3d village lighthouse sample">
+<link rel="icon" href="assets/img/logo.png">
+<link rel="stylesheet" href="assets/site.css">
+<script>try { const t = localStorage.getItem("phoenix-docs-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}</script>
+<script src="assets/site.js" defer></script>
+<script src="assets/video-catalog.js" defer></script>
+<script src="assets/guide-videos.js" defer></script>
+</head>
+<body>
+<main>
+<article class="content">
+
+<p class="eyebrow">Drawing</p>
+<h1>Painting 3D scenes</h1>
+<p class="lead">Paint brush strokes on a 3D model and film them with a 3D camera of its own. The strokes stay where you painted them on the surface as the camera moves.</p>
+
+<p>Only the strokes show in the movie, unless you choose to <a href="#model-materials">draw the model too</a>. Use a painted scene for a background a character walks through, with your 2D layers above and below it. To turn flat movie clips in space instead, see <a href="3d.html">3D rotation and translation</a>.</p>
+
+<h2>Starting a scene</h2>
+
+<ol>
+  <li>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; From Model...</span> and pick a glTF file (.glb or .gltf), or drop the file on the window. The scene gets a layer of its own.</li>
+  <li>With that layer current, choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Paint...</span>. Drag to paint on the model; a pen's pressure sets the width. Right-drag turns the view, middle-drag moves it, the wheel zooms, and <kbd>Ctrl</kbd>-wheel goes forward and back.</li>
+  <li>Move the playhead and drag on the stage with the <strong>Camera</strong> tool (<kbd>C</kbd>) to move the layer's 3D camera. Each frame you move it on becomes a keyframe, tweened from the one before.</li>
+</ol>
+
+<h2 id="painted-3d-samples">Two scenes to open</h2>
+
+<figure>
+  <video controls loop muted playsinline preload="none" poster="assets/samples/3d/fjord-morning.webp" width="960" height="540" aria-label="A camera flies in over a fjord, past a ship and into a painted village, by people warming their hands at a fire, and up over the roofs">
+    <source src="assets/samples/3d/fjord-morning.mp4" type="video/mp4">
+  </video>
+  <figcaption>Fjord Morning. The paint is on 3D models. The title, gulls, leaping fish, fire and smoke are 2D layers over it. <a href="assets/samples/3d/fjord-morning.phx" download>Download Fjord Morning (.phx, 14 MB)</a>.</figcaption>
+</figure>
+
+<p>Fjord Morning shows how much a scene can hold: about 199,000 strokes, laid by a program rather than by hand. Four villagers were added to the village as models of their own. Three walk on keyframes with their steps matched to the ground, and two of those <strong>switch</strong> to warming their hands at the fire. The fire, smoke and leaping fish are ordinary movie symbols on layers <a href="#pin-layer">pinned to a place</a> in the scene, so they stay there as the camera passes. The gulls are moved on keyframes. A graphics card is best for this one.</p>
+
+<figure>
+  <video controls loop muted playsinline preload="none" poster="assets/samples/3d/lighthouse.webp" width="960" height="540" aria-label="A camera circles a small painted lighthouse on a rock, with the sun setting over a flat 2D sea behind it">
+    <source src="assets/samples/3d/lighthouse.mp4" type="video/mp4">
+  </video>
+  <figcaption>Lighthouse. Only the rock and what stands on it are 3D. <a href="assets/samples/3d/lighthouse.phx" download>Download Lighthouse (.phx)</a>, or <a href="assets/samples/3d/lighthouse-start.phx" download>the same scene with nothing painted yet (.phx)</a>.</figcaption>
+</figure>
+
+<p>Lighthouse is small enough to paint yourself. It has one model, about 600 broad strokes and two camera keyframes. Open the unpainted one and try it:</p>
+
+<ol>
+  <li>Click the <strong>Lighthouse</strong> layer and choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Paint...</span>. Turn on <strong>One object</strong>, so the red of a band stays off the white one.</li>
+  <li>Take a wide brush and cover the rock. Right-drag to turn to the next side, and go on until you are round. For the grass and the roofs, look from higher up.</li>
+  <li>Paint the bands, the lamp and the house with a smaller brush. Pick a darker, bluer color for the sides away from the sun, or press <kbd>T</kbd> to use the model's own colors.</li>
+  <li>Paint the doors and windows last, over the walls.</li>
+  <li>Close the window and play the movie. The camera goes round once in ten seconds, and the gaps you see are where to paint more.</li>
+</ol>
+
+<p>The sky, the sea and the beam of light are 2D. The camera circles the middle of the tower, so the lamp stays in one place on the stage and the beam needs no following. One layer of light is above the scene and one below, which makes the beam pass in front of the tower and then behind it.</p>
+
+<h2 id="painting">Painting</h2>
+
+<dl class="defs">
+  <dt>Brush</dt><dd><strong>Bristles</strong> has streaks in it, <strong>Flat</strong> is one even color, and <strong>Grass and fur</strong> makes strokes that stand off the surface. <kbd>[</kbd> and <kbd>]</kbd> change the size, and <kbd>Ctrl</kbd>-click takes a color from the picture.</dd>
+  <dt>Erase (<kbd>E</kbd>)</dt><dd>Rubs out whole strokes, the ones on top. <kbd>B</kbd> goes back to painting.</dd>
+  <dt>Model color (<kbd>T</kbd>)</dt><dd>Gives each stroke the model's own color, from its material or texture, at the spot where the stroke begins. The stroke keeps that one color to its end, so begin a new one where the color changes.</dd>
+  <dt>One object</dt><dd>Keeps each stroke to the object it begins on, so paint for a wall does not land on the roof in front of it.</dd>
+  <dt>Guide (<kbd>G</kbd>)</dt><dd>Shows or hides the model under the paint.</dd>
+  <dt>Materials (<kbd>Shift</kbd>+<kbd>G</kbd>)</dt><dd>Shows the model in its own colors and textures instead of plain clay.</dd>
+  <dt>From Camera (<kbd>C</kbd>)</dt><dd>Looks through the layer's camera on the current frame. The dimmed sides are outside the stage.</dd>
+  <dt>Set Camera (<kbd>K</kbd>)</dt><dd>Puts the camera where you are looking from, as a keyframe on the current frame.</dd>
+</dl>
+
+<p>Strokes are steps in the document's own history, so <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes them in either window.</p>
+
+<h2 id="model-materials">Showing the model</h2>
+
+<p>Under <strong>3D Scene</strong> on the Frame tab, <strong>Models</strong> says what shows of the layer's models themselves:</p>
+
+<dl class="defs">
+  <dt>Plain guide</dt><dd>Gray clay on the stage while you work, and nothing in the movie.</dd>
+  <dt>Guide with materials</dt><dd>Their own colors and textures on the stage, and nothing in the movie.</dd>
+  <dt>Drawn in the movie</dt><dd>Their colors and textures under the paint, in the movie too. Use it to fill the gaps between strokes, or for a model you want to paint only in part.</dd>
+</dl>
+
+<h2 id="camera">The 3D camera</h2>
+
+<p>With the scene's layer current, the Camera tool moves its 3D camera instead of the scene's 2D one: drag to go round the model, <kbd>Shift</kbd>-drag up or down to go nearer or farther, <kbd>Alt</kbd>-drag to slide the view, and <kbd>Ctrl</kbd>-drag to look round from where the camera stands. To fly through a scene, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>-drag: up goes forward the way the camera looks, down goes back, and left and right step sideways. It goes slower the closer you are to what is ahead. The Frame tab of the Properties panel has the exact numbers, with the view angle and roll. Through several tweened keyframes in a row the camera follows a smooth path, and each tween can have an ease.</p>
+
+<p>A tween with no ease starts and stops at once. Give the first one an ease in and the last an ease out, and leave those between without, or the camera slows down at every keyframe.</p>
+
+<p>Several scenes can be filmed as one. On the Frame tab, set <strong>Camera</strong> to another 3D scene's layer, and the current one moves with that layer's camera from then on. The layers still stack in timeline order, so nothing on one can be both in front of and behind something on the other. For that, put the models <a href="#several-models">in one scene</a>.</p>
+
+<p><strong>Haze</strong>, on the same tab, fades far paint toward a color. <strong>Half at</strong> is how far off things are half gone into it; 0 is clear air. <span class="menu-path">View &rsaquo; 3D Models</span> shows or hides the models on the stage.</p>
+
+<h2 id="several-models">Several models in one scene</h2>
+
+<p>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Add Model to Scene...</span>, or drop a glTF file on the window while the scene's layer is current. The model lands on whatever is in the middle of the camera's view. If it would be far too large or too small to see there, it is resized to fit. Models in one scene hide each other properly and share its camera, which scenes on separate layers can't do.</p>
+
+<p>To move a model, press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window and drag it along the ground. <kbd>Shift</kbd>-drag moves it up and down, and <kbd>Ctrl</kbd>-drag turns it. Its paint goes with it. The <strong>3D Models</strong> section on the Frame tab has the exact numbers for the model picked there, and <strong>Shown</strong> leaves a model and its paint out of the picture. Without keyframes of its own, a model stands in one place for the whole layer.</p>
+
+<h2 id="moving-models">Moving a model through the scene</h2>
+
+<ol>
+  <li>Go to the frame where the model sets off. In the Paint window, press <strong>Place</strong> and click the model, then press <strong>Key Model</strong> (<kbd>Shift</kbd>+<kbd>K</kbd>).</li>
+  <li>Go to a later frame and drag the model to where it should be by then. That makes a keyframe there.</li>
+  <li>Do the same on more frames to lead it round a bend. While Place is on, the Paint window draws its path, with a dot at each keyframe.</li>
+</ol>
+
+<p>The keyframes are on the scene's layer, but the camera and each model have their own. Moving a model leaves the camera's move as it is, and the other way round. In the <strong>3D Models</strong> section of the Frame tab:</p>
+
+<dl class="defs">
+  <dt>Keyframes</dt><dd>On for a model that has keyframes. Turn it off to take them all away and have the model stay where it is on this frame.</dd>
+  <dt>Add Key, Remove Key</dt><dd>Adds a keyframe for this model on the current frame, or takes it away.</dd>
+  <dt>Then</dt><dd>Whether the model moves to its next keyframe, or stays until then and jumps there. To have it wait on the way, give it two keyframes in the same place.</dd>
+  <dt>Ease</dt><dd>Below 0 it starts slowly, and above 0 it comes to a stop slowly.</dd>
+  <dt>Faces its way</dt><dd>Turns the model to face where it is going. <strong>Turn</strong> is added to that, so set it to 180 for a model that walks backward, or 90 for one that goes sideways.</dd>
+</dl>
+
+<h2 id="animated-models">Animated models</h2>
+
+<p>A model whose file has animation plays it, and the paint follows the surface as it moves and bends. You can paint on any frame: move the playhead, and the Paint window shows the model as it is there. In the <strong>3D Models</strong> section:</p>
+
+<dl class="defs">
+  <dt>Plays</dt><dd>Which of the file's animations plays, or None to have the model stand still.</dd>
+  <dt>From frame</dt><dd>The frame it begins on.</dd>
+  <dt>Speed</dt><dd>100% is as it was made. Below 0 it plays backward.</dd>
+  <dt>Loop</dt><dd>Begins again at the end instead of holding the last pose.</dd>
+  <dt>Switch Here</dt><dd>Plays something else from the current frame on, such as a walk that ends in a stand. Press it, then choose under <strong>Plays</strong>.</dd>
+  <dt>Blend</dt><dd>After a switch, how many frames it takes to go from the old animation into the new one. Both keep playing meanwhile, and the paint follows. 0 changes at once.</dd>
+  <dt>Keep in step</dt><dd>Lines up the steps of two animations that loop, such as a walk and a run. The new one begins on the step the old one is at, whatever foot its file starts on, and the pace changes smoothly while they blend. <strong>From frame</strong> is then not used. It is on for a new switch, and can't be chosen when the two move too differently, such as a walk and a stand.</dd>
+</dl>
+
+<h3 id="match-steps">Walking without sliding</h3>
+
+<p>A walk is usually made on the spot. When you key a model that plays one, <strong>Match steps to the ground</strong> comes on, and the model steps as far as it moves. Its feet stay where they come down, however you ease the move, and it stops walking when it stops moving. Leave <strong>Speed</strong> at 100% for a perfect match.</p>
+
+<p>When the model comes to a stop, use <strong>Switch Here</strong> to go into a stand, or it holds the middle of a step. The check box can't be used when an animation doesn't walk or loop, or already carries the model forward itself.</p>
+
+<h2 id="pin-layer">Pinning 2D art to a place</h2>
+
+<p>A layer of 2D art can be pinned to a place in a 3D scene: smoke to a chimney, a sign to a wall, a hat to a walking villager. It then moves and changes size with that place as the camera goes by, with no keyframes.</p>
+
+<ol>
+  <li>Go to a frame where the place is in view, and put the art where it belongs, at the size it should have there.</li>
+  <li>With the art's layer current, choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Pin Layer...</span>, then click the place in the scene.</li>
+</ol>
+
+<p>The art stays as it is on that frame and follows the place on all the others. Click a model that moves or is animated, and the art goes with that spot on its surface. Click where there is no model, and it is pinned to a point in the air, as far off as what the camera looks at. A ring on the stage marks the place while the layer is current. The layer's own animation goes on as before, on top of the pin.</p>
+
+<p>The <strong>Pin in 3D</strong> section on the Frame tab has the rest:</p>
+
+<dl class="defs">
+  <dt>Grows as it comes nearer</dt><dd>Changes the art's size with its distance from the camera. Turn it off for a label that should always be the same size.</dd>
+  <dt>Hides behind models</dt><dd>Fades the layer out as its place goes behind a model. The layer fades as a whole: it is not cut along the model's edge. Models count here even where they have no paint, so if art inside or behind one disappears, pin it to the surface in front or turn this off.</dd>
+  <dt>Move Pin...</dt><dd>Lets you click another place. The art stays where it is on the current frame.</dd>
+  <dt>Unpin</dt><dd>Takes the pin away. The art goes back to where it was drawn on the stage.</dd>
+</dl>
+
+<p>You can draw on a pinned layer on any frame it shows on. The art lands under the pointer and goes with the place from there. Brush, line and text sizes are the layer's own, so they look larger or smaller as the place comes nearer or goes farther. The ring at the pointer shows how wide the brush paints; to keep it the same size on screen, turn on <a href="drawing-tools.html">Size follows the camera</a> in the brush's properties.</p>
+
+<h2 id="files">Files, exports and limits</h2>
+
+<ul>
+  <li>Only a Phoenix document (.phx) keeps the scene and the pins in it. FLA and XFL files leave it out, and Phoenix says so before it saves one. SWF movies leave it out too, but art pinned in it still moves as it does here.</li>
+  <li>Images, image sequences, GIFs and video show the paint. An HTML5 page gets the layer as a picture for each frame, which makes a long shot large.</li>
+  <li>A face counts only from its front. Seen from behind it is not there, so you can look into a room or a sky dome from outside and paint its far wall. If the model's material is double-sided, each side takes paint of its own.</li>
+  <li>Of a glTF material, the base color and its texture are used (PNG or JPEG), and the colors of a model's points. Transparency, bumps, metal and shine are not, and neither are the file's lights.</li>
+  <li>A graphics card draws the paint quickly. Without one, and in the web editor, a scene with many strokes is slow.</li>
+</ul>
+
+</article>
+</main>
+</body>
+</html>
