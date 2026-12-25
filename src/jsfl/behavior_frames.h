@@ -3,12 +3,14 @@
 #include "behavior_engine.h"
 
 #include <functional>
+#include <utility>
 #include <string>
 #include <vector>
 
 namespace fla {
 
 class Document;
+class Element;
 class Layer;
 class Frame;
 class Symbol;
@@ -25,7 +27,7 @@ void runOf(const Layer& layer, const Frame& keyframe, size_t index, const std::s
 /// \a layer's keyframe holding \a frame, tweened there as a classic tween
 /// runs; false when that keyframe has no instance of \a symbol there.
 bool keyedOn(const Layer& layer, size_t index, const std::string& symbol, int frame, Transform& transform,
-    Keyed& keyed);
+    Keyed& keyed, double frameRate = 24.0);
 
 /// What \a instance's behaviors make of it on frame \a frame of its
 /// timeline, given its keyed transform there.
@@ -64,6 +66,16 @@ int lengthOf(const Symbol* symbol);
 /// change. Returns how many instances were baked (0: nothing to bake, and
 /// the layer is untouched).
 int bake(Engine& engine, Layer& layer, int first, int last, double frameRate, std::vector<std::string>* errors = nullptr);
+
+/// Bake to a Motion Path: the span holding \a frame, with one instance alone
+/// on it, becomes an object motion tween that moves, turns, scales and fades
+/// it as its behaviors do, and its behaviors are taken off. It has only the
+/// keys it takes to stay within \a tolerance (pixels, degrees and percent)
+/// on every frame, with curves between them, so the path can be edited.
+/// False, with \a problem saying why, when it can't be one: several copies,
+/// something else on the keyframe. \a pivotOf is createMotionTween's.
+bool bakeToMotion(Engine& engine, Layer& layer, int frame, double frameRate, double tolerance, std::string& problem,
+    const std::function<std::pair<double, double>(const Element&)>& pivotOf = nullptr);
 
 /// The frames of \a layer that instances with behaviors are on, as runs
 /// (first and last frame), joined where they touch.

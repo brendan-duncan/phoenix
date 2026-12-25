@@ -8,6 +8,11 @@ namespace fla {
 
 class Layer;
 class Shape;
+class Transform;
+
+/// Adds the lines of \a shape to \a lines as points, moved by \a to: its
+/// strokes, and the edges of its fills too unless \a strokesOnly.
+void flatten(const Shape& shape, const Transform& to, bool strokesOnly, std::vector<std::vector<Point>>& lines);
 
 /// A motion guide's path: the stroked lines of a guide layer's shapes,
 /// flattened and joined end to end, which a classic tween on a guided layer

@@ -41,6 +41,83 @@ double lineLength(const std::vector<Point>& line)
 
 } // namespace
 
+void flatten(const Shape& shape, const Transform& to, bool strokesOnly, std::vector<std::vector<Point>>& lines)
+{
+    for (const Edge* edge : shape.edges)
+    {
+        if (!edge || (edge->strokeStyle <= 0 && (strokesOnly || (edge->fillStyle0 <= 0 && edge->fillStyle1 <= 0))))
+            continue;
+        for (const Path* path : edge->paths)
+        {
+            if (!path)
+                continue;
+            std::vector<Point> line;
+            Point pen;
+            for (const PathSegment* segment : path->segments)
+            {
+                if (!segment)
+                    continue;
+                const std::vector<Point>& p = segment->points;
+                switch (segment->command)
+                {
+                case PathSegment::Command::Move:
+                    if (line.size() > 1)
+                        lines.push_back(line);
+                    line.clear();
+                    if (!p.empty())
+                    {
+                        pen = p[0];
+                        line.push_back(place(to, pen));
+                    }
+                    break;
+                case PathSegment::Command::Line:
+                    if (!p.empty())
+                    {
+                        pen = p[0];
+                        line.push_back(place(to, pen));
+                    }
+                    break;
+                case PathSegment::Command::Quad:
+                    if (p.size() >= 2)
+                    {
+                        for (int step = 1; step <= kSteps; ++step)
+                        {
+                            const double s = static_cast<double>(step) / kSteps;
+                            const double u = 1.0 - s;
+                            const Point q(u * u * pen.x + 2.0 * u * s * p[0].x + s * s * p[1].x,
+                                u * u * pen.y + 2.0 * u * s * p[0].y + s * s * p[1].y);
+                            line.push_back(place(to, q));
+                        }
+                        pen = p[1];
+                    }
+                    break;
+                case PathSegment::Command::Cubic:
+                    if (p.size() >= 3)
+                    {
+                        for (int step = 1; step <= kSteps; ++step)
+                        {
+                            const double s = static_cast<double>(step) / kSteps;
+                            const double u = 1.0 - s;
+                            const Point q(
+                                u * u * u * pen.x + 3.0 * u * u * s * p[0].x + 3.0 * u * s * s * p[1].x + s * s * s * p[2].x,
+                                u * u * u * pen.y + 3.0 * u * u * s * p[0].y + 3.0 * u * s * s * p[1].y + s * s * s * p[2].y);
+                            line.push_back(place(to, q));
+                        }
+                        pen = p[2];
+                    }
+                    break;
+                case PathSegment::Command::Close:
+                    if (!line.empty())
+                        line.push_back(line.front());
+                    break;
+                }
+            }
+            if (line.size() > 1)
+                lines.push_back(line);
+        }
+    }
+}
+
 void GuidePath::build(const std::vector<const Shape*>& shapes)
 {
     std::vector<std::vector<Point>> lines;
@@ -48,79 +125,7 @@ void GuidePath::build(const std::vector<const Shape*>& shapes)
     {
         if (!shape)
             continue;
-        for (const Edge* edge : shape->edges)
-        {
-            if (!edge || edge->strokeStyle <= 0)
-                continue;
-            for (const Path* path : edge->paths)
-            {
-                if (!path)
-                    continue;
-                std::vector<Point> line;
-                Point pen;
-                for (const PathSegment* segment : path->segments)
-                {
-                    if (!segment)
-                        continue;
-                    const std::vector<Point>& p = segment->points;
-                    switch (segment->command)
-                    {
-                    case PathSegment::Command::Move:
-                        if (line.size() > 1)
-                            lines.push_back(line);
-                        line.clear();
-                        if (!p.empty())
-                        {
-                            pen = p[0];
-                            line.push_back(place(shape->transform, pen));
-                        }
-                        break;
-                    case PathSegment::Command::Line:
-                        if (!p.empty())
-                        {
-                            pen = p[0];
-                            line.push_back(place(shape->transform, pen));
-                        }
-                        break;
-                    case PathSegment::Command::Quad:
-                        if (p.size() >= 2)
-                        {
-                            for (int step = 1; step <= kSteps; ++step)
-                            {
-                                const double s = static_cast<double>(step) / kSteps;
-                                const double u = 1.0 - s;
-                                const Point q(u * u * pen.x + 2.0 * u * s * p[0].x + s * s * p[1].x,
-                                    u * u * pen.y + 2.0 * u * s * p[0].y + s * s * p[1].y);
-                                line.push_back(place(shape->transform, q));
-                            }
-                            pen = p[1];
-                        }
-                        break;
-                    case PathSegment::Command::Cubic:
-                        if (p.size() >= 3)
-                        {
-                            for (int step = 1; step <= kSteps; ++step)
-                            {
-                                const double s = static_cast<double>(step) / kSteps;
-                                const double u = 1.0 - s;
-                                const Point q(
-                                    u * u * u * pen.x + 3.0 * u * u * s * p[0].x + 3.0 * u * s * s * p[1].x + s * s * s * p[2].x,
-                                    u * u * u * pen.y + 3.0 * u * u * s * p[0].y + 3.0 * u * s * s * p[1].y + s * s * s * p[2].y);
-                                line.push_back(place(shape->transform, q));
-                            }
-                            pen = p[2];
-                        }
-                        break;
-                    case PathSegment::Command::Close:
-                        if (!line.empty())
-                            line.push_back(line.front());
-                        break;
-                    }
-                }
-                if (line.size() > 1)
-                    lines.push_back(line);
-            }
-        }
+        flatten(*shape, shape->transform, true, lines);
     }
     build(std::move(lines));
 }

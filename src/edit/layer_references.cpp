@@ -26,7 +26,8 @@ const char* const kJointPatch = "phoenixJointPatch";
 const char* const kStacks[] = {"phoenixBehaviors", "phoenixEffects", "phoenixShapeOperators",
     "phoenixTextAnimators", "phoenixAdjustments"};
 
-/// The links and the displacement map in one entry of a stack.
+/// The links and the layer named (a displacement map, the surfaces things
+/// bounce off) in one entry of a stack.
 bool renameIn(behaviors::Applied& entry, const Renamed& renamed)
 {
     bool any = false;
@@ -52,7 +53,7 @@ bool renameIn(behaviors::Applied& entry, const Renamed& renamed)
         value = behaviors::encode(link);
         any = true;
     }
-    const auto map = entry.type == "displace" ? entry.params.find("layer") : entry.params.end();
+    const auto map = entry.type == "displace" || entry.type == "collide" ? entry.params.find("layer") : entry.params.end();
     if (map == entry.params.end())
         return any;
     if (!entry.keyed("layer"))

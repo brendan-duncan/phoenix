@@ -10,6 +10,10 @@
 #include "../src/jsfl/behavior_engine.h"
 #include "../src/jsfl/behavior_frames.h"
 #include "../src/edit/guide_path.h"
+#include "../src/edit/life_curve.h"
+#include "../src/edit/physics.h"
+#include "../src/edit/timeline_edit.h"
+#include "../src/data/edge.h"
 #include "../src/edit/shape_operators.h"
 #include "../src/edit/text_animators.h"
 #include "../src/edit/adjustments.h"
@@ -604,6 +608,94 @@ TEST(behaviors_particles_are_born_live_and_die_by_the_clock)
     particles.params["emitFor"] = "0.5";
     CHECK(engine.evaluate({particles}, still(72)).empty());
     CHECK(!engine.evaluate({particles}, still(12)).empty());
+}
+
+TEST(behaviors_life_curves_and_gradients_read_back)
+{
+    const std::vector<CurvePoint> curve = curveOf("0,0 0.5,1 1,0");
+    CHECK(curve.size() == 3 && curveText(curve) == "0,0 0.5,1 1,0");
+    CHECK(near(curveAt(curve, 0.5), 1.0) && near(curveAt(curve, 0.0), 0.0) && near(curveAt(curve, 0.25), curveAt(curve, 0.75)));
+    for (int i = 0; i <= 100; ++i)
+        CHECK(curveAt(curve, i / 100.0) >= 0.0 && curveAt(curve, i / 100.0) <= 1.0);
+    // In order whatever order they are written in, held past the ends.
+    CHECK(near(curveAt(curveOf("0.8,0.2 0.2,0.6"), 0.0), 0.6) && near(curveAt(curveOf("0.8,0.2 0.2,0.6"), 1.0), 0.2));
+    CHECK(curveOf("").empty() && curveOf("nonsense").empty());
+    const std::vector<GradientStop> stops = gradientOf("0:#000000 0.5:#FF0000 1:#0000FF");
+    CHECK(stops.size() == 3 && gradientText(stops) == "0:#000000 0.5:#FF0000 1:#0000FF");
+    CHECK(colorText(gradientAt(stops, 0.25)) == "#800000" && colorText(gradientAt(stops, 2.0)) == "#0000FF");
+    // Kept in an instance's attribute and keyed like any setting.
+    Applied applied;
+    applied.type = "particles";
+    applied.params["sizeCurve"] = "0,0 0.5,1 1,0";
+    applied.params["colors"] = gradientText(stops);
+    CHECK(decode(encode({applied})).front() == applied);
+    applied.setKey("sizeCurve", 0, "0,1 1,0");
+    applied.setKey("sizeCurve", 10, "0,0 1,1");
+    CHECK(decode(encode({applied})).front().valueAt("sizeCurve", 10, "") == "0,0 1,1");
+}
+
+TEST(behaviors_particles_follow_curves_burst_and_draw_ribbons)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    std::string error;
+    Applied one = engine.defaults("particles", 4);
+    // A single particle, straight down, landing 100 below after a second.
+    one.params["rate"] = "1";
+    one.params["emitFor"] = "0.5";
+    one.params["life"] = "2";
+    one.params["direction"] = "90";
+    one.params["spread"] = one.params["speedRandom"] = one.params["sizeRandom"] = one.params["gravity"] = "0";
+    one.params["speed"] = "100";
+    Applied shaped = one;
+    shaped.params["sizeCurve"] = "0,0 0.5,1 1,0";
+    shaped.params["opacityCurve"] = "0,0.2 1,0.2";
+    shaped.params["colors"] = "0:#000000 0.5:#FF0000 1:#0000FF";
+    const Copies middle = engine.evaluate({shaped}, still(24), &error);
+    CHECK(error.empty() && middle.size() == 1);
+    CHECK(near(middle.front().scaleX, 1.0, 1e-6) && near(middle.front().alpha, 0.2, 1e-6));
+    CHECK(middle.front().tint == 1.0 && middle.front().tintColor[0] == 255 && middle.front().tintColor[2] == 0);
+
+    Applied splash = one;
+    splash.params["burst"] = "On impact";
+    splash.params["burstFloor"] = "100";
+    splash.params["burstCount"] = "6";
+    CHECK(engine.evaluate({splash}, still(23), &error).size() == 1);
+    const Copies burst = engine.evaluate({splash}, still(28), &error);
+    CHECK(error.empty() && burst.size() == 6);
+    for (const Delta& drop : burst)
+        CHECK(drop.y < 100.0 && drop.y > 60.0);
+    // Over half a second later, and the same when gone back to.
+    CHECK(engine.evaluate({splash}, still(40)).empty());
+    CHECK(near(engine.evaluate({splash}, still(28)).back().x, burst.back().x));
+    // At its death instead: nothing on the way down.
+    splash.params["burst"] = "At death";
+    CHECK(engine.evaluate({splash}, still(28)).size() == 1);
+    CHECK(engine.evaluate({splash}, still(50)).size() == 6);
+
+    Applied ribbon = one;
+    ribbon.params["draw"] = "Ribbons";
+    ribbon.params["ribbonLength"] = "0.5";
+    ribbon.params["ribbonSegments"] = "5";
+    ribbon.params["ribbonSource"] = "10";
+    const Copies joined = engine.evaluate({ribbon}, still(24), &error);
+    CHECK(error.empty() && joined.size() == 5);
+    // Fifty pixels of it, from 50 to 100 down, end to end.
+    CHECK(near(joined.front().y, 55.0, 1e-6) && near(joined.back().y, 95.0, 1e-6));
+    CHECK(near(joined.front().rotation, 90.0, 1e-6) && near(joined.front().scaleX, 1.1, 1e-6));
+    CHECK(joined.front().scaleY < joined.back().scaleY);
+    // The tail runs in after the particle dies.
+    CHECK(engine.evaluate({ribbon}, still(54)).size() == 5 && engine.evaluate({ribbon}, still(61)).empty());
+
+    // Left behind as the instance moves: the oldest stays where it was let go.
+    Applied left = one;
+    left.params["leave"] = "true";
+    left.params["speed"] = "0";
+    Moment moving = still(24);
+    moving.keyed.x = 240.0;
+    moving.keyedAt = [](int at, Keyed& value) { value.x = at * 10.0; return true; };
+    const Copies behind = engine.evaluate({left}, moving, &error);
+    CHECK(behind.size() == 1 && near(behind.front().x, -240.0));
 }
 
 TEST(shape_operators_offset_round_bloat_and_repeat)
@@ -1859,6 +1951,233 @@ TEST(motion_cloners_fields_inertia_and_particles_are_seekable)
     CHECK(atStart.front().tint == 1 && atStart.front().hold >= 0);
     engine.evaluate({sparks}, still(120));
     CHECK(near(engine.evaluate({sparks}, still(0)).front().x, atStart.front().x));
+}
+
+namespace {
+
+/// A line across from \a a to \a b, drawn as a stroke on a keyframe.
+void drawLine(fla::Frame& frame, fla::Point a, fla::Point b)
+{
+    auto* shape = new fla::Shape(&frame);
+    auto* edge = new fla::Edge(shape);
+    edge->strokeStyle = 1;
+    auto* path = new fla::Path(edge);
+    auto* move = new fla::PathSegment(fla::PathSegment::Command::Move, {a}, path);
+    auto* line = new fla::PathSegment(fla::PathSegment::Command::Line, {b}, path);
+    path->segments = {move, line};
+    edge->paths.push_back(path);
+    shape->edges.push_back(edge);
+    frame.elements.push_back(shape);
+}
+
+fla::Frame* spanOf(fla::Layer& layer, int index, int duration)
+{
+    auto* frame = new fla::Frame(&layer);
+    frame->index = index;
+    frame->duration = duration;
+    layer.frames.push_back(frame);
+    return frame;
+}
+
+} // namespace
+
+TEST(physics_throws_bounce_rest_and_ride_moving_lines)
+{
+    using namespace fla::physics;
+    const Lines floor = {{fla::Point(-1000, 100), fla::Point(1000, 100)}};
+    const auto still = [&](int) { return &floor; };
+    Throw ball;
+    ball.radius = 10.0;
+    ball.gravity = 800.0;
+    ball.bounce = 0.5;
+    // Falls as a throw does until it touches, then never goes through.
+    CHECK(near(thrown(ball, 6, 24.0, still).y, 0.5 * 800.0 * 0.25 * 0.25, 1e-6));
+    double highest = 1000.0;
+    for (int f = 0; f <= 240; ++f)
+    {
+        const Thrown now = thrown(ball, f, 24.0, still);
+        CHECK(now.y <= 90.0 + 1e-6);
+        if (f > 12 && f < 24)
+            highest = std::min(highest, now.y);
+    }
+    // Half its speed back is a quarter of its height: 90 down, 22.5 up.
+    CHECK(near(highest, 90.0 - 22.5, 3.0));
+    const Thrown rest = thrown(ball, 240, 24.0, still);
+    CHECK(near(rest.y, 90.0, 0.01) && near(rest.vy, 0.0, 0.01) && rest.hits >= 2);
+    // Very fast at a thin line: still stopped by it.
+    Throw fast = ball;
+    fast.vy = 5000.0;
+    CHECK(thrown(fast, 24, 24.0, still).y <= 90.0 + 1e-6);
+    // Rolling, a ball turns by as far as it goes once it has grip.
+    Throw roll = ball;
+    roll.y = 90.0;
+    roll.vx = 100.0;
+    roll.friction = 1.0;
+    const Thrown a = thrown(roll, 48, 24.0, still);
+    const Thrown b = thrown(roll, 72, 24.0, still);
+    CHECK(b.x > a.x && near((b.rotation - a.rotation) * 3.14159265 / 180.0 * 10.0, b.x - a.x, 0.5));
+    // A lift carries it up, and a belt moving along drags it with it.
+    std::vector<Lines> lift;
+    for (int f = 0; f <= 48; ++f)
+        lift.push_back({{fla::Point(-1000 + f * 2.0, 100.0 - f), fla::Point(1000 + f * 2.0, 100.0 - f)}});
+    Throw box = ball;
+    box.y = 90.0;
+    box.roll = false;
+    box.friction = 1.0;
+    const Thrown carried = thrown(box, 48, 24.0, [&](int f) { return &lift[static_cast<size_t>(f)]; });
+    CHECK(near(carried.y, 90.0 - 48.0, 1.0) && carried.x > 80.0);
+    // Nothing to hit: it falls on.
+    CHECK(thrown(ball, 48, 24.0, nullptr).y > 1000.0);
+}
+
+TEST(physics_chains_hang_swing_and_keep_their_limits)
+{
+    using namespace fla::physics;
+    Chain chain;
+    chain.links = 6;
+    chain.length = 20.0;
+    std::vector<ChainFrame> frames(1);
+    const std::vector<fla::Point> hanging = chained(chain, frames, 24.0);
+    CHECK(hanging.size() == 7 && near(hanging.back().y, 120.0, 0.01) && near(hanging.back().x, 0.0, 0.01));
+    // Moved across, the tip lags; long after, it hangs again.
+    for (int f = 1; f <= 6; ++f)
+        frames.push_back({f * 20.0, 0.0});
+    const std::vector<fla::Point> swinging = chained(chain, frames, 24.0);
+    CHECK(swinging.back().x < 115.0 && near(swinging.front().x, 120.0));
+    for (size_t i = 1; i < swinging.size(); ++i)
+        CHECK(near(std::hypot(swinging[i].x - swinging[i - 1].x, swinging[i].y - swinging[i - 1].y), 20.0, 1e-6));
+    for (int f = 0; f < 240; ++f)
+        frames.push_back({120.0, 0.0});
+    CHECK(near(chained(chain, frames, 24.0).back().x, 120.0, 3.0));
+    // Held out sideways, no joint bends further than its limit.
+    chain.rooted = true;
+    chain.direction = 0.0;
+    chain.rootLimit = 5.0;
+    chain.tipLimit = 15.0;
+    const std::vector<fla::Point> stiff = chained(chain, {ChainFrame()}, 24.0);
+    double last = 0.0;
+    for (size_t i = 1; i < stiff.size(); ++i)
+    {
+        const double angle = std::atan2(stiff[i].y - stiff[i - 1].y, stiff[i].x - stiff[i - 1].x) * 180.0 / 3.14159265358979;
+        CHECK(std::fabs(angle - last) <= 5.0 + 2.0 * (i - 1) + 0.01);
+        last = angle;
+    }
+    CHECK(last > 30.0);
+    // Held at both ends it reaches from one to the other.
+    ChainFrame held;
+    held.held = true;
+    held.endX = 80.0;
+    const std::vector<fla::Point> bridge = chained(Chain{6, 20.0}, {held}, 24.0);
+    CHECK(near(bridge.back().x, 80.0) && near(bridge.back().y, 0.0) && bridge[3].y > 30.0);
+}
+
+TEST(behaviors_collide_with_a_layer_that_moves)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    fla::Timeline timeline(nullptr);
+    auto* hill = new fla::Layer(&timeline);
+    hill->name = "Hill";
+    drawLine(*spanOf(*hill, 0, 200), fla::Point(-500, 100), fla::Point(500, 100));
+    auto* balls = new fla::Layer(&timeline);
+    balls->name = "Ball";
+    fla::Frame* span = spanOf(*balls, 0, 200);
+    auto* ball = new fla::SymbolInstance(span);
+    ball->libraryItemName = "Ball";
+    span->elements.push_back(ball);
+    timeline.layers = {hill, balls};
+    Applied collide = engine.defaults("collide", 1);
+    collide.params["layer"] = "Hill";
+    collide.params["speed"] = "0";
+    collide.params["radius"] = "10";
+    ball->extraAttributes = withBehaviors(*ball, {collide});
+    std::string error;
+    const Copies resting = evaluateOn(engine, *ball, fla::Transform(), 150, 24.0, &error);
+    CHECK(error.empty() && resting.size() == 1 && near(resting.front().y, 90.0, 0.05));
+    // The same whichever frame was asked for before.
+    evaluateOn(engine, *ball, fla::Transform(), 20, 24.0);
+    CHECK(near(evaluateOn(engine, *ball, fla::Transform(), 150, 24.0).front().y, resting.front().y));
+    // The lines of a symbol the layer places, moved by a behavior of its own.
+    fla::Symbol platform(nullptr);
+    platform.timelines.push_back(new fla::Timeline(&platform));
+    auto* inside = new fla::Layer(platform.timelines.front());
+    platform.timelines.front()->layers.push_back(inside);
+    drawLine(*spanOf(*inside, 0, 1), fla::Point(-200, 0), fla::Point(200, 0));
+    fla::Frame* place = hill->frames.front();
+    for (fla::Element* element : place->elements)
+        delete element;
+    place->elements.clear();
+    auto* lift = new fla::SymbolInstance(place);
+    lift->symbol = &platform;
+    lift->libraryItemName = "Platform";
+    lift->transform.ty = 100.0;
+    place->elements.push_back(lift);
+    CHECK(near(evaluateOn(engine, *ball, fla::Transform(), 150, 24.0).front().y, 90.0, 0.05));
+    Applied sway = engine.defaults("oscillate", 1);
+    sway.params["motion"] = "Up and down";
+    sway.params["amount"] = "30";
+    sway.params["period"] = "4";
+    lift->extraAttributes = withBehaviors(*lift, {sway});
+    const double lifted = evaluateOn(engine, *lift, lift->transform, 150, 24.0).front().y;
+    CHECK(std::fabs(lifted) > 5.0);
+    CHECK(near(evaluateOn(engine, *ball, fla::Transform(), 150, 24.0).front().y, 90.0 + lifted, 1.5));
+    // A layer that isn't there is said, and it falls.
+    collide.params["layer"] = "Nowhere";
+    ball->extraAttributes = withBehaviors(*ball, {collide});
+    CHECK(evaluateOn(engine, *ball, fla::Transform(), 150, 24.0, &error).front().y > 1000.0);
+    CHECK(error.find("Nowhere") != std::string::npos);
+}
+
+TEST(behaviors_bake_to_an_editable_motion_path)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    fla::Timeline timeline(nullptr);
+    auto* layer = new fla::Layer(&timeline);
+    timeline.layers = {layer};
+    fla::Frame* span = spanOf(*layer, 0, 60);
+    auto* ball = new fla::SymbolInstance(span);
+    ball->libraryItemName = "Ball";
+    ball->transform = fla::Transform(1.5, 0.0, 0.0, 1.5, 40.0, 30.0);
+    ball->transformationPoint = fla::Point(7.0, 9.0);
+    span->elements.push_back(ball);
+    Applied bounce = engine.defaults("ballistic", 1);
+    Applied spin = engine.defaults("spin", 1);
+    Applied fade = engine.defaults("fade", 1);
+    std::vector<Applied> list = {bounce, spin};
+    if (engine.find("fade"))
+        list.push_back(fade);
+    ball->extraAttributes = withBehaviors(*ball, list);
+    std::vector<fla::Point> places;
+    const fla::Transform stored = ball->transform;
+    for (int f = 0; f < 60; ++f)
+    {
+        const fla::Transform t = apply(stored, ball->transformationPoint, evaluateOn(engine, *ball, stored, f, 24.0).front());
+        places.emplace_back(t.m11 * 7.0 + t.m21 * 9.0 + t.tx, t.m12 * 7.0 + t.m22 * 9.0 + t.ty);
+    }
+    std::string problem;
+    CHECK(bakeToMotion(engine, *layer, 0, 24.0, 0.5, problem) && problem.empty());
+    CHECK(!any(*ball) && fla::timeline::motionOf(*span) != nullptr);
+    const std::string xml = *fla::timeline::motionOf(*span);
+    fla::MotionObject motion;
+    CHECK(motion.parse(xml));
+    for (int f = 0; f < 60; ++f)
+    {
+        const fla::Transform t = fla::applyMotion(ball->transform, ball->transformationPoint, motion.at(0, 24.0), motion.at(f, 24.0));
+        CHECK(near(t.m11 * 7.0 + t.m21 * 9.0 + t.tx, places[f].x, 0.6));
+        CHECK(near(t.m12 * 7.0 + t.m22 * 9.0 + t.ty, places[f].y, 0.6));
+    }
+    // A handful of points, across and down at the same times.
+    const auto x = fla::motion::keysOf(xml, "Motion_X");
+    const auto y = fla::motion::keysOf(xml, "Motion_Y");
+    CHECK(x.size() == y.size() && x.size() >= 3 && x.size() < 20);
+    // Behaviors see the motion a tween gives as keyed motion.
+    fla::Transform ignored;
+    Keyed keyed;
+    CHECK(keyedOn(*layer, 0, "Ball", 30, ignored, keyed, 24.0) && near(keyed.x, places[30].x, 0.6));
+    // Copies can't be one path: said, and left alone.
+    ball->extraAttributes = withBehaviors(*ball, {engine.defaults("circle", 1)});
+    CHECK(!bakeToMotion(engine, *layer, 0, 24.0, 0.5, problem) && !problem.empty() && any(*ball));
 }
 
 TEST(motion_curves_retime_and_format_data)

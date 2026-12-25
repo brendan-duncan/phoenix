@@ -84,6 +84,8 @@ set(PHOENIX_CORE_SOURCES
     edit/frame_sound.cpp
     edit/function_curves.cpp
     edit/guide_path.cpp
+    edit/life_curve.cpp
+    edit/physics.cpp
     edit/image_blur.cpp
     edit/layer_commands.cpp
     edit/layer_references.cpp

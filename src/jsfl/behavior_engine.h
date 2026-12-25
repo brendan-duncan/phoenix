@@ -2,6 +2,7 @@
 
 #include "../edit/behaviors.h"
 #include "../edit/guide_path.h"
+#include "../edit/physics.h"
 
 #include <functional>
 #include <memory>
@@ -50,6 +51,10 @@ struct Moment
     /// The transform the layers it is parented to give it on a frame (a, b,
     /// c, d, tx, ty); false when it has none to say.
     std::function<bool(int frame, double matrix[6])> parentAt;
+    /// The lines drawn on the layer \a name on \a frame, in the same space as
+    /// the instance's place; null when there is no such layer or it is the
+    /// instance's own. Good until the moment is done with.
+    std::function<const physics::Lines*(const std::string& name, int frame)> lines;
 };
 
 /// Runs behaviors: JavaScript files of the form
@@ -77,7 +82,13 @@ struct Moment
 /// (0 to 1) and as its wave over the frame (-1 to 1); ctx.control(holder, name)
 /// reads a control on another instance: a number for a slider or an
 /// angle, {x, y} for a point, "#RRGGBB" for a color, true or false for a
-/// checkbox.
+/// checkbox. A "curve" or "gradient" setting is text to give
+/// ctx.curve(text, at) (0 to 1) or ctx.gradient(text, at) ("#RRGGBB"), \a at
+/// being 0 to 1; empty when it is off.
+/// ctx.collide(settings) and ctx.chain(settings, frames) run the
+/// simulations of physics.h: a round body thrown among the lines of a layer
+/// (settings.layer, from settings.from to the frame shown), and links hanging
+/// from an anchor given frame by frame.
 /// Every call has a time limit; nothing reaches files, the clock or the
 /// document, so a frame always comes out the same. The built-in
 /// behaviors are written the same way.

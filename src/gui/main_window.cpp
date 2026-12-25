@@ -2550,6 +2550,7 @@ void MainWindow::createPanels()
             return texts;
         };
         links.bake = [this]() { bakeSelectedBehaviors(); };
+        links.bakeMotion = [this]() { bakeSelectedToMotionPath(); };
         links.openScript = [this](const QString& path) { openScriptEditor(path); };
         links.objectNames = [this]() {
             QStringList names;
@@ -4274,6 +4275,20 @@ void MainWindow::createShapeTween()
     });
 }
 
+/// Where \a element's transformation point sits in what it draws, 0 to 1
+/// across and down, which a motion tween keeps.
+static std::pair<double, double> pivotIn(PhoenixView* view, const fla::Element& element)
+{
+    const QRectF bounds = view ? view->elementBounds(&element) : QRectF();
+    if (!bounds.isValid() || bounds.width() <= 0.0 || bounds.height() <= 0.0)
+        return std::make_pair(0.5, 0.5);
+    const fla::Transform& t = element.transform;
+    const fla::Point& p = element.transformationPoint;
+    const double x = t.m11 * p.x + t.m21 * p.y + t.tx;
+    const double y = t.m12 * p.x + t.m22 * p.y + t.ty;
+    return std::make_pair((x - bounds.left()) / bounds.width(), (y - bounds.top()) / bounds.height());
+}
+
 void MainWindow::createMotionTween()
 {
     const double rate = _flaDocument && _flaDocument->document && _flaDocument->document->frameRate > 0.0
@@ -4282,16 +4297,7 @@ void MainWindow::createMotionTween()
     editFrames("Create Motion Tween", [rate, view](fla::Layer& layer, int first, int last, std::vector<fla::Frame*>&) {
         // Where the transformation point sits in the object, which the
         // tween keeps.
-        const auto pivotOf = [view](const fla::Element& element) {
-            const QRectF bounds = view ? view->elementBounds(&element) : QRectF();
-            if (!bounds.isValid() || bounds.width() <= 0.0 || bounds.height() <= 0.0)
-                return std::make_pair(0.5, 0.5);
-            const fla::Transform& t = element.transform;
-            const fla::Point& p = element.transformationPoint;
-            const double x = t.m11 * p.x + t.m21 * p.y + t.tx;
-            const double y = t.m12 * p.x + t.m22 * p.y + t.ty;
-            return std::make_pair((x - bounds.left()) / bounds.width(), (y - bounds.top()) / bounds.height());
-        };
+        const auto pivotOf = [view](const fla::Element& element) { return pivotIn(view, element); };
         for (int index = first; index <= last; ++index)
             fla::timeline::createMotionTween(layer, index, rate, pivotOf);
     });
@@ -6324,6 +6330,62 @@ void MainWindow::bakeSelectedBehaviors()
         _timelineView->refreshFrames();
 }
 
+void MainWindow::bakeSelectedToMotionPath()
+{
+    if (!_flaDocument || !_flaDocument->document)
+        return;
+    const double rate = _flaDocument->document->frameRate;
+    std::vector<std::pair<fla::Layer*, int>> spans;
+    std::vector<fla::Layer*> layers;
+    for (fla::DOMElement* selected : _selection.elements())
+    {
+        auto* instance = dynamic_cast<fla::SymbolInstance*>(selected);
+        auto* frame = instance && fla::behaviors::any(*instance) ? dynamic_cast<fla::Frame*>(instance->parent) : nullptr;
+        auto* layer = frame ? dynamic_cast<fla::Layer*>(frame->parent) : nullptr;
+        if (!layer || layer->isLocked())
+            continue;
+        spans.push_back({layer, frame->index});
+        if (std::find(layers.begin(), layers.end(), layer) == layers.end())
+            layers.push_back(layer);
+    }
+    if (spans.empty())
+    {
+        statusBar()->showMessage("Select a symbol instance with behaviors to bake them to a motion path.", 3000);
+        return;
+    }
+    auto problem = std::make_shared<std::string>();
+    PhoenixView* view = _phoenixView;
+    _selection.clear();
+    auto* command = new fla::EditFramesCommand(layers, "Bake to Motion Path", [spans, rate, problem, view](std::vector<fla::Frame*>&) {
+        for (const auto& [layer, index] : spans)
+        {
+            std::string said;
+            if (!fla::behaviors::bakeToMotion(BehaviorLibrary::instance().engine(), *layer, index, rate, 0.5, said,
+                    [view](const fla::Element& element) { return pivotIn(view, element); }))
+                *problem = said;
+        }
+    });
+    command->redo();
+    const bool changed = command->changedAnything();
+    command->undo();
+    if (changed)
+    {
+        _editContext.commandStack().push(fla::CommandPtr(command));
+        _editContext.commandStack().breakMergeChain();
+    }
+    else
+        delete command;
+    if (!problem->empty())
+        modal::information(this, "Bake to Motion Path", QString::fromStdString(*problem));
+    if (_phoenixView)
+    {
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+    }
+    if (_timelineView)
+        _timelineView->refreshFrames();
+}
+
 std::vector<fla::StaticText*> MainWindow::bakedText(const fla::StaticText& text, int at)
 {
     std::vector<fla::StaticText*> made;
@@ -7852,6 +7914,9 @@ void MainWindow::setupMenus()
     QAction* bakeBehaviorsAction = editTimelineMenu->addAction("&Bake Behaviors to Keyframes");
     bakeBehaviorsAction->setStatusTip("Leave the selected frames' behaviors as keyframes, a keyframe a frame, their copies as instances");
     connect(bakeBehaviorsAction, &QAction::triggered, this, &MainWindow::bakeBehaviors);
+    QAction* bakeMotionAction = editTimelineMenu->addAction("Bake Behaviors to Motion &Path");
+    bakeMotionAction->setStatusTip("Leave the selected instance's behaviors as a motion tween with a path to edit");
+    connect(bakeMotionAction, &QAction::triggered, this, &MainWindow::bakeSelectedToMotionPath);
     editMenu->addSeparator();
     editMenu->addMenu(editTimelineMenu);
 

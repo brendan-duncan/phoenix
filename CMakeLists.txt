@@ -246,6 +246,7 @@ set(HEADERS
     src/gui/movie_explorer.h
     src/gui/envelope_dialog.h
     src/gui/sound_timing_dialogs.h
+    src/gui/life_curve_editor.h
     src/gui/ease_curve_dialog.h
     src/gui/file_association.h
     src/gui/color_panel.h
@@ -401,6 +402,8 @@ set(HEADERS
     src/edit/command.h
     src/edit/guide_command.h
     src/edit/guide_path.h
+    src/edit/life_curve.h
+    src/edit/physics.h
     src/edit/command_stack.h
     src/edit/edit_context.h
     src/edit/new_document.h
@@ -596,6 +599,7 @@ set(SOURCES
     src/gui/movie_explorer.cpp
     src/gui/envelope_dialog.cpp
     src/gui/sound_timing_dialogs.cpp
+    src/gui/life_curve_editor.cpp
     src/gui/ease_curve_dialog.cpp
     src/gui/file_association.cpp
     src/gui/crash_dump.cpp

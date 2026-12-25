@@ -79,6 +79,8 @@
     <tr><td>Speed Lines</td><td class="wrap">Draw a horizontal slash with its left end at the symbol's registration point. Place the instance at the center of the burst. Increase <b>Clear radius</b> to keep lines off the subject.</td></tr>
     <tr><td>Ink Ribbon</td><td class="wrap">Join copies of a horizontal mark into a waving strip. Set <b>Source length</b> to the mark's width in pixels to avoid gaps. Use the end offsets or choose a named end instance. Switch <b>Motion</b> from Fabric to Electric for a flickering arc.</td></tr>
     <tr><td>Throw and Bounce</td><td class="wrap">Launch the instance from its keyed position. A negative <b>Down</b> speed throws it upward. Set <b>Floor below start</b> to the distance to the floor and lower <b>Bounce</b> to make it settle faster.</td></tr>
+    <tr><td>Collide with Drawing</td><td class="wrap">Throws the instance to fall, bounce and roll on whatever is drawn on another layer, such as hills, stairs or a bowl. Lines that move, by a tween, a parent or a behavior of their own, carry it and knock it. Set <b>Radius</b> to the size of the drawing. Put it after a Repeat behavior to drop many at once; the copies don't hit each other.</td></tr>
+    <tr><td>Chain</td><td class="wrap">Repeats one link as a chain, rope, tail or lock of hair that hangs from the instance and swings as it moves. Add wind and gusts, stiffen it, or limit how far each link bends. Name another instance in <b>Far end on</b> to string it between the two.</td></tr>
     <tr><td>Inertial Swing</td><td class="wrap">Swing a hanging object as its keyed motion speeds up or slows down. Choose horizontal or vertical velocity. Increase <b>Damping</b> to stop the swing sooner.</td></tr>
     <tr><td>Animation Layer</td><td class="wrap">Choose a named instance as the <b>Motion source</b>. <b>Add</b> applies the change in its motion. <b>Replace</b> blends toward its pose. Choose <b>Rotation</b> under Channels to borrow just the turn.</td></tr>
     <tr><td>Two-Point Constraint</td><td class="wrap">Choose named instances for <b>From</b> and <b>To</b>. Set <b>Between</b> to 50% to center the pivot. To stretch a horizontal connector between the two, turn on <b>Aim along line</b> and enter its original <b>Art width</b> in pixels.</td></tr>
@@ -109,7 +111,7 @@
     <tr><td>Link to Control</td><td class="wrap">Follows a control on another instance: an angle turns it, a point moves it, a slider sizes or fades it, a color tints it, a checkbox shows or hides it.</td></tr>
     <tr><td>Link to Controller</td><td class="wrap">Sets its place, turn, size or fade from a master controller's slider (see <a href="rigging.html">Rigs and motion</a>), between two values.</td></tr>
     <tr><td>Effector</td><td class="wrap">Changes the copies a Repeat or Particles behavior made: each copy moves, turns, grows, fades or runs its loop on by how near it is to a point, where it is across or down, or its place in the order. Key the point or its reach to sweep the change across the copies.</td></tr>
-    <tr><td>Particles</td><td class="wrap">Sends out copies as particles, born at a steady rate from a point or an area: speed and direction with a spread, gravity, turbulence, spin, size from birth to death, fading. A graphic symbol's loop can start as each particle is born. Like everything else, the same frame always shows the same particles.</td></tr>
+    <tr><td>Particles</td><td class="wrap">Sends out copies as particles, born at a steady rate from a point or an area: speed and direction with a spread, gravity, turbulence, spin, size from birth to death, fading. A graphic symbol's loop can start as each particle is born. Draw your own curves and colors for how they change as they age, let them <a href="#particle-life">burst or trail ribbons</a>, and tick <b>Leave behind as it moves</b> to have a moving emitter leave a wake. Like everything else, the same frame always shows the same particles.</td></tr>
     <tr><td>Stagger</td><td class="wrap">Runs each copy's graphic loop a few frames after the one before, in order or at random, so copies of one cycle move out of step: a crowd, a field of grass, a wave. Put it after a Repeat behavior.</td></tr>
     <tr><td>Follow Sound</td><td class="wrap">Moves it with how loud the scene's sound is: it grows, jumps, turns, shows or changes frame on the beats, falling back gently after each. Ignore the quiet parts, and nudge it a frame or two early or late to taste. For lip sync proper, see <a href="sound.html#lip-sync">Lip sync</a>.</td></tr>
     <tr><td>Audio Spectrum</td><td class="wrap">Copies of it as the bars of an audio spectrum, low notes on the left to high on the right (or round a circle), each growing taller, bigger or brighter with how much of the scene's sound is in its band, and falling back gently after a peak. Draw a bar with its registration point at its bottom so it grows upward. Choose which part of the range to show with <b>Lowest band</b> and <b>Highest band</b>.</td></tr>
@@ -192,6 +194,17 @@
   <img src="assets/shots/mg-particles.webp" alt="A fountain of small yellow sparks rising from a point on a dark blue stage, slowing, spreading and falling as they fade" width="800" height="450">
   <figcaption>Particles from one small spark symbol.</figcaption>
 </figure>
+
+<h3 id="particle-life">Shape how particles live</h3>
+
+<ul>
+  <li><strong>Size and opacity curves.</strong> Next to <b>Size curve</b> or <b>Opacity curve</b>, click <strong>Set...</strong> and pick a curve to start from. Birth is at the left, death at the right. Click to add a point, drag to move it, right-click to remove it. The top of the size curve is <b>Size at birth</b>.</li>
+  <li><strong>Color gradient.</strong> Give the particles as many colors as you like over their life. Click the bar to add a color, double-click a pointer to change one.</li>
+  <li><strong>Bursts.</strong> Set <b>Burst</b> to have each particle break into smaller ones when it dies, for fireworks, or when it lands on a floor you set, for splashing rain.</li>
+  <li><strong>Ribbons.</strong> Set <b>Draw as</b> to <b>Ribbons</b> to join copies along the way each particle has flown. Use a symbol with one horizontal stroke or bar, and set <b>Drawing length</b> to its length.</li>
+</ul>
+
+<p>For a head start, open <strong>Browse Presets</strong> and try Fireworks, Rain, Campfire or Hanging Chain.</p>
 
 <p>Turns and scales happen about the instance's transformation point, the same point the Free Transform tool turns it about.</p>
 
@@ -405,6 +418,7 @@
 
 <ul>
   <li><b>Bake</b> in the Behaviors panel bakes the selected instances over all the keyframes they run through, and the selected shapes and text fields over their keyframes; a shape's operators are baked into drawing objects and a text's animators into a text field for each letter, a frame each. Baked shapes keep their look: a tapered line becomes its outline filled with the stroke's color or gradient, each dash stays a stroke of its own with the stroke's caps, and a gradient on a stroke or fill stays as it is placed.</li>
+  <li><b>Bake Path</b> in the Behaviors panel turns the selected instance's behaviors into a motion tween instead, with a few keys and a path you can bend on the stage. It suits throws, bounces and swings you want to finish by hand. The instance must be alone on its layer's keyframe, and its behaviors can't make copies. Tints and changes of drawing are not kept.</li>
   <li><span class="menu-path">Modify &rsaquo; Timeline &rsaquo; Bake Behaviors to Keyframes</span> bakes the frames selected in the timeline.</li>
 </ul>
 
@@ -435,7 +449,7 @@
     }
 });</code></pre>
 
-<p>Each entry under <code>params</code> becomes a control in the Behaviors panel. Its <code>type</code> is <code>"number"</code> (the default, a slider from <code>min</code> to <code>max</code> by <code>step</code>), <code>"angle"</code>, <code>"checkbox"</code>, <code>"choice"</code> (with a <code>choices</code> list) or <code>"seed"</code>; <code>value</code> is where it starts and <code>label</code> what the panel calls it.</p>
+<p>Each entry under <code>params</code> becomes a control in the Behaviors panel. Its <code>type</code> is <code>"number"</code> (the default, a slider from <code>min</code> to <code>max</code> by <code>step</code>), <code>"angle"</code>, <code>"checkbox"</code>, <code>"choice"</code> (with a <code>choices</code> list), <code>"layer"</code> (the name of another layer), <code>"curve"</code>, <code>"gradient"</code> or <code>"seed"</code>; <code>value</code> is where it starts and <code>label</code> what the panel calls it.</p>
 
 <p><code>evaluate</code> is called for each frame with the settings as <code>p</code> and what it needs to know as <code>ctx</code>:</p>
 
@@ -447,6 +461,8 @@
     <tr><td><code>keyed</code></td><td class="wrap">What its keys give it now: <code>x</code>, <code>y</code> (its transformation point), <code>rotation</code>, <code>scaleX</code>, <code>scaleY</code> and <code>alpha</code>.</td></tr>
     <tr><td><code>keyedAt(frame)</code></td><td class="wrap">The same on another frame of the run, or <code>null</code>.</td></tr>
     <tr><td><code>random(n)</code>, <code>noise(t, n)</code></td><td class="wrap">A number from 0 to 1, and a smooth one from -1 to 1 that changes with <code>t</code>; both follow the seed and differ from copy to copy, and <code>n</code> picks a separate stream.</td></tr>
+    <tr><td><code>curve(text, at)</code>, <code>gradient(text, at)</code></td><td class="wrap">The value (0 to 1) or color of a curve or gradient setting, <code>at</code> from 0 to 1 along it. The setting is an empty string while it is off.</td></tr>
+    <tr><td><code>collide(settings)</code></td><td class="wrap">Where a ball thrown among a layer's lines is now: <code>x</code>, <code>y</code>, <code>vx</code>, <code>vy</code>, <code>rotation</code> and <code>hits</code>. The settings are <code>layer</code>, <code>x</code>, <code>y</code>, <code>vx</code>, <code>vy</code>, <code>radius</code>, <code>bounce</code> and <code>friction</code> (0 to 1), <code>gravity</code>, <code>wind</code>, <code>drag</code> and <code>from</code>, the frame it is let go on.</td></tr>
     <tr><td><code>path</code></td><td class="wrap">The motion guide's line, or <code>null</code>: its <code>length</code>, and <code>at(distance)</code>, the <code>x</code>, <code>y</code> and <code>angle</code> there.</td></tr>
     <tr><td><code>other(name, frame)</code></td><td class="wrap">Another instance on the timeline, by its instance name, as its keys and its own behaviors leave it (on this frame, or <code>frame</code>), or <code>null</code>.</td></tr>
     <tr><td><code>controller(name)</code></td><td class="wrap">A master controller's value from 0 to 1, or <code>null</code>.</td></tr>

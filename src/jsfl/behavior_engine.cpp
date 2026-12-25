@@ -1,5 +1,8 @@
 #include "behavior_engine.h"
 
+#include "../edit/life_curve.h"
+#include "../edit/physics.h"
+
 #include <quickjs.h>
 
 #include <algorithm>
@@ -94,6 +97,27 @@ function __run(id, params, m) {
             at: function (distance) { var p = __pathAt(distance); return { x: p[0], y: p[1], angle: p[2] }; }
         } : null,
         keyedAt: function (frame) { return __keyedAt(frame); },
+        // A "curve" or "gradient" setting part way along, 0 to 1.
+        curve: function (text, at) { return text ? __curve(String(text), at) : 1; },
+        gradient: function (text, at) { return text ? __gradient(String(text), at) : "#000000"; },
+        // Where a round body thrown among a layer's lines has got to: x, y,
+        // vx, vy, rotation and hits.
+        collide: function (s) {
+            var r = __collide(s, s.from === undefined ? m.start : s.from, m.frame);
+            return { x: r[0], y: r[1], vx: r[2], vy: r[3], rotation: r[4], hits: r[5] };
+        },
+        // A chain's joints, anchor first, after \a frames of {x, y,
+        // rotation, wind, end}.
+        chain: function (s, frames) {
+            var flat = [], joints = [];
+            frames.forEach(function (f) {
+                flat.push(f.x, f.y, f.rotation || 0, f.wind || 0, f.end ? 1 : 0, f.end ? f.end.x : 0, f.end ? f.end.y : 0);
+            });
+            var r = __chain(s, flat);
+            for (var i = 0; i + 1 < r.length; i += 2)
+                joints.push({ x: r[i], y: r[i + 1] });
+            return joints;
+        },
         random: function (n) { return __hash(seed, n === undefined ? 0 : n); },
         noise: function (t, n) { return __noise(seed, t, n === undefined ? 0 : n); }
     };
@@ -140,6 +164,8 @@ struct Engine::Impl
     std::vector<Definition> definitions;
     Clock::time_point deadline;
     const Moment* moment = nullptr;
+    std::map<std::string, std::vector<CurvePoint>> curves;
+    std::map<std::string, std::vector<GradientStop>> gradients;
 
     Impl()
     {
@@ -158,6 +184,10 @@ struct Engine::Impl
         JS_SetPropertyStr(ctx, global, "__control", JS_NewCFunction(ctx, &Impl::control, "__control", 3));
         JS_SetPropertyStr(ctx, global, "__spectrum", JS_NewCFunction(ctx, &Impl::spectrum, "__spectrum", 2));
         JS_SetPropertyStr(ctx, global, "__parentAt", JS_NewCFunction(ctx, &Impl::parentAt, "__parentAt", 1));
+        JS_SetPropertyStr(ctx, global, "__collide", JS_NewCFunction(ctx, &Impl::collide, "__collide", 3));
+        JS_SetPropertyStr(ctx, global, "__chain", JS_NewCFunction(ctx, &Impl::chain, "__chain", 2));
+        JS_SetPropertyStr(ctx, global, "__curve", JS_NewCFunction(ctx, &Impl::curve, "__curve", 2));
+        JS_SetPropertyStr(ctx, global, "__gradient", JS_NewCFunction(ctx, &Impl::gradient, "__gradient", 2));
         JS_FreeValue(ctx, global);
         deadline = Clock::now() + std::chrono::seconds(5);
         JS_FreeValue(ctx, JS_Eval(ctx, kPrelude, std::strlen(kPrelude), "<behaviors>", JS_EVAL_TYPE_GLOBAL));
@@ -305,6 +335,122 @@ struct Engine::Impl
         JSValue array = JS_NewArray(ctx);
         for (uint32_t i = 0; i < 6; ++i)
             JS_SetPropertyUint32(ctx, array, i, JS_NewFloat64(ctx, m[i]));
+        return array;
+    }
+
+    /// \a argv[0] as \a Read makes it of its text, read once: a behavior asks
+    /// the same curve for every copy.
+    template <typename Values>
+    static const Values& readOnce(JSContext* ctx, JSValueConst value, std::map<std::string, Values>& seen,
+        Values (*read)(const std::string&))
+    {
+        const char* chars = JS_ToCString(ctx, value);
+        const std::string text = chars ? chars : "";
+        if (chars)
+            JS_FreeCString(ctx, chars);
+        const auto found = seen.find(text);
+        if (found != seen.end())
+            return found->second;
+        if (seen.size() >= 64)
+            seen.clear();
+        return seen.emplace(text, read(text)).first->second;
+    }
+
+    static JSValue curve(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+    {
+        Impl* self = static_cast<Impl*>(JS_GetContextOpaque(ctx));
+        double at = 0;
+        if (argc < 2 || JS_ToFloat64(ctx, &at, argv[1]) < 0)
+            return JS_NewFloat64(ctx, 1.0);
+        return JS_NewFloat64(ctx, curveAt(readOnce(ctx, argv[0], self->curves, &curveOf), at));
+    }
+
+    static JSValue gradient(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+    {
+        Impl* self = static_cast<Impl*>(JS_GetContextOpaque(ctx));
+        double at = 0;
+        if (argc < 2 || JS_ToFloat64(ctx, &at, argv[1]) < 0)
+            return JS_NewString(ctx, "#000000");
+        return JS_NewString(ctx, colorText(gradientAt(readOnce(ctx, argv[0], self->gradients, &gradientOf), at)).c_str());
+    }
+
+    static JSValue collide(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+    {
+        Impl* self = static_cast<Impl*>(JS_GetContextOpaque(ctx));
+        double from = 0;
+        double to = 0;
+        if (argc < 3 || JS_ToFloat64(ctx, &from, argv[1]) < 0 || JS_ToFloat64(ctx, &to, argv[2]) < 0)
+            return JS_NewArray(ctx);
+        const auto get = [&](const char* name, double fallback) { return self->number(argv[0], name, fallback); };
+        physics::Throw body;
+        body.x = get("x", 0.0);
+        body.y = get("y", 0.0);
+        body.vx = get("vx", 0.0);
+        body.vy = get("vy", 0.0);
+        body.radius = get("radius", body.radius);
+        body.bounce = get("bounce", body.bounce);
+        body.friction = get("friction", body.friction);
+        body.gravity = get("gravity", body.gravity);
+        body.wind = get("wind", body.wind);
+        body.drag = get("drag", body.drag);
+        body.roll = get("roll", 1.0) != 0.0;
+        const std::string layer = self->text(argv[0], "layer");
+        const int first = static_cast<int>(std::lround(from));
+        const int frames = std::clamp(static_cast<int>(std::lround(to)) - first, 0, 100000);
+        // Surfaces with behaviors of their own run in between, as for other().
+        const Moment* mine = self->moment;
+        const physics::Thrown now = physics::thrown(body, frames, mine ? mine->frameRate : 24.0,
+            [&](int frame) -> const physics::Lines* {
+                return mine && mine->lines && !layer.empty() ? mine->lines(layer, first + frame) : nullptr;
+            });
+        self->moment = mine;
+        const double values[6] = {now.x, now.y, now.vx, now.vy, now.rotation, static_cast<double>(now.hits)};
+        return numbers(ctx, values, 6);
+    }
+
+    static JSValue chain(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+    {
+        Impl* self = static_cast<Impl*>(JS_GetContextOpaque(ctx));
+        int64_t length = 0;
+        if (argc < 2 || !JS_IsArray(argv[1]) || JS_GetLength(ctx, argv[1], &length) < 0)
+            return JS_NewArray(ctx);
+        const auto get = [&](const char* name, double fallback) { return self->number(argv[0], name, fallback); };
+        physics::Chain chain;
+        chain.links = static_cast<int>(std::lround(std::clamp(get("links", chain.links), 1.0, 200.0)));
+        chain.length = get("length", chain.length);
+        chain.gravity = get("gravity", chain.gravity);
+        chain.damping = get("damping", chain.damping);
+        chain.stiffness = get("stiffness", chain.stiffness);
+        chain.rootLimit = get("rootLimit", chain.rootLimit);
+        chain.tipLimit = get("tipLimit", chain.tipLimit);
+        chain.direction = get("direction", chain.direction);
+        chain.rooted = get("rooted", 0.0) != 0.0;
+        std::vector<double> flat(static_cast<size_t>(std::clamp<int64_t>(length, 0, 700000)));
+        for (size_t i = 0; i < flat.size(); ++i)
+        {
+            JSValue value = JS_GetPropertyUint32(ctx, argv[1], static_cast<uint32_t>(i));
+            JS_ToFloat64(ctx, &flat[i], value);
+            JS_FreeValue(ctx, value);
+            if (!std::isfinite(flat[i]))
+                flat[i] = 0.0;
+        }
+        std::vector<physics::ChainFrame> frames;
+        for (size_t i = 0; i + 7 <= flat.size(); i += 7)
+            frames.push_back({flat[i], flat[i + 1], flat[i + 2], flat[i + 3], flat[i + 4] != 0.0, flat[i + 5], flat[i + 6]});
+        std::vector<double> out;
+        for (const Point& joint : physics::chained(chain, frames, self->moment ? self->moment->frameRate : 24.0))
+        {
+            out.push_back(joint.x);
+            out.push_back(joint.y);
+        }
+        return numbers(ctx, out.data(), out.size());
+    }
+
+    static JSValue numbers(JSContext* ctx, const double* values, size_t count)
+    {
+        JSValue array = JS_NewArray(ctx);
+        for (size_t i = 0; i < count; ++i)
+            JS_SetPropertyUint32(ctx, array, static_cast<uint32_t>(i), JS_NewFloat64(ctx, values[i]));
         return array;
     }
 
@@ -651,7 +797,8 @@ Copies Engine::evaluate(const std::vector<Applied>& stack, const Moment& moment,
                 const ParamSpec& spec = definition->params[i];
                 const auto& value = values[i];
                 JSValue v;
-                if (spec.type == "choice" || spec.type == "text" || spec.type == "object" || spec.type == "controller")
+                if (spec.type == "choice" || spec.type == "text" || spec.type == "object" || spec.type == "controller" ||
+                    spec.type == "layer" || spec.type == "curve" || spec.type == "gradient")
                     v = JS_NewString(ctx, value.c_str());
                 else if (spec.type == "checkbox")
                     v = JS_NewBool(ctx, value == "true" || value == "1");

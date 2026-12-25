@@ -92,8 +92,9 @@ struct ParamSpec
     std::string name;
     std::string label;
     /// "number", "angle", "percent", "seed", "checkbox", "choice", "text",
-    /// "object" (another instance's name) or "controller" (a master
-    /// controller's name).
+    /// "object" (another instance's name), "controller" (a master
+    /// controller's name), "layer" (a layer's name), "curve" or "gradient" (see life_curve.h; empty
+    /// is off).
     std::string type = "number";
     double value = 0.0;
     double min = 0.0;

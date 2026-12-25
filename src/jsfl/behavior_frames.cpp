@@ -3,6 +3,7 @@
 
 #include "../data/document.h"
 #include "../data/frame.h"
+#include "../data/group.h"
 #include "../data/layer.h"
 #include "../data/shape.h"
 #include "../data/symbol.h"
@@ -13,12 +14,15 @@
 #include "../edit/frame_bake.h"
 #include "../edit/function_curves.h"
 #include "../edit/graphic_loop.h"
+#include "../edit/motion_object.h"
+#include "../edit/timeline_edit.h"
 #include "../edit/transform_blend.h"
 #include "../edit/tween_ease.h"
 
 #include <algorithm>
 #include <map>
 #include <memory>
+#include <tuple>
 
 namespace fla::behaviors {
 
@@ -119,13 +123,32 @@ void runOf(const Layer& layer, const Frame& keyframe, size_t index, const std::s
         end = after->index + std::max(1, after->duration) - 1;
 }
 
-bool keyedOn(const Layer& layer, size_t index, const std::string& symbol, int frame, Transform& transform, Keyed& keyed)
+bool keyedOn(const Layer& layer, size_t index, const std::string& symbol, int frame, Transform& transform, Keyed& keyed,
+    double frameRate)
 {
     const Frame* span = keyframeAt(layer, frame);
     if (!holds(span, index, symbol))
         return false;
     const auto* instance = static_cast<const SymbolInstance*>(span->elements[index]);
     transform = instance->transform;
+    // An object motion tween, along its curves.
+    if (span->otherTweenType == "motion object" && frame > span->index)
+        if (const std::string* xml = timeline::motionOf(const_cast<Frame&>(*span)))
+        {
+            // Asked frame after frame: read once.
+            static thread_local std::string read;
+            static thread_local MotionObject motion;
+            static thread_local bool moves = false;
+            if (read != *xml)
+            {
+                read = *xml;
+                motion = MotionObject();
+                moves = motion.parse(read);
+            }
+            if (moves)
+                transform = applyMotion(instance->transform, instance->transformationPoint, motion.at(0.0, frameRate),
+                    motion.at(frame - span->index, frameRate));
+        }
     // Part way through a classic tween, eased and turned as it plays.
     if (span->tweenType == TweenType::Motion && frame > span->index)
     {
@@ -147,6 +170,130 @@ bool keyedOn(const Layer& layer, size_t index, const std::string& symbol, int fr
     return true;
 }
 
+namespace {
+
+/// The instances whose behaviors are being worked out, one inside another.
+std::vector<const SymbolInstance*>& activeInstances()
+{
+    static thread_local std::vector<const SymbolInstance*> active;
+    return active;
+}
+
+/// Whether \a element shows the same on every frame of a span it holds still
+/// on: nothing in it plays or is moved by behaviors.
+bool still(const Element& element, int depth = 0)
+{
+    if (depth > 8)
+        return false;
+    if (element.elementType() == Element::Type::Group)
+    {
+        for (const Element* member : static_cast<const Group&>(element).members)
+            if (member && !still(*member, depth + 1))
+                return false;
+        return true;
+    }
+    if (element.elementType() != Element::Type::SymbolInstance)
+        return true;
+    const auto& instance = static_cast<const SymbolInstance&>(element);
+    if (any(instance) || (lengthOf(instance.symbol) > 1 && instance.loopType != LoopType::SingleFrame))
+        return false;
+    if (instance.symbol && !instance.symbol->timelines.empty() && instance.symbol->timelines.front())
+        for (const Layer* layer : instance.symbol->timelines.front()->layers)
+            for (const Frame* frame : layer ? layer->frames : std::vector<Frame*>())
+                for (const Element* inside : frame ? frame->elements : std::vector<Element*>())
+                    if (inside && !still(*inside, depth + 1))
+                        return false;
+    return true;
+}
+
+void linesOf(Engine& engine, const Layer& layer, int frame, double frameRate, const Transform& to, int depth,
+    physics::Lines& lines);
+
+/// Adds what \a element draws, moved by \a to; \a kept is the element it was
+/// copied from, whose behaviors count, or null.
+void linesOf(Engine& engine, const Element& element, const Element* kept, int frame, double frameRate, const Transform& to,
+    int depth, physics::Lines& lines)
+{
+    if (element.elementType() == Element::Type::Shape)
+    {
+        Transform placed = to;
+        flatten(static_cast<const Shape&>(element), placed.concatenate(element.transform), false, lines);
+    }
+    else if (element.elementType() == Element::Type::Group)
+    {
+        for (const Element* member : static_cast<const Group&>(element).members)
+            if (member)
+                linesOf(engine, *member, nullptr, frame, frameRate, to, depth, lines);
+    }
+    else if (element.elementType() == Element::Type::SymbolInstance && depth < 8)
+    {
+        const auto& instance = static_cast<const SymbolInstance&>(element);
+        if (!instance.symbol || instance.symbol->timelines.empty() || !instance.symbol->timelines.front())
+            return;
+        Copies copies(1);
+        const auto* original = dynamic_cast<const SymbolInstance*>(kept);
+        const auto& active = activeInstances();
+        if (original && any(*original) && active.size() < 16 &&
+            std::find(active.begin(), active.end(), original) == active.end())
+            copies = evaluateOn(engine, *original, instance.transform, frame, frameRate);
+        // A graphic has been played on to its first frame, which can be past
+        // its end, round its loop; a clip shows its first drawing.
+        const int inside = instance.symbolType == SymbolType::Graphic
+            ? graphicFrame(instance.loopType, instance.firstFrame, instance.lastFrame, lengthOf(instance.symbol), 0) : 0;
+        for (const Delta& copy : copies)
+        {
+            Transform placed = to;
+            placed.concatenate(apply(instance.transform, instance.transformationPoint, copy));
+            for (const Layer* layer : instance.symbol->timelines.front()->layers)
+                if (layer)
+                    linesOf(engine, *layer, inside, frameRate, placed, depth + 1, lines);
+        }
+    }
+}
+
+/// Adds what \a layer shows on \a frame, moved by \a to.
+void linesOf(Engine& engine, const Layer& layer, int frame, double frameRate, const Transform& to, int depth,
+    physics::Lines& lines)
+{
+    const Frame* span = keyframeAt(layer, frame);
+    if (!span)
+        return;
+    const Frame* next = keyframeAt(layer, span->index + std::max(1, span->duration));
+    std::vector<const Element*> kept;
+    for (const Element* element : span->elements)
+        if (element)
+            kept.push_back(element);
+    const std::vector<Element*> shown = frames::elementsAt(*span, next, frame - span->index, frameRate, nullptr);
+    for (size_t i = 0; i < shown.size(); ++i)
+    {
+        linesOf(engine, *shown[i], shown.size() == kept.size() ? kept[i] : nullptr, frame, frameRate, to, depth, lines);
+        delete shown[i];
+    }
+}
+
+/// How the layers \a layer is parented to move it; as it is without any.
+Transform parentsOf(const Layer& layer, int frame)
+{
+    double m[6] = {1, 0, 0, 1, 0, 0};
+    if (nesting >= kDeepestParents || !rigging())
+        return Transform();
+    const Nested nested;
+    return rigging()(layer, frame, m) ? Transform(m[0], m[1], m[2], m[3], m[4], m[5]) : Transform();
+}
+
+/// \a inverse undoes \a transform; false when nothing can.
+bool undone(const Transform& t, Transform& inverse)
+{
+    const double d = t.m11 * t.m22 - t.m12 * t.m21;
+    if (std::fabs(d) < 1e-12)
+        return false;
+    inverse = Transform(t.m22 / d, -t.m12 / d, -t.m21 / d, t.m11 / d, (t.m21 * t.ty - t.m22 * t.tx) / d,
+        (t.m12 * t.tx - t.m11 * t.ty) / d);
+    return true;
+}
+
+} // namespace
+
 Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transform& keyed, int frame, double frameRate,
     std::string* error)
 {
@@ -162,9 +309,9 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
     moment.frameRate = frameRate > 0.0 ? frameRate : 24.0;
     runOf(*layer, *keyframe, index, symbol, moment.start, moment.end);
     moment.keyed = keyedOf(keyed, instance.transformationPoint, instance.colorTransform);
-    moment.keyedAt = [layer, index, &symbol](int at, Keyed& out) {
+    moment.keyedAt = [layer, index, &symbol, rate = moment.frameRate](int at, Keyed& out) {
         Transform ignored;
-        return keyedOn(*layer, index, symbol, at, ignored, out);
+        return keyedOn(*layer, index, symbol, at, ignored, out, rate);
     };
     // The motion guide the layer is under: its line as it shows at this
     // frame.
@@ -177,12 +324,12 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
 
     // Keep recursion guards local to the active chain. Shared targets can
     // still be sampled multiple times at different frames.
-    static thread_local std::vector<const SymbolInstance*> active;
+    std::vector<const SymbolInstance*>& active = activeInstances();
     active.push_back(&instance);
-    struct Scope { ~Scope() { active.pop_back(); } } scope;
+    struct Scope { ~Scope() { activeInstances().pop_back(); } } scope;
     std::map<std::pair<std::string, int>, Keyed> samples;
     const auto* timeline = dynamic_cast<const Timeline*>(layer->parent);
-    moment.other = [&engine, timeline, frameRate, error, &samples](const std::string& name, int at, Keyed& out) {
+    moment.other = [&engine, &active, timeline, frameRate, error, &samples](const std::string& name, int at, Keyed& out) {
         const auto lookup = std::make_pair(name, at);
         if (const auto cached = samples.find(lookup); cached != samples.end())
         {
@@ -205,7 +352,7 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
                 if (target->name != name)
                     continue;
                 Transform transform;
-                if (!keyedOn(*each, i, target->libraryItemName, at, transform, out))
+                if (!keyedOn(*each, i, target->libraryItemName, at, transform, out, frameRate))
                     return false;
                 if (active.size() >= 16 || std::find(active.begin(), active.end(), target) != active.end())
                 {
@@ -299,6 +446,49 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
             return false;
         const Nested nested;
         return rigging()(*layer, at, matrix);
+    };
+    // The lines on another layer, kept while this moment lasts: once for the
+    // whole of a span that nothing on it moves through.
+    std::map<std::string, const Layer*> surfaces;
+    std::map<std::tuple<const Layer*, int, bool>, physics::Lines> drawn;
+    moment.lines = [&](const std::string& name, int at) -> const physics::Lines* {
+        const auto known = surfaces.find(name);
+        const Layer* surface = known != surfaces.end() ? known->second : nullptr;
+        if (known == surfaces.end())
+        {
+            for (const Layer* each : timeline ? timeline->layers : std::vector<Layer*>())
+                if (each && !surface && each != layer && each->name == name && each->layerType != Layer::Type::Folder)
+                    surface = each;
+            surfaces[name] = surface;
+            if (!surface && error)
+                *error = "No layer named " + name + " to hit";
+        }
+        const Frame* span = surface ? keyframeAt(*surface, at) : nullptr;
+        if (!span)
+            return nullptr;
+        // From its own layer's parents to this one's.
+        Transform back;
+        const Transform own = parentsOf(*layer, at);
+        const Transform theirs = parentsOf(*surface, at);
+        const auto same = [](const Transform& a, const Transform& b) {
+            return a.m11 == b.m11 && a.m12 == b.m12 && a.m21 == b.m21 && a.m22 == b.m22 && a.tx == b.tx && a.ty == b.ty;
+        };
+        const bool placed = !same(own, theirs) && undone(own, back);
+        const bool held = !placed && span->tweenType == TweenType::None && span->otherTweenType.empty() &&
+            std::all_of(span->elements.begin(), span->elements.end(),
+                [](const Element* element) { return !element || still(*element); });
+        const auto key = std::make_tuple(surface, held ? span->index : at, held);
+        auto found = drawn.find(key);
+        if (found == drawn.end())
+        {
+            Transform to;
+            if (placed)
+                to = back.concatenate(theirs);
+            physics::Lines lines;
+            linesOf(engine, *surface, at, moment.frameRate, to, 0, lines);
+            found = drawn.emplace(key, std::move(lines)).first;
+        }
+        return &found->second;
     };
     auto list = links::resolve(instance, of(instance), frame, error);
     // Before the triggers: a solo waiting for its label still leaves the
@@ -397,7 +587,7 @@ int bake(Engine& engine, Layer& layer, int first, int last, double frameRate, st
             job.frame = f;
             job.index = i;
             Keyed ignored;
-            if (!keyedOn(layer, i, instance->libraryItemName, f, job.keyed, ignored))
+            if (!keyedOn(layer, i, instance->libraryItemName, f, job.keyed, ignored, frameRate))
                 continue;
             std::string error;
             job.copies = evaluateOn(engine, *instance, job.keyed, f, frameRate, &error);
@@ -477,6 +667,192 @@ int bake(Engine& engine, Layer& layer, int first, int last, double frameRate, st
     // A keyframe only where something changes.
     frames::mergeHeldFrames(layer, first, last);
     return baked;
+}
+
+namespace {
+
+/// Which frames of \a tracks (several values on every frame) to key, and the
+/// slope of each value either side of them, for a cubic between each pair of
+/// keys to stay within \a tolerance.
+struct FittedKey
+{
+    int frame = 0;
+    /// A frame's change going in and coming out, for each track.
+    std::vector<double> in, out;
+};
+
+std::vector<FittedKey> fitted(const std::vector<std::vector<double>>& tracks, double tolerance)
+{
+    const int last = static_cast<int>(tracks.front().size()) - 1;
+    std::vector<FittedKey> keys(1);
+    keys.front().in.assign(tracks.size(), 0.0);
+    keys.front().out.assign(tracks.size(), 0.0);
+    if (last <= 0)
+        return keys;
+    // The change at each end of a stretch, from the frames inside it alone:
+    // a bounce at its end doesn't round it off.
+    const auto slope = [](const std::vector<double>& v, int at, int way, int length) {
+        if (length < 2)
+            return (v[at + way] - v[at]) * way;
+        return (-3.0 * v[at] + 4.0 * v[at + way] - v[at + 2 * way]) / 2.0 * way;
+    };
+    std::vector<std::pair<int, int>> pending{{0, last}};
+    while (!pending.empty())
+    {
+        const auto [a, b] = pending.back();
+        pending.pop_back();
+        const int length = b - a;
+        FittedKey end;
+        end.frame = b;
+        end.out.assign(tracks.size(), 0.0);
+        std::vector<double> leaving;
+        for (const std::vector<double>& v : tracks)
+        {
+            leaving.push_back(slope(v, a, 1, length));
+            end.in.push_back(slope(v, b, -1, length));
+        }
+        double worst = tolerance;
+        int cut = -1;
+        for (int f = a + 1; f < b; ++f)
+        {
+            const double t = static_cast<double>(f - a) / length;
+            const double t2 = t * t;
+            const double t3 = t2 * t;
+            double off = 0.0;
+            for (size_t i = 0; i < tracks.size(); ++i)
+            {
+                const double value = (2 * t3 - 3 * t2 + 1) * tracks[i][a] + (t3 - 2 * t2 + t) * length * leaving[i] +
+                    (3 * t2 - 2 * t3) * tracks[i][b] + (t3 - t2) * length * end.in[i];
+                off = std::hypot(off, value - tracks[i][f]);
+            }
+            if (off > worst)
+            {
+                worst = off;
+                cut = f;
+            }
+        }
+        if (cut >= 0)
+        {
+            pending.emplace_back(cut, b);
+            pending.emplace_back(a, cut);
+            continue;
+        }
+        keys.back().out = leaving;
+        keys.push_back(end);
+    }
+    return keys;
+}
+
+} // namespace
+
+bool bakeToMotion(Engine& engine, Layer& layer, int frame, double frameRate, double tolerance, std::string& problem,
+    const std::function<std::pair<double, double>(const Element&)>& pivotOf)
+{
+    Frame* span = const_cast<Frame*>(keyframeAt(layer, frame));
+    auto* instance = span && span->elements.size() == 1 ? dynamic_cast<SymbolInstance*>(span->elements.front()) : nullptr;
+    if (!instance || !any(*instance))
+    {
+        problem = "A motion path moves one instance alone on its keyframe. Put it on a layer of its own first.";
+        return false;
+    }
+    const double rate = frameRate > 0.0 ? frameRate : 24.0;
+    const int length = std::max(1, span->duration);
+    const Frame* next = keyframeAt(layer, span->index + length);
+    MotionObject before;
+    const std::string* had = timeline::motionOf(*span);
+    const bool colored = had && before.parse(*had) && before.animatesColor();
+    // Everything it shows is worked out before any of it is changed.
+    std::vector<Transform> shown;
+    std::vector<double> alphas;
+    for (int f = 0; f < length; ++f)
+    {
+        std::vector<Element*> now = frames::elementsAt(*span, next, f, rate, nullptr);
+        const Transform keyed = now.empty() ? instance->transform : now.front()->transform;
+        double alpha = instance->colorTransform.alphaMultiplier;
+        if (colored)
+            alpha = before.colorAt(f, rate, instance->colorTransform).alphaMultiplier;
+        else if (auto* copy = now.empty() ? nullptr : dynamic_cast<SymbolInstance*>(now.front()))
+            alpha = copy->colorTransform.alphaMultiplier;
+        for (Element* each : now)
+            delete each;
+        std::string error;
+        const Copies copies = evaluateOn(engine, *instance, keyed, span->index + f, rate, &error);
+        if (!error.empty())
+        {
+            problem = error;
+            return false;
+        }
+        if (copies.size() != 1)
+        {
+            problem = "Its behaviors make copies of it, and a motion path moves only one. Use Bake to Keyframes instead.";
+            return false;
+        }
+        shown.push_back(apply(keyed, instance->transformationPoint, copies.front()));
+        alphas.push_back(alpha * copies.front().alpha);
+    }
+
+    instance->extraAttributes = withBehaviors(*instance, {});
+    timeline::removeMotion(*span);
+    span->tweenType = TweenType::None;
+    instance->transform = shown.front();
+    instance->colorTransform.alphaMultiplier = alphas.front();
+    if (length < 2 || !timeline::createMotionTween(layer, span->index, rate, pivotOf))
+        return true;
+    std::string* xml = timeline::motionOf(*span);
+    MotionObject motion;
+    if (!xml || !motion.parse(*xml))
+        return true;
+    const MotionState start = motion.at(0.0, rate);
+    std::vector<std::vector<double>> tracks(8);
+    MotionState state = start;
+    for (int f = 0; f < length; ++f)
+    {
+        state = motion::solve(instance->transform, instance->transformationPoint, start, shown[f], state);
+        const double values[8] = {state.x, state.y, state.rotation, state.skewX, state.skewY, state.scaleX, state.scaleY,
+            alphas[f] * 100.0};
+        for (int i = 0; i < 8; ++i)
+            tracks[i].push_back(values[i]);
+    }
+    const double unit = motion.duration() / std::max(1.0, motion.frames(rate));
+    const auto key = [&](const std::vector<const char*>& ids, const std::vector<std::vector<double>>& values) {
+        const bool moves = std::any_of(values.begin(), values.end(), [](const std::vector<double>& v) {
+            return std::any_of(v.begin(), v.end(), [&v](double each) { return std::fabs(each - v.front()) > 1e-4; });
+        });
+        // One that stays put keeps the key the tween starts with; alpha has
+        // none until it changes.
+        if (!moves)
+            return;
+        const std::vector<FittedKey> places = fitted(values, tolerance);
+        for (size_t i = 0; i < ids.size(); ++i)
+        {
+            std::vector<motion::PropertyKey> keys;
+            for (size_t k = 0; k < places.size(); ++k)
+            {
+                const FittedKey& place = places[k];
+                auto made = motion::PropertyKey::at(place.frame * unit, values[i][place.frame]);
+                if (k > 0)
+                {
+                    const double third = (place.frame - places[k - 1].frame) / 3.0;
+                    made.previousTime = -third * unit;
+                    made.previousValue = made.value - place.in[i] * third;
+                }
+                if (k + 1 < places.size())
+                {
+                    const double third = (places[k + 1].frame - place.frame) / 3.0;
+                    made.nextTime = third * unit;
+                    made.nextValue = made.value + place.out[i] * third;
+                }
+                keys.push_back(made);
+            }
+            motion::setKeysOf(*xml, ids[i], keys);
+        }
+    };
+    // Across and down share their keys, as points of the path.
+    key({"Motion_X", "Motion_Y"}, {tracks[0], tracks[1]});
+    const char* const others[] = {"Rotation_Z", "Skew_X", "Skew_Y", "Scale_X", "Scale_Y", "Alpha_Amount"};
+    for (int i = 0; i < 6; ++i)
+        key({others[i]}, {tracks[i + 2]});
+    return true;
 }
 
 std::vector<std::pair<int, int>> runsWithBehaviors(const Layer& layer)

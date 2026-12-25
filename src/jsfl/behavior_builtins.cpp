@@ -875,6 +875,110 @@ behavior({
     }
 });
 )JS"},
+        {"collide", R"JS(
+behavior({
+    name: "Collide with Drawing",
+    description: "Throws it from its keyed place to fall, bounce and roll among the lines drawn on another layer: hills, stairs, pinball walls. Lines and symbols that move carry and knock it. Repeat it for a whole spill of them.",
+    params: {
+        layer: { label: "Layer to hit", type: "layer", value: "" },
+        speed: { label: "Speed (pixels per second)", value: 150, min: 0, max: 5000, step: 1 },
+        direction: { label: "Direction (degrees)", type: "angle", value: 0, min: -360, max: 360, step: 1 },
+        vary: { label: "Throw varies (percent)", value: 0, min: 0, max: 100, step: 1 },
+        delay: { label: "Between copies (seconds)", value: 0, min: 0, max: 10, step: 0.05 },
+        radius: { label: "Radius (pixels)", value: 20, min: 1, max: 2000, step: 1 },
+        gravity: { label: "Gravity (pixels per second, down)", value: 800, min: -6000, max: 6000, step: 1 },
+        wind: { label: "Wind (px/s squared)", value: 0, min: -5000, max: 5000, step: 1 },
+        bounce: { label: "Bounce (percent)", value: 50, min: 0, max: 100, step: 1 },
+        friction: { label: "Grip (percent)", value: 40, min: 0, max: 200, step: 1 },
+        drag: { label: "Air drag", value: 0.1, min: 0, max: 10, step: 0.05 },
+        roll: { label: "Roll", type: "checkbox", value: true },
+        seed: { label: "Seed", type: "seed", value: 1 }
+    },
+    evaluate: function (ctx, p) {
+        var start = ctx.start + Math.round(ctx.copy * p.delay * ctx.fps);
+        if (ctx.frame <= start)
+            return {};
+        var from = ctx.keyedAt(start) || ctx.keyed;
+        var vary = p.vary / 100;
+        var angle = (p.direction + (ctx.random(1) * 2 - 1) * 180 * vary) * Math.PI / 180;
+        var speed = p.speed * (1 - vary * ctx.random(2));
+        var now = ctx.collide({
+            layer: p.layer, from: start, x: from.x + ctx.current.x, y: from.y + ctx.current.y,
+            vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
+            radius: p.radius, bounce: p.bounce / 100, friction: p.friction / 100,
+            gravity: p.gravity, wind: p.wind, drag: p.drag, roll: p.roll ? 1 : 0
+        });
+        return { x: now.x - ctx.keyed.x - ctx.current.x, y: now.y - ctx.keyed.y - ctx.current.y, rotation: now.rotation };
+    }
+});
+)JS"},
+        {"chain", R"JS(
+behavior({
+    name: "Chain",
+    description: "Repeats it as the links of a chain, rope, tail or lock of hair that hangs from its keyed place and swings as it moves, with wind, stiffness and a limit to how far each link bends.",
+    params: {
+        links: { label: "Links", value: 8, min: 1, max: 100, step: 1 },
+        length: { label: "Link length (pixels)", value: 30, min: 1, max: 1000, step: 1 },
+        runs: { label: "The drawing runs", choices: ["Across", "Down"] },
+        direction: { label: "Points toward at rest (degrees)", type: "angle", value: 90, min: -360, max: 360, step: 1 },
+        rooted: { label: "First link turns with it", type: "checkbox", value: false },
+        stiffness: { label: "Stiffness (percent)", value: 0, min: 0, max: 100, step: 1 },
+        rootLimit: { label: "Bend limit at the start (degrees)", value: 180, min: 0, max: 180, step: 1 },
+        tipLimit: { label: "Bend limit at the tip (degrees)", value: 180, min: 0, max: 180, step: 1 },
+        gravity: { label: "Gravity (pixels per second, down)", value: 900, min: -6000, max: 6000, step: 1 },
+        damping: { label: "Settles (per second)", value: 1, min: 0, max: 30, step: 0.1 },
+        wind: { label: "Wind (px/s squared)", value: 0, min: -5000, max: 5000, step: 1 },
+        gusts: { label: "Gusts (px/s squared)", value: 0, min: 0, max: 5000, step: 1 },
+        end: { label: "Far end on (optional)", type: "object", value: "" },
+        taper: { label: "Size at the tip (percent)", value: 100, min: 0, max: 400, step: 1 },
+        drawings: { label: "Each link its own drawing", type: "checkbox", value: false },
+        seed: { label: "Seed", type: "seed", value: 1 }
+    },
+    evaluate: function (ctx, p) {
+        var links = Math.max(1, Math.min(100, Math.round(p.links)));
+        // The last ten seconds of it: what came before has settled.
+        var first = Math.max(ctx.start, ctx.frame - Math.round(ctx.fps * 10));
+        var frames = [];
+        for (var f = first; f <= ctx.frame; f++) {
+            var k = ctx.keyedAt(f) || ctx.keyed;
+            var at = ctx.parentAt(f, k.x + ctx.current.x, k.y + ctx.current.y);
+            var along = ctx.parentAt(f, k.x + ctx.current.x + 1, k.y + ctx.current.y);
+            var wind = p.wind + (p.gusts > 0 ? ctx.noise(f / ctx.fps * 1.3, 1) * p.gusts + ctx.noise(f / ctx.fps * 4, 2) * p.gusts * 0.4 : 0);
+            frames.push({
+                x: at.x, y: at.y, wind: wind,
+                rotation: k.rotation + ctx.current.rotation + Math.atan2(along.y - at.y, along.x - at.x) * 180 / Math.PI,
+                end: p.end ? ctx.other(p.end, f) : null
+            });
+        }
+        var joints = ctx.chain({
+            links: links, length: p.length, gravity: p.gravity, damping: p.damping, stiffness: p.stiffness / 100,
+            rootLimit: p.rootLimit, tipLimit: p.tipLimit, direction: p.direction, rooted: p.rooted ? 1 : 0
+        }, frames);
+        // Back into the space its own layer moves in.
+        var o = ctx.parentAt(ctx.frame, 0, 0), i = ctx.parentAt(ctx.frame, 1, 0), j = ctx.parentAt(ctx.frame, 0, 1);
+        var a = i.x - o.x, b = i.y - o.y, c = j.x - o.x, d = j.y - o.y, det = a * d - b * c;
+        if (Math.abs(det) > 1e-9)
+            joints = joints.map(function (q) {
+                var x = q.x - o.x, y = q.y - o.y;
+                return { x: (d * x - c * y) / det, y: (a * y - b * x) / det };
+            });
+        var copies = [];
+        for (var n = 0; n < links; n++) {
+            var from = joints[n], to = joints[n + 1];
+            var copy = {
+                x: (from.x + to.x) / 2 - ctx.keyed.x - ctx.current.x, y: (from.y + to.y) / 2 - ctx.keyed.y - ctx.current.y,
+                rotation: Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI - (p.runs === "Down" ? 90 : 0) -
+                    ctx.keyed.rotation - ctx.current.rotation,
+                scale: 1 + (p.taper / 100 - 1) * (links > 1 ? n / (links - 1) : 0)
+            };
+            if (p.drawings)
+                copy.holdFrame = n;
+            copies.push(copy);
+        }
+        return { copies: copies };
+    }
+});
+)JS"},
         {"inertia", R"JS(
 behavior({
     name: "Inertial Swing",
@@ -1032,35 +1136,50 @@ behavior({
         {"particles", R"JS(
 behavior({
     name: "Particles",
-    description: "Sends out copies of it as particles: sparks, smoke, rain, confetti, bubbles. They are born at a steady rate, fly off, fall, turn, grow or shrink and fade, and die. The same frame always shows the same particles.",
+    description: "Sends out copies of it as particles: sparks, smoke, rain, confetti, bubbles. They are born at a steady rate, fly off, fall, turn, grow or shrink and fade, and die. They can burst into more when they die or land, or draw as ribbons. The same frame always shows the same particles.",
     params: {
-        emitter: {label: "Emitter", choices: ["Rectangle", "Ring", "Line", "Guide path"]},
-        warm: {label: "Prewarm (seconds)", value: 0, max: 30, step: 0.1},
-        drag: {label: "Air drag", value: 0, max: 20, step: 0.1},
-        wind: {label: "Wind (px/s squared)", value: 0, min: -5000, max: 5000},
-        curve: {label: "Size over life", choices: ["Linear", "Smooth", "Pulse"]},
-        colorize: {label: "Tint over life", type: "checkbox"},
-        birth: {label: "Birth (#RRGGBB)", type: "text", value: "#FFDD65"},
-        death: {label: "Death (#RRGGBB)", type: "text", value: "#E23817"},
-        drawings: {label: "Random drawing count (0 off)", value: 0, max: 1000},
-        rate: { label: "Born per second", value: 20, min: 0, max: 500, step: 0.5 },
-        life: { label: "Life (seconds)", value: 2, min: 0.05, max: 30, step: 0.05 },
-        emitFor: { label: "Stop after (seconds, 0 never)", value: 0, min: 0, max: 600, step: 0.1 },
+        emitter: { label: "Emitter", choices: ["Rectangle", "Ring", "Line", "Guide path"] },
         width: { label: "Born across (pixels)", value: 0, min: 0, max: 4000, step: 1 },
         height: { label: "Born down (pixels)", value: 0, min: 0, max: 4000, step: 1 },
+        rate: { label: "Born per second", value: 20, min: 0, max: 500, step: 0.5 },
+        life: { label: "Life (seconds)", value: 2, min: 0.05, max: 30, step: 0.05 },
+        warm: { label: "Prewarm (seconds)", value: 0, max: 30, step: 0.1 },
+        emitFor: { label: "Stop after (seconds, 0 never)", value: 0, min: 0, max: 600, step: 0.1 },
+        leave: { label: "Leave behind as it moves", type: "checkbox", value: false },
         direction: { label: "Direction (degrees)", type: "angle", value: -90, min: -360, max: 360, step: 1 },
         spread: { label: "Spread (degrees)", type: "angle", value: 30, min: 0, max: 360, step: 1 },
         speed: { label: "Speed (pixels per second)", value: 150, min: 0, max: 5000, step: 1 },
         speedRandom: { label: "Speed varies (percent)", value: 30, min: 0, max: 100, step: 1 },
         gravity: { label: "Gravity (pixels per second, down)", value: 200, min: -5000, max: 5000, step: 1 },
+        wind: { label: "Wind (px/s squared)", value: 0, min: -5000, max: 5000 },
+        drag: { label: "Air drag", value: 0, max: 20, step: 0.1 },
         turbulence: { label: "Turbulence (pixels)", value: 0, min: 0, max: 500, step: 1 },
         spin: { label: "Spin (degrees per second, either way)", value: 90, min: 0, max: 3600, step: 1 },
+        turn: { label: "Turn to the way they fly", type: "checkbox", value: false },
         startSize: { label: "Size at birth (percent)", value: 100, min: 0, max: 1000, step: 1 },
         endSize: { label: "Size at death (percent)", value: 50, min: 0, max: 1000, step: 1 },
+        curve: { label: "Size over life", choices: ["Linear", "Smooth", "Pulse"] },
+        sizeCurve: { label: "Size curve", type: "curve", value: "" },
         sizeRandom: { label: "Size varies (percent)", value: 20, min: 0, max: 100, step: 1 },
         fade: { label: "Fade out", type: "checkbox", value: true },
-        turn: { label: "Turn to the way they fly", type: "checkbox", value: false },
+        opacityCurve: { label: "Opacity curve", type: "curve", value: "" },
+        colorize: { label: "Tint over life", type: "checkbox" },
+        birth: { label: "Birth (#RRGGBB)", type: "text", value: "#FFDD65" },
+        death: { label: "Death (#RRGGBB)", type: "text", value: "#E23817" },
+        colors: { label: "Color gradient", type: "gradient", value: "" },
+        drawings: { label: "Random drawing count (0 off)", value: 0, max: 1000 },
         loopFromBirth: { label: "Loops start at birth", type: "checkbox", value: true },
+        draw: { label: "Draw as", choices: ["Copies", "Ribbons"] },
+        ribbonLength: { label: "Ribbon length (seconds)", value: 0.4, min: 0.05, max: 10, step: 0.05 },
+        ribbonSegments: { label: "Ribbon segments", value: 8, min: 2, max: 40, step: 1 },
+        ribbonSource: { label: "Drawing length (pixels)", value: 100, min: 1, max: 5000, step: 1 },
+        burst: { label: "Burst", choices: ["Off", "At death", "On impact", "At death or impact"] },
+        burstFloor: { label: "Floor below start (pixels)", value: 150, min: -4000, max: 4000, step: 1 },
+        burstCount: { label: "Burst into", value: 8, min: 0, max: 50, step: 1 },
+        burstLife: { label: "Burst life (seconds)", value: 0.5, min: 0.05, max: 10, step: 0.05 },
+        burstSpeed: { label: "Burst speed (pixels per second)", value: 120, min: 0, max: 5000, step: 1 },
+        burstSpread: { label: "Burst spread (degrees)", type: "angle", value: 360, min: 0, max: 360, step: 1 },
+        burstSize: { label: "Burst size (percent)", value: 40, min: 0, max: 1000, step: 1 },
         seed: { label: "Seed", type: "seed", value: 1 }
     },
     evaluate: function (ctx, p) {
@@ -1068,21 +1187,138 @@ behavior({
         var rate = Math.max(0, Math.min(500, p.rate));
         if (rate <= 0)
             return { copies: [] };
+        var most = 2000;
         var life = Math.max(0.05, p.life);
+        var ribbons = p.draw === "Ribbons";
+        var trail = ribbons ? Math.max(0.02, p.ribbonLength) : 0;
+        var segments = Math.max(2, Math.min(40, Math.round(p.ribbonSegments)));
+        var lands = p.burst === "On impact" || p.burst === "At death or impact";
+        var bursts = p.burst === "Off" ? 0 : Math.max(0, Math.min(50, Math.round(p.burstCount)));
+        var burstLife = bursts ? Math.max(0.05, p.burstLife) : 0;
         var last = Math.floor(t * rate);
         if (p.emitFor > 0)
             last = Math.min(last, Math.floor(p.emitFor * rate));
-        var first = Math.max(0, Math.ceil((t - life) * rate));
+        var first = Math.max(0, Math.ceil((t - life - burstLife - trail) * rate));
         var copies = [];
-        for (var k = first; k <= last && copies.length < 2000; k++) {
+
+        // A particle's way: where it is at an age.
+        function track(x, y, vx, vy, noise) {
+            return {
+                vx: vx, vy: vy,
+                at: function (age) {
+                    var travel = p.drag > 0 ? -Math.expm1(-p.drag * age) / p.drag : age;
+                    var accel = p.drag > 0 ? (age - travel) / p.drag : age * age / 2;
+                    var place = { x: x + vx * travel + p.wind * accel, y: y + vy * travel + p.gravity * accel };
+                    if (noise >= 0 && p.turbulence > 0) {
+                        place.x += ctx.noise(age * 2, noise * 2) * p.turbulence;
+                        place.y += ctx.noise(age * 2, noise * 2 + 1) * p.turbulence;
+                    }
+                    return place;
+                },
+                heading: function (age) {
+                    var travel = p.drag > 0 ? -Math.expm1(-p.drag * age) / p.drag : age;
+                    var kept = 1 - p.drag * travel;
+                    return Math.atan2(vy * kept + p.gravity * travel, vx * kept + p.wind * travel) * 180 / Math.PI;
+                }
+            };
+        }
+        // How a particle looks part way through its life.
+        function look(u, random) {
+            var growth = p.curve === "Pulse" ? Math.sin(Math.PI * u) : p.curve === "Smooth" ? u * u * (3 - 2 * u) : u;
+            var size = p.sizeCurve ? p.startSize * ctx.curve(p.sizeCurve, u)
+                : p.startSize + (p.endSize - p.startSize) * growth;
+            var out = {
+                scale: Math.max(0, size / 100 * (1 - p.sizeRandom / 100 * random)),
+                alpha: p.opacityCurve ? ctx.curve(p.opacityCurve, u) : p.fade ? Math.min(1, (1 - u) * 3) : 1
+            };
+            if (p.colors)
+                out.color = ctx.gradient(p.colors, u);
+            else if (p.colorize)
+                out.color = ctx.gradient("0:" + p.birth + " 1:" + p.death, u);
+            return out;
+        }
+        function push(way, id, age, end, whole, size) {
+            var r = function (n) { return ctx.random(id * 16 + n); };
+            var shown = Math.min(age, end);
+            var copy = look(Math.min(1, shown / whole), r(5));
+            copy.scale *= size;
+            var frame = p.drawings >= 1 ? Math.floor(r(7) * Math.round(p.drawings))
+                : Math.round(age * ctx.fps) - (ctx.frame - ctx.start);
+            if (p.drawings >= 1)
+                copy.holdFrame = frame;
+            else if (p.loopFromBirth)
+                copy.frame = frame;
+            if (!ribbons) {
+                if (age >= end)
+                    return;
+                var place = way.at(age);
+                copy.x = place.x;
+                copy.y = place.y;
+                copy.rotation = (r(6) * 2 - 1) * p.spin * age + (p.turn ? way.heading(age) : 0);
+                copies.push(copy);
+                return;
+            }
+            // Copies joined along where it has been, thinner toward the
+            // tail. The tail runs on in after the head stops.
+            var tail = Math.max(0, age - trail);
+            if (shown - tail < 1e-6)
+                return;
+            var wide = Math.max(0.001, Math.abs(ctx.keyed.scaleX * ctx.current.scaleX)) * Math.max(1, p.ribbonSource);
+            var from = way.at(tail);
+            for (var j = 1; j <= segments && copies.length < most; j++) {
+                var to = way.at(tail + (shown - tail) * j / segments);
+                var length = Math.hypot(to.x - from.x, to.y - from.y);
+                if (length > 0.001)
+                    copies.push({
+                        x: (from.x + to.x) / 2, y: (from.y + to.y) / 2,
+                        rotation: Math.atan2(to.y - from.y, to.x - from.x) * 180 / Math.PI - ctx.keyed.rotation - ctx.current.rotation,
+                        scaleX: (length + 1) / wide, scaleY: copy.scale * (j - 0.5) / segments,
+                        alpha: copy.alpha, color: copy.color, frame: copy.frame, holdFrame: copy.holdFrame
+                    });
+                from = to;
+            }
+        }
+        // How far it has moved since a particle was born, for particles
+        // that stay where they were let go.
+        function moved(k) {
+            if (!p.leave)
+                return { x: 0, y: 0 };
+            var frame = Math.max(ctx.start, ctx.start + (k / rate - p.warm) * ctx.fps);
+            var a = ctx.keyedAt(Math.floor(frame)) || ctx.keyed;
+            var b = ctx.keyedAt(Math.min(ctx.frame, Math.ceil(frame))) || a;
+            var part = frame - Math.floor(frame);
+            return { x: a.x + (b.x - a.x) * part - ctx.keyed.x, y: a.y + (b.y - a.y) * part - ctx.keyed.y };
+        }
+        // When it first comes down to the floor, or its whole life.
+        function landing(way, floor) {
+            var before = 0;
+            if (way.at(0).y >= floor)
+                return life;
+            for (var i = 1; i <= 32; i++) {
+                var age = life * i / 32;
+                if (way.at(age).y < floor) {
+                    before = age;
+                    continue;
+                }
+                for (var j = 0; j < 14; j++) {
+                    var middle = (before + age) / 2;
+                    if (way.at(middle).y < floor)
+                        before = middle;
+                    else
+                        age = middle;
+                }
+                return before;
+            }
+            return life;
+        }
+
+        for (var k = first; k <= last && copies.length < most; k++) {
             var age = t - k / rate;
-            if (age < 0 || age >= life)
+            if (age < 0 || age >= life + burstLife + trail)
                 continue;
-            var u = age / life;
             var r = function (n) { return ctx.random(k * 16 + n); };
             var angle = (p.direction + (r(1) - 0.5) * p.spread) * Math.PI / 180;
             var speed = p.speed * (1 - p.speedRandom / 100 * r(2));
-            var vx = Math.cos(angle) * speed, vy = Math.sin(angle) * speed;
             var x = (r(3) - 0.5) * p.width, y = (r(4) - 0.5) * p.height;
             if (p.emitter === "Ring") {
                 x = Math.cos(r(3) * Math.PI * 2) * p.width / 2;
@@ -1094,34 +1330,25 @@ behavior({
                 x = point.x - ctx.keyed.x;
                 y = point.y - ctx.keyed.y;
             }
-            var travel = p.drag > 0 ? -Math.expm1(-p.drag * age) / p.drag : age;
-            var accel = p.drag > 0 ? (age - travel) / p.drag : age * age / 2;
-            x += vx * travel + p.wind * accel;
-            y += vy * travel + p.gravity * accel;
-            if (p.turbulence > 0) {
-                x += ctx.noise(age * 2, k * 2) * p.turbulence;
-                y += ctx.noise(age * 2, k * 2 + 1) * p.turbulence;
+            var by = p.emitter === "Guide path" && ctx.path ? { x: 0, y: 0 } : moved(k);
+            var way = track(x + by.x, y + by.y, Math.cos(angle) * speed, Math.sin(angle) * speed, k);
+            var floor = p.burstFloor + by.y;
+            var end = lands ? landing(way, floor) : life;
+            if (age < end + trail)
+                push(way, k, age, end, life, 1);
+            var landed = end < life;
+            if (!bursts || age < end || age >= end + burstLife + trail || (landed ? !lands : p.burst === "On impact"))
+                continue;
+            var source = way.at(end);
+            var heading = landed ? -90 : way.heading(end);
+            var spread = landed ? Math.min(170, p.burstSpread) : p.burstSpread;
+            for (var j = 0; j < bursts && copies.length < most; j++) {
+                var id = 1000003 + k * 53 + j;
+                var turn = (heading + (ctx.random(id * 16 + 1) - 0.5) * spread) * Math.PI / 180;
+                var force = p.burstSpeed * (0.4 + 0.6 * ctx.random(id * 16 + 2));
+                push(track(source.x, source.y, Math.cos(turn) * force, Math.sin(turn) * force, -1), id, age - end,
+                    burstLife, burstLife, p.burstSize / 100);
             }
-            var growth = p.curve === "Pulse" ? Math.sin(Math.PI*u) : p.curve === "Smooth" ? u*u*(3-2*u) : u;
-            var size = (p.startSize + (p.endSize - p.startSize) * growth) / 100 * (1 - p.sizeRandom / 100 * r(5));
-            var rotation = (r(6) * 2 - 1) * p.spin * age;
-            if (p.turn)
-                rotation += Math.atan2(vy * (1 - p.drag * travel) + p.gravity * travel, vx * (1 - p.drag * travel) + p.wind * travel) * 180 / Math.PI;
-            var alpha = p.fade ? Math.min(1, (1 - u) * 3) : 1;
-            var copy = { x: x, y: y, rotation: rotation, scale: Math.max(0, size), alpha: alpha };
-            if (p.colorize) {
-                copy.color = "#";
-                for (var j = 1; j < 7; j += 2) {
-                    var from = parseInt(p.birth.slice(j, j+2), 16) || 0;
-                    var to = parseInt(p.death.slice(j, j+2), 16) || 0;
-                    copy.color += ("0" + Math.round(from + u * (to - from)).toString(16)).slice(-2);
-                }
-            }
-            if (p.drawings >= 1)
-                copy.holdFrame = Math.floor(r(7) * Math.round(p.drawings));
-            else if (p.loopFromBirth)
-                copy.frame = Math.round(age * ctx.fps) - (ctx.frame - ctx.start);
-            copies.push(copy);
         }
         return { copies: copies };
     }

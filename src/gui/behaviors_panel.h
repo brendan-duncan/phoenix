@@ -47,6 +47,8 @@ struct BehaviorsLinks
     std::function<int()> currentFrame;
     /// Bake to Keyframes for the selected instances.
     std::function<void()> bake;
+    /// Bake to a Motion Path for them.
+    std::function<void()> bakeMotion;
     /// Opens a behavior file to edit.
     std::function<void(const QString& path)> openScript;
     /// The names of the instances on the timeline being edited, and of the
@@ -147,6 +149,7 @@ private:
     QToolButton* _up;
     QToolButton* _down;
     QToolButton* _remove;
+    QToolButton* _bakeMotion = nullptr;
     QToolButton* _bake;
     QLabel* _description;
     QWidget* _settings;

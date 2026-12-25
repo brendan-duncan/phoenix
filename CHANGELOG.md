@@ -11,6 +11,10 @@ What changed in each release of Phoenix, newest first.
 - Groups in the Behaviors panel have a heading you can fold, rename, mute or turn off. Drag a heading to move the whole group, or drag behaviors in and out of it
 - [Sound Markers](https://phoenixanimate.com/sound.html#sound-markers) replaces Detect Beats. Mark hits, beats, bars or spoken lines on a waveform, pick the instrument by layer and frequency, fix the tempo by tapping, and hear a tick at each marker
 - Mute or solo a sound layer from the speaker beside its name, and right-click the layer to set its volume. Exports use the volume and mute
+- New behaviors: [Collide with Drawing](https://phoenixanimate.com/behaviors.html) drops, bounces and rolls things on lines you draw, moving ones included, and Chain hangs links that swing in the wind
+- Particles can follow your own size, opacity and color curves, burst when they die or land, and draw as ribbons. New presets: Fireworks, Rain, Campfire and Hanging Chain
+- Bake Path turns an instance's behaviors into a motion tween with a path you can edit
+- Behaviors on an instance in a motion tween now see the tween's motion, and baking them keeps it
 - Sound to Keys makes a setting rise and fall with the sound
 - Snap Keyframes to Markers moves keyframes onto the nearest frame label
 - Fit Frames to Sound gives a sound's keyframe enough frames to play all of it

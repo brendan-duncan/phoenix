@@ -7,7 +7,9 @@
 #include <QElapsedTimer>
 
 #include "behavior_library.h"
+#include "color_panel.h"
 #include "hot_text.h"
+#include "life_curve_editor.h"
 #include "text_layout.h"
 #include "theme.h"
 
@@ -155,6 +157,23 @@ std::vector<BrowsedPreset> behaviorPresets()
         {"Ember Ring", "A prewarmed halo of cooling particles.",
             {make("particles", {{"emitter", "Ring"}, {"width", "150"}, {"height", "150"},
                 {"warm", "2"}, {"colorize", "true"}, {"drag", "1"}, {"gravity", "-50"}})}},
+        {"Fireworks", "Sparks that climb, slow and burst into colors.",
+            {make("particles", {{"rate", "2"}, {"life", "1.1"}, {"spread", "24"}, {"speed", "330"}, {"gravity", "240"},
+                {"startSize", "30"}, {"endSize", "20"}, {"fade", "false"}, {"spin", "0"}, {"burst", "At death"},
+                {"burstCount", "24"}, {"burstLife", "1"}, {"burstSpeed", "190"}, {"burstSize", "90"},
+                {"warm", "2"}, {"colors", "0:#FFFFFF 0.3:#FFE678 1:#E23817"}, {"sizeCurve", "0,1 1,0.1"}})}},
+        {"Rain", "Drops that fall and splash.",
+            {make("particles", {{"emitter", "Line"}, {"width", "420"}, {"rate", "30"}, {"life", "3"}, {"direction", "90"},
+                {"spread", "0"}, {"speed", "320"}, {"speedRandom", "20"}, {"startSize", "22"}, {"endSize", "22"}, {"spin", "0"},
+                {"warm", "2"}, {"burst", "On impact"}, {"burstFloor", "150"}, {"burstCount", "4"}, {"burstLife", "0.35"},
+                {"burstSpeed", "110"}, {"burstSize", "50"}, {"burstSpread", "140"}, {"gravity", "500"}})}},
+        {"Campfire", "Flames that swell, rise and cool.",
+            {make("particles", {{"width", "60"}, {"rate", "35"}, {"life", "1.1"}, {"spread", "20"}, {"speed", "130"},
+                {"gravity", "-60"}, {"turbulence", "14"}, {"warm", "2"}, {"startSize", "110"},
+                {"sizeCurve", "0,0.25 0.25,1 1,0"}, {"opacityCurve", "0,0 0.12,1 0.6,0.8 1,0"},
+                {"colors", "0:#FFF6C8 0.25:#FFC83C 0.6:#F05A1E 1:#3C1414"}})}},
+        {"Hanging Chain", "A chain of copies that swings in gusts.",
+            {make("chain", {{"links", "7"}, {"length", "26"}, {"gusts", "500"}, {"damping", "0.6"}, {"taper", "50"}})}},
         {"Fountain", "Copies of it spray up and fall, fading.", {make("particles", {})}},
         {"Shaky", "Shakes about nervously.", {make("wiggle", {{"frequency", "8"}, {"position", "5"}, {"rotation", "6"}})}},
     };
@@ -821,6 +840,16 @@ BehaviorsPanel::BehaviorsPanel(BehaviorsLinks links, QWidget* parent)
             _links.bake();
     });
 
+    _bakeMotion = new QToolButton(this);
+    _bakeMotion->setObjectName("behaviorsBakeMotion");
+    _bakeMotion->setText("Bake Path");
+    _bakeMotion->setToolTip("Bake to a Motion Path: turn the selected instance's behaviors into a motion tween "
+                            "with a few keys and a path you can bend on the stage");
+    connect(_bakeMotion, &QToolButton::clicked, this, [this]() {
+        if (_links.bakeMotion)
+            _links.bakeMotion();
+    });
+
     QHBoxLayout* buttons = new QHBoxLayout();
     buttons->setContentsMargins(0, 0, 0, 0);
     buttons->addWidget(_add);
@@ -829,6 +858,7 @@ BehaviorsPanel::BehaviorsPanel(BehaviorsLinks links, QWidget* parent)
     buttons->addWidget(_down);
     buttons->addWidget(_remove);
     buttons->addWidget(_bake);
+    buttons->addWidget(_bakeMotion);
 
     _description = new QLabel(this);
     _description->setWordWrap(true);
@@ -1081,6 +1111,8 @@ void BehaviorsPanel::refresh()
     // Effects are drawn live; there is nothing to bake.
     _bake->setVisible(mode() != Mode::Adjustments && !effects);
     _bake->setEnabled(any);
+    _bakeMotion->setVisible(mode() == Mode::Behaviors && !effects);
+    _bakeMotion->setEnabled(any);
     _refreshing = false;
     fillSettings();
 }
@@ -1325,7 +1357,75 @@ void BehaviorsPanel::fillSettings()
             });
             addRow(holder);
         }
-        else if (spec.type == "object" || spec.type == "controller" || spec.type == "text")
+        else if (spec.type == "curve" || spec.type == "gradient")
+        {
+            // The curve or the colors, once it is on, and a menu of ready
+            // made ones to start from.
+            const bool curve = spec.type == "curve";
+            QWidget* holder = new QWidget(_settings);
+            QHBoxLayout* line = new QHBoxLayout(holder);
+            line->setContentsMargins(0, 0, 0, 0);
+            if (current.empty())
+                line->addWidget(new QLabel("Off", holder), 1);
+            else if (curve)
+            {
+                auto* editor = new LifeCurveEditor(holder);
+                editor->setObjectName("lifeCurve_" + QString::fromStdString(name));
+                editor->setPoints(fla::behaviors::curveOf(current));
+                connect(editor, &LifeCurveEditor::changed, this, [this, row, name, editor]() {
+                    setParam(row, name, fla::behaviors::curveText(editor->points()), true);
+                });
+                line->addWidget(editor, 1);
+            }
+            else
+            {
+                auto* bar = new GradientBar(holder);
+                bar->setObjectName("lifeGradient_" + QString::fromStdString(name));
+                std::vector<fla::DrawingStyle::Stop> stops;
+                for (const fla::behaviors::GradientStop& each : fla::behaviors::gradientOf(current))
+                    stops.push_back({each.at, {static_cast<uint8_t>(each.red), static_cast<uint8_t>(each.green),
+                        static_cast<uint8_t>(each.blue), 255}});
+                bar->setStops(stops);
+                connect(bar, &GradientBar::stopsChanged, this, [this, row, name, bar](bool) {
+                    std::vector<fla::behaviors::GradientStop> set;
+                    for (const fla::DrawingStyle::Stop& each : bar->stops())
+                        set.push_back({each.ratio, each.color[0], each.color[1], each.color[2]});
+                    setParam(row, name, fla::behaviors::gradientText(set), true);
+                });
+                connect(bar, &GradientBar::colorRequested, this, [bar, label](int index) {
+                    const auto& stop = bar->stops()[static_cast<size_t>(index)];
+                    SwatchPopup::getColor(bar, nullptr, QColor(stop.color[0], stop.color[1], stop.color[2]), label, false,
+                        [bar](const QColor& chosen) { bar->setCurrentColor(chosen); });
+                });
+                line->addWidget(bar, 1);
+            }
+            auto* ready = new QToolButton(holder);
+            ready->setObjectName("lifeMenu_" + QString::fromStdString(name));
+            ready->setText(current.empty() ? "Set..." : "...");
+            ready->setToolTip(curve ? "Start from a ready made curve, or turn it off"
+                                    : "Start from ready made colors, or turn them off");
+            line->addWidget(ready, 0, Qt::AlignTop);
+            connect(ready, &QToolButton::clicked, this, [this, row, name, curve, ready]() {
+                static const std::vector<std::pair<const char*, const char*>> curves = {{"Off", ""}, {"Run Down", "0,1 1,0"},
+                    {"Run Up", "0,0 1,1"}, {"Rise and Fall", "0,0 0.5,1 1,0"}, {"Pop In", "0,0 0.1,1 0.6,0.9 1,0"},
+                    {"Hold, Then Drop", "0,1 0.7,1 1,0"}, {"Flicker", "0,1 0.2,0.3 0.35,0.9 0.55,0.2 0.7,0.7 1,0"}};
+                static const std::vector<std::pair<const char*, const char*>> gradients = {{"Off", ""},
+                    {"Fire", "0:#FFF6C8 0.25:#FFC83C 0.6:#F05A1E 1:#3C1414"},
+                    {"Sparks", "0:#FFFFFF 0.3:#FFE678 1:#E23817"}, {"Smoke", "0:#8C8C8C 0.5:#5A5A5A 1:#2D2D2D"},
+                    {"Magic", "0:#FFFFFF 0.35:#8CE6FF 0.7:#8C5AFF 1:#3C1E8C"},
+                    {"Rainbow", "0:#FF3C3C 0.2:#FFB43C 0.4:#FFF050 0.6:#50DC64 0.8:#4696FF 1:#A050F0"}};
+                auto* menu = new QMenu(this);
+                menu->setAttribute(Qt::WA_DeleteOnClose);
+                for (const auto& [title, text] : curve ? curves : gradients)
+                    menu->addAction(title, this, [this, row, name, text = std::string(text)]() {
+                        setParam(row, name, text, false);
+                        QTimer::singleShot(0, this, [this]() { fillSettings(); });
+                    });
+                menu->popup(ready->mapToGlobal(QPoint(0, ready->height())));
+            });
+            addRow(holder);
+        }
+        else if (spec.type == "object" || spec.type == "controller" || spec.type == "layer" || spec.type == "text")
         {
             // A name: picked from the instances (or controllers) there are,
             // or typed.
@@ -1337,6 +1437,20 @@ void BehaviorsPanel::fillSettings()
                 names = _links.objectNames();
             else if (spec.type == "controller" && _links.controllerNames)
                 names = _links.controllerNames();
+            else if (spec.type == "layer")
+            {
+                // The other layers of its timeline.
+                const std::vector<fla::DOMElement*> selected = targets();
+                const fla::Timeline* timeline = selected.empty() ? nullptr : fla::links::timelineOf(*selected.front());
+                const fla::DOMElement* own = selected.empty() ? nullptr : selected.front()->parent;
+                while (own && !dynamic_cast<const fla::Layer*>(own))
+                    own = own->parent;
+                for (const fla::Layer* each : timeline ? timeline->layers : std::vector<fla::Layer*>())
+                    if (each && each != own && each->layerType != fla::Layer::Type::Folder)
+                        names << QString::fromStdString(each->name);
+                names.removeDuplicates();
+                combo->setObjectName("layerSetting_" + QString::fromStdString(name));
+            }
             combo->addItems(names);
             combo->setCurrentText(QString::fromStdString(current));
             if (spec.type == "object")
@@ -1345,6 +1459,8 @@ void BehaviorsPanel::fillSettings()
             else if (spec.type == "controller")
                 combo->setToolTip(names.isEmpty() ? "Make a controller in the Controllers panel first"
                                                   : "A master controller, from the Controllers panel");
+            else if (spec.type == "layer")
+                combo->setToolTip("The layer whose lines and shapes it meets");
             connect(combo->lineEdit(), &QLineEdit::editingFinished, this, [this, row, name, combo]() {
                 setParam(row, name, combo->currentText().toStdString(), false);
             });
@@ -1535,7 +1651,7 @@ void BehaviorsPanel::browsePresets()
     // instance, a path or a sound to show anything.
     static const std::set<std::string> needMore = {"animationlayer", "twopoint", "followpath", "pathrepeat", "lookat", "linkobject", "linkcontrol",
         "linkcontroller", "sound", "recorded", "timeremap", "slidercontrol", "anglecontrol", "pointcontrol", "colorcontrol",
-        "checkboxcontrol", "effector", "follow", "jiggle", "path", "sourcetext"};
+        "checkboxcontrol", "collide", "effector", "follow", "jiggle", "path", "sourcetext"};
     for (const fla::behaviors::Definition& definition : available())
         if (!needMore.count(definition.id))
             presets.push_back({QString::fromStdString(definition.name), QString::fromStdString(definition.description),

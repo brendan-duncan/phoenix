@@ -614,6 +614,8 @@ private slots:
     /// (the Behaviors panel).
     void bakeBehaviors();
     void bakeSelectedBehaviors();
+    /// Bake to a Motion Path, for the selected instances with behaviors.
+    void bakeSelectedToMotionPath();
     /// File > Export > Export FLA for Other Apps: a copy with every
     /// behavior baked, the document itself left as it is.
     void exportBakedDocument();
