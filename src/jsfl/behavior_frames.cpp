@@ -301,6 +301,9 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
         return rigging()(*layer, at, matrix);
     };
     auto list = links::resolve(instance, of(instance), frame, error);
+    // Before the triggers: a solo waiting for its label still leaves the
+    // others out.
+    applySolo(list);
     for (auto& item : list)
     {
         const auto label = item.valueAt("@trigger", frame, "");

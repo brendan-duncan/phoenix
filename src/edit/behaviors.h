@@ -65,6 +65,26 @@ struct Applied
     void setCurve(const std::string& name, const std::vector<motion::PropertyKey>& keys);
 };
 
+/// What a behavior may change, to mask: one it does not affect is left as
+/// the behaviors before it gave it. The masked ones are in "@off", their ids
+/// between commas.
+struct Channel
+{
+    const char* id;
+    const char* label;
+};
+const std::vector<Channel>& channels();
+bool affects(const Applied& applied, const std::string& channel, int frame = 0);
+void setAffects(Applied& applied, const std::string& channel, bool on);
+
+/// Solo: with "@solo" on any behavior of a stack that is on and not muted,
+/// only those with it work.
+bool soloed(const Applied& applied);
+bool anySoloed(const std::vector<Applied>& list);
+void setSolo(Applied& applied, bool on);
+/// Turns off what a stack's solos leave out.
+void applySolo(std::vector<Applied>& list);
+
 /// A setting a behavior offers, as its file declares it; the Behaviors
 /// panel makes a control of each.
 struct ParamSpec

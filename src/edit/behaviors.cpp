@@ -294,6 +294,56 @@ void Applied::setCurve(const std::string& name, const std::vector<motion::Proper
         params[name] = joined(list);
 }
 
+const std::vector<Channel>& channels()
+{
+    static const std::vector<Channel> list = {{"position", "Position"}, {"rotation", "Rotation"}, {"scale", "Scale"},
+        {"opacity", "Opacity"}, {"tint", "Tint"}, {"frame", "Frame"}};
+    return list;
+}
+
+bool affects(const Applied& applied, const std::string& channel, int frame)
+{
+    const std::vector<std::string> off = split(applied.valueAt("@off", frame, ""), ',');
+    return std::find(off.begin(), off.end(), channel) == off.end();
+}
+
+void setAffects(Applied& applied, const std::string& channel, bool on)
+{
+    std::string off;
+    for (const Channel& each : channels())
+        if (each.id == channel ? !on : !affects(applied, each.id))
+            off += (off.empty() ? "" : ",") + std::string(each.id);
+    if (off.empty())
+        applied.params.erase("@off");
+    else
+        applied.params["@off"] = off;
+}
+
+bool soloed(const Applied& applied)
+{
+    return applied.enabled && applied.number("@mute", 0) == 0 && applied.number("@solo", 0) != 0;
+}
+
+bool anySoloed(const std::vector<Applied>& list)
+{
+    return std::any_of(list.begin(), list.end(), soloed);
+}
+
+void setSolo(Applied& applied, bool on)
+{
+    if (on)
+        applied.params["@solo"] = "1";
+    else
+        applied.params.erase("@solo");
+}
+
+void applySolo(std::vector<Applied>& list)
+{
+    if (anySoloed(list))
+        for (Applied& applied : list)
+            applied.enabled = soloed(applied);
+}
+
 std::string encode(const std::vector<Applied>& list)
 {
     std::string out;

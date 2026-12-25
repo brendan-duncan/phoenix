@@ -41,6 +41,7 @@
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -547,6 +548,10 @@ QString missingLine(const fla::DOMElement* text, int frame)
 
 } // namespace
 
+const char* const kSoloTip = "Only what is soloed works on the instance, on the stage and in what is exported, until it "
+                             "is turned off. Something muted or turned off stays so";
+const char* const kAffectsTip = "What it may change. Clear one to leave it as the behaviors before it gave it";
+
 /// A heading's arrow, right when folded and down when open, in the text's
 /// color; the same where the row is selected.
 QIcon foldArrow(bool folded, const QColor& color, qreal ratio)
@@ -1021,6 +1026,16 @@ void BehaviorsPanel::refresh()
                            .arg(QString::fromStdString(static_cast<fla::SymbolInstance*>(selected.front())->libraryItemName)));
     else
         _what->setText(QString("Behaviors of %1 instances (shown: the first one's)").arg(selected.size()));
+    // With something soloed, what that leaves out is dimmed.
+    const bool solo = mode() == Mode::Behaviors && fla::behaviors::anySoloed(list);
+    const auto dim = [&](QListWidgetItem* item, const fla::behaviors::GroupRow& row) {
+        const auto from = list.begin() + static_cast<std::ptrdiff_t>(row.first);
+        const auto works = std::count_if(from, from + static_cast<std::ptrdiff_t>(row.count), fla::behaviors::soloed);
+        if (solo && works == 0)
+            item->setForeground(palette().brush(QPalette::Disabled, QPalette::Text));
+        else if (solo && works == static_cast<std::ptrdiff_t>(row.count))
+            item->setText("[Solo] " + item->text());
+    };
     for (const fla::behaviors::GroupRow& row : _rows)
     {
         const fla::behaviors::Applied& applied = list[row.first];
@@ -1039,6 +1054,7 @@ void BehaviorsPanel::refresh()
             item->setFlags((item->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsDropEnabled);
             item->setCheckState(on == row.count ? Qt::Checked : on ? Qt::PartiallyChecked : Qt::Unchecked);
             item->setToolTip("A group: its arrow folds it, its box turns all of it on or off, and it drags as one");
+            dim(item, row);
             continue;
         }
         const fla::behaviors::Definition* definition = definitionOf(applied.type);
@@ -1051,6 +1067,7 @@ void BehaviorsPanel::refresh()
             item->setText("[Muted] " + item->text());
         item->setFlags((item->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsDropEnabled);
         item->setCheckState(applied.enabled ? Qt::Checked : Qt::Unchecked);
+        dim(item, row);
         if (!definition)
             item->setToolTip("No behavior of this name is known: its file may have been taken out of the Behaviors folder");
     }
@@ -1109,7 +1126,25 @@ void BehaviorsPanel::fillSettings()
     {
         auto* mix = new QPushButton("Mix, group and inspect...", _settings);
         mix->setObjectName("behaviorMixer");
-        _form->addRow(mix);
+        auto* solo = new QCheckBox("Solo", _settings);
+        solo->setObjectName("behaviorSolo");
+        solo->setToolTip(kSoloTip);
+        solo->setChecked(applied.number("@solo", 0) != 0);
+        // In a widget, which goes with its row when the settings are filled
+        // again.
+        auto* holder = new QWidget(_settings);
+        auto* line = new QHBoxLayout(holder);
+        line->setContentsMargins(0, 0, 0, 0);
+        line->addWidget(mix, 1);
+        line->addWidget(solo);
+        _form->addRow(holder);
+        connect(solo, &QCheckBox::toggled, this, [this, row, type = applied.type](bool on) {
+            edit(on ? "Solo Behavior" : "Unsolo Behavior", [&](std::vector<fla::behaviors::Applied>& list) {
+                if (row < static_cast<int>(list.size()) && list[static_cast<size_t>(row)].type == type)
+                    fla::behaviors::setSolo(list[static_cast<size_t>(row)], on);
+            });
+            QTimer::singleShot(0, this, [this]() { refresh(); });
+        });
         connect(mix, &QPushButton::clicked, this, [this, row, applied, now]() {
             const auto selected = targets();
             if (selected.empty() || mode() != Mode::Behaviors)
@@ -1127,6 +1162,21 @@ void BehaviorsPanel::fillSettings()
             blend->addItems({"Add", "Replace emitted channels"});
             blend->setCurrentIndex(applied.valueAt("@blend", now, "") == "replace");
             form->addRow("Blend", blend);
+            // The channels it may change.
+            auto* affects = new QWidget(dialog);
+            auto* grid = new QGridLayout(affects);
+            grid->setContentsMargins(0, 0, 0, 0);
+            std::vector<QCheckBox*> channelBoxes;
+            for (const fla::behaviors::Channel& channel : fla::behaviors::channels())
+            {
+                auto* box = new QCheckBox(channel.label, affects);
+                box->setToolTip(kAffectsTip);
+                box->setChecked(fla::behaviors::affects(applied, channel.id, now));
+                const int at = static_cast<int>(channelBoxes.size());
+                grid->addWidget(box, at / 3, at % 3);
+                channelBoxes.push_back(box);
+            }
+            form->addRow("Affects", affects);
             const auto spin = [&](const char* key, const char* title, int low, int high, int fallback) {
                 auto* field = new QSpinBox(dialog);
                 field->setRange(low, high);
@@ -1176,6 +1226,8 @@ void BehaviorsPanel::fillSettings()
                     auto& p = entry.params;
                     p["@group"] = group->text().trimmed().toStdString();
                     p["@blend"] = blend->currentIndex() ? "replace" : "add";
+                    for (size_t i = 0; i < channelBoxes.size(); ++i)
+                        fla::behaviors::setAffects(entry, fla::behaviors::channels()[i].id, channelBoxes[i]->isChecked());
                     if (keyWeight->isChecked())
                         entry.setKey("@weight", now, std::to_string(weight->value()));
                     else
@@ -1676,6 +1728,50 @@ void BehaviorsPanel::fillGroup(const fla::behaviors::GroupRow& group)
         });
         QTimer::singleShot(0, this, [this]() { refresh(); });
     });
+    // A switch over every behavior in the group, half on where they differ.
+    const auto shared = [&](QCheckBox* box, const std::function<bool(const fla::behaviors::Applied&)>& isOn,
+                            const char* step, std::function<void(fla::behaviors::Applied&, bool)> set) {
+        int on = 0;
+        int all = 0;
+        for (const fla::behaviors::Applied& each : list)
+            if (fla::behaviors::groupOf(each) == was)
+            {
+                ++all;
+                on += isOn(each) ? 1 : 0;
+            }
+        box->setCheckState(on == all ? Qt::Checked : on ? Qt::PartiallyChecked : Qt::Unchecked);
+        connect(box, &QCheckBox::clicked, this, [this, was, step, set, now = on != all]() {
+            edit(step, [&](std::vector<fla::behaviors::Applied>& entries) {
+                for (fla::behaviors::Applied& each : entries)
+                    if (fla::behaviors::groupOf(each) == was)
+                        set(each, now);
+            });
+            QTimer::singleShot(0, this, [this]() { refresh(); });
+        });
+    };
+    QCheckBox* solo = new QCheckBox("Solo this group", _settings);
+    solo->setObjectName("behaviorGroupSolo");
+    solo->setToolTip(kSoloTip);
+    shared(solo, [](const fla::behaviors::Applied& each) { return each.number("@solo", 0) != 0; },
+        "Solo Behavior Group", [](fla::behaviors::Applied& each, bool on) { fla::behaviors::setSolo(each, on); });
+    _form->addRow(solo);
+    QWidget* affects = new QWidget(_settings);
+    QGridLayout* grid = new QGridLayout(affects);
+    grid->setContentsMargins(0, 0, 0, 0);
+    int at = 0;
+    for (const fla::behaviors::Channel& channel : fla::behaviors::channels())
+    {
+        QCheckBox* box = new QCheckBox(channel.label, affects);
+        box->setObjectName(QString("behaviorGroupAffects_") + channel.id);
+        box->setToolTip(kAffectsTip);
+        const std::string id = channel.id;
+        shared(box, [id](const fla::behaviors::Applied& each) { return fla::behaviors::affects(each, id); },
+            "Behavior Group Channels",
+            [id](fla::behaviors::Applied& each, bool on) { fla::behaviors::setAffects(each, id, on); });
+        grid->addWidget(box, at / 3, at % 3);
+        ++at;
+    }
+    _form->addRow("Affects", affects);
 }
 
 void BehaviorsPanel::move(int by)

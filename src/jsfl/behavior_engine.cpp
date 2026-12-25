@@ -490,8 +490,15 @@ Applied Engine::defaults(const std::string& id, int seed) const
     return applied;
 }
 
-Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, std::string* error)
+Copies Engine::evaluate(const std::vector<Applied>& stack, const Moment& moment, std::string* error)
 {
+    std::vector<Applied> soloing;
+    if (anySoloed(stack))
+    {
+        soloing = stack;
+        applySolo(soloing);
+    }
+    const std::vector<Applied>& list = soloing.empty() ? stack : soloing;
     // Most behaviors change each copy there is; one that repeats makes
     // copies of each, and those after it work on every copy.
     constexpr size_t kMostCopies = 5000;
@@ -567,8 +574,30 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
         if (weight <= 0)
             continue;
         const bool replace = applied.valueAt("@blend", moment.frame, "") == "replace";
+        const bool moves = affects(applied, "position", moment.frame);
+        const bool turns = affects(applied, "rotation", moment.frame);
+        const bool scales = affects(applied, "scale", moment.frame);
+        const bool fades = affects(applied, "opacity", moment.frame);
+        const bool tints = affects(applied, "tint", moment.frame);
+        const bool frames = affects(applied, "frame", moment.frame);
         const auto mix = [&](Delta& base, JSValueConst result) {
             Delta delta = readDelta(result);
+            // A channel masked is one it says nothing about.
+            if (!moves)
+                delta.x = delta.y = 0.0;
+            if (!turns)
+                delta.rotation = 0.0;
+            if (!scales)
+                delta.scaleX = delta.scaleY = 1.0;
+            if (!fades)
+                delta.alpha = 1.0;
+            if (!tints)
+                delta.tint = 0.0;
+            if (!frames)
+            {
+                delta.frame = 0;
+                delta.hold = -1;
+            }
             if (replace)
             {
                 // Only replace channels explicitly emitted by the behavior.
@@ -578,17 +607,17 @@ Copies Engine::evaluate(const std::vector<Applied>& list, const Moment& moment, 
                     JS_FreeValue(ctx, v);
                     return found;
                 };
-                if (has("x")) base.x *= 1 - weight;
-                if (has("y")) base.y *= 1 - weight;
-                if (has("rotation")) base.rotation *= 1 - weight;
-                if (has("frame")) base.frame = std::lround(base.frame * (1 - weight));
+                if (moves && has("x")) base.x *= 1 - weight;
+                if (moves && has("y")) base.y *= 1 - weight;
+                if (turns && has("rotation")) base.rotation *= 1 - weight;
+                if (frames && has("frame")) base.frame = std::lround(base.frame * (1 - weight));
                 const auto replaceFactor = [&](double& current, double& change) {
                     current += (change - current) * weight;
                     change = 1;
                 };
-                if (has("scaleX") || has("scale")) replaceFactor(base.scaleX, delta.scaleX);
-                if (has("scaleY") || has("scale")) replaceFactor(base.scaleY, delta.scaleY);
-                if (has("alpha")) replaceFactor(base.alpha, delta.alpha);
+                if (scales && (has("scaleX") || has("scale"))) replaceFactor(base.scaleX, delta.scaleX);
+                if (scales && (has("scaleY") || has("scale"))) replaceFactor(base.scaleY, delta.scaleY);
+                if (fades && has("alpha")) replaceFactor(base.alpha, delta.alpha);
             }
             delta.x *= weight;
             delta.y *= weight;

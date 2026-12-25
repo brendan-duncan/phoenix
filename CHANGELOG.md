@@ -5,6 +5,7 @@ What changed in each release of Phoenix, newest first.
 ## 0.34.1 (Unreleased)
 
 - Groups in the Behaviors panel have a heading you can fold, rename, mute or turn off. Drag a heading to move the whole group, or drag behaviors in and out of it
+- Solo a behavior or group to see it on its own, and choose which channels it affects: position, rotation, scale, opacity, tint or frame
 - Drag behaviors, effects, shape operators and letter animators to change their order
 - Rename a layer and property links, joint patches, displacement maps and extra masks keep working
 - Duplicate or paste linked layers together and the copies link to each other

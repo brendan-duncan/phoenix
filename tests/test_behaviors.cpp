@@ -1706,6 +1706,80 @@ TEST(motion_links_follow_numeric_channels_with_fallback_and_cycle_detection)
     CHECK(error.find("Missing layer") != std::string::npos && linked.front().number("amount", 0) == 42);
 }
 
+TEST(behaviors_solo_leaves_out_the_rest_across_groups)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    Applied slow = engine.defaults("spin", 1);
+    slow.params["speed"] = "90";
+    Applied fast = slow;
+    fast.params["speed"] = "180";
+    fast.params["@group"] = "Fast";
+    CHECK(near(one(engine, {slow, fast}, still(24)).rotation, 270));
+    setSolo(fast, true);
+    CHECK(near(one(engine, {slow, fast}, still(24)).rotation, 180));
+    Applied both = slow;
+    setSolo(both, true);
+    CHECK(near(one(engine, {both, fast}, still(24)).rotation, 270));
+    // Muted or turned off, a solo counts for nothing.
+    fast.params["@mute"] = "1";
+    CHECK(near(one(engine, {slow, fast}, still(24)).rotation, 90));
+    fast.params["@mute"] = "0";
+    fast.enabled = false;
+    CHECK(near(one(engine, {slow, fast}, still(24)).rotation, 90));
+    fast.enabled = true;
+    // Waiting for its label, it still leaves the others out.
+    fla::Timeline timeline(nullptr);
+    auto* layer = new fla::Layer(&timeline);
+    timeline.layers.push_back(layer);
+    auto* frame = new fla::Frame(layer);
+    layer->frames.push_back(frame);
+    frame->duration = 50;
+    auto* obj = new fla::SymbolInstance(frame);
+    frame->elements.push_back(obj);
+    fast.params["@trigger"] = "Never";
+    obj->extraAttributes = withBehaviors(*obj, {slow, fast});
+    CHECK(evaluateOn(engine, *obj, obj->transform, 24, 24).front().none());
+    setSolo(fast, false);
+    CHECK(!fast.params.count("@solo"));
+    obj->extraAttributes = withBehaviors(*obj, {slow, fast});
+    CHECK(near(evaluateOn(engine, *obj, obj->transform, 24, 24).front().rotation, 90));
+}
+
+TEST(behaviors_channel_masks_keep_what_came_before)
+{
+    Engine engine;
+    engine.addBuiltIns();
+    std::string error;
+    CHECK(engine.add("all", "behavior({ name: 'All', evaluate: function () { return { x: 10, y: 20, rotation: 30, "
+                            "scale: 2, alpha: 0.5, frame: 4, color: '#ff0000', tint: 1 }; } });", "all.js", false, error));
+    Applied all;
+    all.type = "all";
+    const auto run = [&](const Applied& entry) { return one(engine, {all, entry}, still(0)); };
+    CHECK(near(run(all).x, 20) && near(run(all).scaleX, 4) && run(all).frame == 8);
+    Applied masked = all;
+    for (const Channel& channel : channels())
+        setAffects(masked, channel.id, false);
+    const Delta first = one(engine, {all}, still(0));
+    for (const char* blend : {"add", "replace"})
+    {
+        masked.params["@blend"] = blend;
+        const Delta now = run(masked);
+        CHECK(near(now.x, first.x) && near(now.y, first.y) && near(now.rotation, first.rotation));
+        CHECK(near(now.scaleX, first.scaleX) && near(now.alpha, first.alpha) && now.frame == first.frame);
+    }
+    CHECK(one(engine, {masked}, still(0)).none());
+    // One channel back at a time, and saved with the rest.
+    masked.params["@blend"] = "add";
+    setAffects(masked, "rotation", true);
+    masked = decode(encode({masked})).front();
+    CHECK(affects(masked, "rotation") && !affects(masked, "position"));
+    CHECK(near(run(masked).rotation, 60) && near(run(masked).x, 10) && near(run(masked).scaleX, 2));
+    for (const Channel& channel : channels())
+        setAffects(masked, channel.id, true);
+    CHECK(!masked.params.count("@off"));
+}
+
 TEST(motion_behavior_mixer_and_label_triggers)
 {
     Engine engine;

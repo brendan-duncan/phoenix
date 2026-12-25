@@ -87,13 +87,19 @@ size_t moveTo(std::vector<Applied>& list, const GroupRow& moved, GroupPlace to)
             params.erase(kGroup);
         else if (groupOf(list[moved.first]) != to.group)
         {
-            // A group shares one mute switch.
+            // A group shares one mute switch, and a solo when all of it is.
+            bool any = false;
+            bool solo = true;
             for (const Applied& other : list)
                 if (groupOf(other) == to.group)
                 {
-                    params[kMute] = other.number(kMute, 0) != 0 ? "1" : "0";
-                    break;
+                    if (!any)
+                        params[kMute] = other.number(kMute, 0) != 0 ? "1" : "0";
+                    any = true;
+                    solo = solo && other.number("@solo", 0) != 0;
                 }
+            if (any)
+                setSolo(list[moved.first], solo);
             params[kGroup] = to.group;
         }
     }
