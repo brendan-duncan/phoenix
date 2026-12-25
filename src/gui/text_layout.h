@@ -3,6 +3,7 @@
 #include <QFont>
 #include <QHash>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 
@@ -115,6 +116,10 @@ std::vector<fla::textanim::Letter> letters(const fla::StaticText& text);
 /// (one for each character of the joined text): moved, turned and scaled
 /// about its middle, faded, or another character shown in its place.
 void drawAnimated(QPainter& painter, const fla::StaticText& text, const std::vector<fla::textanim::Change>& changes);
+
+/// The box of each letter that shows, as \a changes leave it, in the text's
+/// coordinates: where drawAnimated draws it. Spaces have theirs too.
+std::vector<QPolygonF> animatedBoxes(const fla::StaticText& text, const std::vector<fla::textanim::Change>& changes);
 
 /// The caret position nearest a point in the text's coordinates, as an
 /// offset into the joined text.

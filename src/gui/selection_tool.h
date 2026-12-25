@@ -97,6 +97,15 @@ private:
     {
         fla::Element* element = nullptr;
         fla::Transform startTransform;
+        /// Text on a Path: dragged, it goes along its line (its First
+        /// margin changes) and stays where it is keyed. What it had when
+        /// the drag began, how far along the line the press was, and the
+        /// frame the margin is keyed on when it is keyed.
+        bool alongPath = false;
+        std::vector<std::pair<std::string, std::string>> startAttributes;
+        double startMargin = 0.0;
+        double startAlong = 0.0;
+        int frame = 0;
     };
     std::vector<Target> _targets;
 

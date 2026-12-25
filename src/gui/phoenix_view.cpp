@@ -8509,6 +8509,29 @@ std::vector<fla::Shape*> PhoenixView::bakedShape(const fla::Shape& shape, int at
         return lines;
     };
     // A paint with no style behind it: the color it is drawn in.
+const fla::GuidePath* PhoenixView::textPathOf(const fla::StaticText& text, int* at)
+{
+    const fla::Frame* frame = owningFrame(&text);
+    if (!frame)
+        return nullptr;
+    const int now = std::max(frame->index, shownFrame());
+    if (at)
+        *at = now;
+    return guidePathOf(frame, now);
+}
+
+std::vector<QPolygonF> PhoenixView::shownLetterBoxes(const fla::StaticText& text)
+{
+    // The words drawn: a template's or Source Text's in place of its own.
+    fla::StaticText replaced(text);
+    if (templatedText(text, replaced))
+        return fla::textanim::any(replaced) ? TextLayout::animatedBoxes(replaced, textChanges(replaced, -1, &text))
+                                            : std::vector<QPolygonF>();
+    if (!fla::textanim::any(text))
+        return {};
+    return TextLayout::animatedBoxes(text, textChanges(text));
+}
+
     const auto solidOf = [](const QColor& c) {
         auto* solid = new fla::SolidColor(nullptr);
         solid->color[0] = static_cast<uint8_t>(c.red());
@@ -9611,6 +9634,34 @@ double PhoenixView::toleranceInLocalSpace(const QTransform& elementToDocument, d
     const double sx = std::hypot(elementToDocument.m11(), elementToDocument.m12());
     const double sy = std::hypot(elementToDocument.m21(), elementToDocument.m22());
     const double scale = (sx + sy) * 0.5;
+    // Text whose letters animators move (along a path, say) is picked where
+    // its letters show, not by the field they were typed in.
+    if (element.elementType() == fla::Element::Type::StaticText)
+    {
+        const std::vector<QPolygonF> boxes = shownLetterBoxes(static_cast<const fla::StaticText&>(element));
+        if (!boxes.empty())
+        {
+            for (const QPolygonF& box : boxes)
+            {
+                if (!box.boundingRect().adjusted(-localTolerance, -localTolerance, localTolerance, localTolerance)
+                         .contains(localPos))
+                    continue;
+                QPainterPath outline;
+                outline.addPolygon(box);
+                outline.closeSubpath();
+                if (outline.contains(localPos) || isNearOutline(outline, localPos, localTolerance))
+                {
+                    result.element = &element;
+                    result.frame = frame;
+                    result.part = HitResult::Part::Fill;
+                    result.elementToDocument = elementToDocument;
+                    return;
+                }
+            }
+            return;
+        }
+    }
+
     return scale > 1.0e-9 ? tolerance / scale : tolerance;
 }
 
@@ -13217,6 +13268,9 @@ int PhoenixView::boundsElapsed(const fla::Element* element)
     const fla::Frame* frame = owningFrame(element);
     return frame ? std::max(0, shownFrame() - frame->index) : std::max(0, _elapsed);
 }
+    // Letter animators move a text's letters from frame to frame.
+    if (element->elementType() == fla::Element::Type::StaticText)
+        return fla::textanim::any(*static_cast<const fla::StaticText*>(element));
 
 QRectF PhoenixView::elementBounds(const fla::Element* element)
 {
@@ -13374,7 +13428,8 @@ QRectF PhoenixView::calculateElementBounds(const fla::Element* element)
     }
     else if (type == fla::Element::Type::StaticText)
     {
-        QRectF bounds = TextLayout::localBounds(*static_cast<const fla::StaticText*>(element));
+        const auto* text = static_cast<const fla::StaticText*>(element);
+        QRectF bounds = TextLayout::localBounds(*text);
         QTransform transform(element->transform.m11, element->transform.m12,
                             element->transform.m21, element->transform.m22,
                             element->transform.tx, element->transform.ty);
@@ -13399,6 +13454,19 @@ QRectF PhoenixView::calculateElementBounds(const fla::Element* element)
                             element->transform.m21, element->transform.m22,
                             element->transform.tx, element->transform.ty);
         bounds = transform.mapRect(bounds);
+        // Letters that animators move are measured where they show.
+        if (fla::textanim::any(*text))
+        {
+            ElapsedScope elapsed(_elapsed, std::max(0, boundsElapsed(element)));
+            const std::vector<QPolygonF> boxes = shownLetterBoxes(*text);
+            if (!boxes.empty())
+            {
+                QRectF shown;
+                for (const QPolygonF& box : boxes)
+                    shown = shown.united(transform.map(box).boundingRect());
+                return shown;
+            }
+        }
         return bounds;
     }
 
@@ -13883,6 +13951,15 @@ QRectF PhoenixView::shownSymbolBounds(const fla::Symbol* symbol, fla::LoopType l
             if (!state.frame)
                 continue;
             const QTransform parent = parentTransform(layer, state.frame, loopType, firstFrame);
+    // Letters that animators move: the box round them where they show.
+    if (element->elementType() == fla::Element::Type::StaticText)
+    {
+        QRectF shown;
+        for (const QPolygonF& box : shownLetterBoxes(*static_cast<const fla::StaticText*>(element)))
+            shown = shown.united(box.boundingRect());
+        if (shown.isValid())
+            return shown;
+    }
             ElapsedScope elapsed(_elapsed, state.offset);
             for (size_t i = 0; i < state.frame->elements.size(); ++i)
             {

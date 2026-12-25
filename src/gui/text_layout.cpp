@@ -1168,6 +1168,61 @@ void drawAnimated(QPainter& painter, const fla::StaticText& text, const std::vec
     }
 }
 
+std::vector<QPolygonF> animatedBoxes(const fla::StaticText& text, const std::vector<fla::textanim::Change>& changes)
+{
+    std::vector<QPolygonF> boxes;
+    const QString joined = joinedText(text);
+    // A letter's box as drawChangedLetter places it.
+    const auto add = [&](int index, const QRectF& box, const QPointF& middle) {
+        if (index < 0 || index >= joined.length() || isBreak(joined[index]) || box.isEmpty())
+            return;
+        const fla::textanim::Change change =
+            index < static_cast<int>(changes.size()) ? changes[static_cast<size_t>(index)] : fla::textanim::Change();
+        if (change.alpha < 0.05 || change.scale == 0.0)
+            return;
+        QTransform placed;
+        placed.translate(middle.x() + change.x, middle.y() + change.y);
+        placed.rotate(change.rotation);
+        if (change.turnX != 0.0 || change.turnY != 0.0)
+        {
+            QTransform depth;
+            depth.rotate(change.turnX, Qt::XAxis, 1024.0);
+            depth.rotate(change.turnY, Qt::YAxis, 1024.0);
+            placed = depth * placed;
+        }
+        placed.scale(change.scale, change.scale);
+        placed.translate(-middle.x(), -middle.y());
+        boxes.push_back(placed.map(QPolygonF(box)));
+    };
+    if (isVertical(text))
+    {
+        for (const Cell& cell : verticalCells(text, nullptr))
+            add(cell.index, cell.rect, cell.rect.center());
+        return boxes;
+    }
+    const Layout laid = layout(text);
+    for (const Line& line : laid.lines)
+    {
+        for (const Segment& segment : line.segments)
+        {
+            const fla::TextRun& run = text.runs[static_cast<size_t>(segment.run)];
+            QFont font = fontFor(run);
+            if (line.wordSpacing > 0.0)
+                font.setWordSpacing(line.wordSpacing);
+            const QFontMetricsF metrics(font);
+            const QString part = joined.mid(segment.start, segment.length);
+            for (int k = 0; k < part.length(); ++k)
+            {
+                const double x = segment.x + metrics.horizontalAdvance(part.left(k));
+                const double width = metrics.horizontalAdvance(part.mid(k, 1));
+                add(segment.start + k, QRectF(x, line.top, width, line.height),
+                    QPointF(x + width / 2.0, line.top + line.height / 2.0));
+            }
+        }
+    }
+    return boxes;
+}
+
 int indexAt(const fla::StaticText& text, const QPointF& localPos)
 {
     if (isVertical(text))

@@ -410,6 +410,13 @@ public:
     /// words in a copy), for the frame it is on.
     std::vector<fla::textanim::Change> textChanges(const fla::StaticText& text, int at = -1, const fla::StaticText* owner = nullptr);
     /// \a text as this frame shows it, in \a out: the words a template
+    /// Where each letter of \a text shows on the frame drawn, in the text's
+    /// coordinates, when letter animators move them; empty when it has none
+    /// or no letter shows.
+    std::vector<QPolygonF> shownLetterBoxes(const fla::StaticText& text);
+    /// The motion guide's line \a text's layer is under on the frame shown,
+    /// for Text on a Path; null when there is none. \a at takes that frame.
+    const fla::GuidePath* textPathOf(const fla::StaticText& text, int* at = nullptr);
     /// gives the field or Source Text keys, in the font a template gives it.
     /// False when it shows as it is.
     bool templatedText(const fla::StaticText& text, fla::StaticText& out);

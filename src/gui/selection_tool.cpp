@@ -11,6 +11,10 @@
 #include "../data/symbol_instance.h"
 #include "../edit/command_stack.h"
 #include "../edit/element_commands.h"
+#include "../edit/guide_path.h"
+#include "../edit/property_command.h"
+#include "../edit/text_animators.h"
+#include "../data/static_text.h"
 #include "../edit/selection.h"
 #include "../edit/shape_merge.h"
 #include "../edit/snapping.h"
@@ -428,12 +432,59 @@ void SelectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double sc
     }
 }
 
+namespace {
+
+/// The Text on a Path animator on \a list, or null.
+fla::behaviors::Applied* pathAnimator(std::vector<fla::behaviors::Applied>& list)
+{
+    for (fla::behaviors::Applied& applied : list)
+        if (applied.type == "path")
+            return &applied;
+    return nullptr;
+}
+
+/// Taps of an arrow key on Text on a Path fold into one undo step.
+constexpr int kNudgeAlongPath = 7341;
+
+} // namespace
+
 void SelectionTool::nudge(PhoenixView& view, double dx, double dy)
 {
     std::vector<fla::CommandPtr> commands;
 
     for (fla::Element* element : transformLeaves(_selection))
     {
+        // Text on a Path goes along its line: forward when the arrow points
+        // the way the line runs under it, back when it points against it.
+        if (element->elementType() == fla::Element::Type::StaticText)
+        {
+            const auto& text = static_cast<const fla::StaticText&>(*element);
+            std::vector<fla::behaviors::Applied> list = fla::textanim::of(text);
+            fla::behaviors::Applied* path = pathAnimator(list);
+            int frame = 0;
+            const fla::GuidePath* guide = path ? view.textPathOf(text, &frame) : nullptr;
+            if (guide && !guide->empty())
+            {
+                const double margin = std::atof(path->valueAt("margin", frame, "0").c_str());
+                const double angle = guide->angleAt(std::max(0.0, std::min(guide->length(), margin))) * 3.14159265358979323846 / 180.0;
+                const double step = std::hypot(dx, dy);
+                const double toward = step > 0.0 ? (dx * std::cos(angle) + dy * std::sin(angle)) / step : 0.0;
+                if (std::fabs(toward) > 0.01)
+                {
+                    const std::string moved =
+                        QString::number(std::round((margin + (toward > 0.0 ? step : -step)) * 10.0) / 10.0).toStdString();
+                    if (path->keyed("margin"))
+                        path->setKey("margin", frame, moved);
+                    else
+                        path->params["margin"] = moved;
+                    commands.push_back(fla::CommandPtr(new fla::SetPropertyCommand<std::vector<std::pair<std::string, std::string>>>(
+                        element->extraAttributes, element->extraAttributes,
+                        fla::behaviors::withList(*element, fla::textanim::kAttribute, list), "Move Along Path", kNudgeAlongPath)));
+                }
+                continue;
+            }
+        }
+
         fla::Transform after = element->transform;
         after.tx += dx;
         after.ty += dy;
@@ -470,6 +521,8 @@ void SelectionTool::cancelMove(PhoenixView& view)
     {
         if (target.element)
             target.element->transform = target.startTransform;
+        if (target.element && target.alongPath)
+            target.element->extraAttributes = target.startAttributes;
     }
     _targets.clear();
     _moveActive = false;
@@ -510,7 +563,25 @@ void SelectionTool::beginMove(PhoenixView& view, const QPointF& documentPos)
 
     // A group moves by its members; the box and the snapping cover the lot.
     for (fla::Element* element : transformLeaves(_selection))
-        _targets.push_back({element, element->transform});
+    {
+        Target target{element, element->transform};
+        // Text on a Path is placed by its line, so a drag sends it along it.
+        if (element->elementType() == fla::Element::Type::StaticText)
+        {
+            const auto& text = static_cast<const fla::StaticText&>(*element);
+            std::vector<fla::behaviors::Applied> list = fla::textanim::of(text);
+            const fla::behaviors::Applied* path = pathAnimator(list);
+            const fla::GuidePath* guide = path ? view.textPathOf(text, &target.frame) : nullptr;
+            if (guide && !guide->empty())
+            {
+                target.alongPath = true;
+                target.startAttributes = element->extraAttributes;
+                target.startMargin = std::atof(path->valueAt("margin", target.frame, "0").c_str());
+                target.startAlong = guide->nearest(fla::Point(documentPos.x(), documentPos.y()));
+            }
+        }
+        _targets.push_back(target);
+    }
 
     const std::vector<fla::Element*> topLevel = topLevelElements(_selection);
     for (fla::Element* element : topLevel)
@@ -588,7 +659,9 @@ void SelectionTool::duplicateTargets(PhoenixView& view)
             continue;
         _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(
             frame, copy, "Duplicate", &_selection)));
-        copies.push_back({copy, target.startTransform});
+        Target taken = target;
+        taken.element = copy;
+        copies.push_back(taken);
     }
 
     _commandStack.endMacro();
@@ -635,6 +708,32 @@ void SelectionTool::updateMove(PhoenixView& view, const QPointF& documentPos, Qt
         if (!target.element)
             continue;
 
+        if (target.alongPath)
+        {
+            // As far along the line as the cursor has gone since the press.
+            const auto& text = static_cast<const fla::StaticText&>(*target.element);
+            const fla::GuidePath* guide = view.textPathOf(text);
+            if (!guide || guide->empty())
+                continue;
+            target.element->extraAttributes = target.startAttributes;
+            std::vector<fla::behaviors::Applied> list = fla::textanim::of(text);
+            fla::behaviors::Applied* path = pathAnimator(list);
+            if (!path)
+                continue;
+            double along = guide->nearest(fla::Point(documentPos.x(), documentPos.y())) - target.startAlong;
+            // Round a closed line, the short way past where it joins.
+            if (path->valueAt("wrap", target.frame, "false") == "true" && guide->length() > 0.0)
+                along -= guide->length() * std::round(along / guide->length());
+            const std::string margin =
+                QString::number(std::round((target.startMargin + along) * 10.0) / 10.0).toStdString();
+            if (path->keyed("margin"))
+                path->setKey("margin", target.frame, margin);
+            else
+                path->params["margin"] = margin;
+            target.element->extraAttributes = fla::behaviors::withList(*target.element, fla::textanim::kAttribute, list);
+            continue;
+        }
+
         // Measured from the starting transform every time, so a long drag does
         // not accumulate rounding error.
         target.element->transform = target.startTransform;
@@ -655,6 +754,15 @@ void SelectionTool::commitMove(PhoenixView& view)
     {
         if (!target.element)
             continue;
+
+        if (target.alongPath)
+        {
+            if (target.element->extraAttributes != target.startAttributes)
+                commands.push_back(fla::CommandPtr(new fla::SetPropertyCommand<std::vector<std::pair<std::string, std::string>>>(
+                    target.element->extraAttributes, target.startAttributes, target.element->extraAttributes,
+                    "Move Along Path")));
+            continue;
+        }
 
         const fla::Transform& now = target.element->transform;
         if (now.tx == target.startTransform.tx && now.ty == target.startTransform.ty)
