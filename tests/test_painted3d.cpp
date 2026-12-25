@@ -679,6 +679,52 @@ TEST(painted3d_plays_gltf_animation)
     CHECK(model.moved() == after);
 }
 
+TEST(painted3d_goes_over_from_a_clip_to_another)
+{
+    Model model;
+    CHECK(animated(model));
+    const auto mixing = [&](std::vector<Rig::Playing> before, int clip, double time, double share) {
+        Pose pose = playing(model, clip, time);
+        pose[0].before = std::move(before);
+        pose[0].share = share;
+        model.pose(pose);
+    };
+    // Moves are halfway, and what a clip leaves alone is as it was made.
+    mixing({{0, 0.5, 1.0}}, 1, 0.5, 0.5);
+    CHECK(at(model.positions[2], {3.5, 1.0, 0.0}));
+    CHECK(at(model.positions[6], {1.0, 1.5, 0.5}));
+    // Half of a quarter turn is an eighth, and the square keeps its shape;
+    // its size, 2 against 1, is halfway too.
+    mixing({{0, 1.5, 1.0}}, 1, 0.0, 0.5);
+    CHECK_NEAR(length(model.positions[2] - model.positions[1]), 3.0);
+    CHECK(at(model.positions[2], {5.0, 1.5 * std::sqrt(2.0), 0.0}));
+    // At either end it is the one alone, also to and from none.
+    for (const int clip : {-1, 0, 1})
+        for (const int other : {-1, 0, 1})
+        {
+            model.pose(playing(model, clip, clip < 0 ? 0.0 : 0.75));
+            const std::vector<Vec3> alone = model.positions;
+            mixing({{clip, 0.75, 1.0}}, other, 0.25, 0.0);
+            for (size_t i = 0; i < alone.size(); ++i)
+                CHECK(at(model.positions[i], alone[i]));
+            mixing({{other, 0.25, 1.0}}, clip, 0.75, 1.0);
+            for (size_t i = 0; i < alone.size(); ++i)
+                CHECK(at(model.positions[i], alone[i]));
+        }
+    // Three: the second takes half of the first's place, the third half of both.
+    mixing({{-1, 0.0, 1.0}, {0, 0.8, 0.5}}, -1, 0.0, 0.5);
+    CHECK(at(model.positions[2], {3.0, 1.0, 0.0}));
+    // One that isn't there is none.
+    mixing({{9, 4.0, 1.0}}, 0, 0.5, 0.5);
+    CHECK(at(model.positions[2], {3.5, 1.0, 0.0}));
+    // The same again moves nothing; another share does.
+    const uint64_t before = model.moved();
+    mixing({{9, 4.0, 1.0}}, 0, 0.5, 0.5);
+    CHECK(model.moved() == before);
+    mixing({{9, 4.0, 1.0}}, 0, 0.5, 0.6);
+    CHECK(model.moved() > before);
+}
+
 TEST(painted3d_paint_goes_with_what_it_is_on)
 {
     Model model;

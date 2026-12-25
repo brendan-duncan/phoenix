@@ -192,7 +192,7 @@ uint32_t Model::build(uint32_t from, uint32_t to)
 bool Placement::operator==(const Placement& o) const
 {
     return at == o.at && turn == o.turn && tilt == o.tilt && lean == o.lean && scale == o.scale && shown == o.shown && clip == o.clip
-        && start == o.start && speed == o.speed && loop == o.loop;
+        && start == o.start && speed == o.speed && loop == o.loop && blend == o.blend;
 }
 
 bool ItemPose::alike(const ItemPose& o) const
@@ -200,7 +200,8 @@ bool ItemPose::alike(const ItemPose& o) const
     const Placement& a = place;
     const Placement& b = o.place;
     return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale && a.shown == b.shown
-        && a.clip == b.clip;
+        && a.clip == b.clip
+        && std::equal(before.begin(), before.end(), o.before.begin(), o.before.end(), [](const auto& x, const auto& y) { return x.clip == y.clip; });
 }
 
 void Model::prepare()
@@ -263,9 +264,13 @@ void Model::place(const Item& item, const ItemPose& pose, Vec3* out) const
         std::fill(out, out + item.positionCount, at.at);
         return;
     }
-    const bool played = item.rig && at.clip >= 0;
+    const bool played = item.rig && (at.clip >= 0 || !pose.before.empty());
     if (played)
-        item.rig->pose(at.clip, pose.time, out);
+    {
+        std::vector<Rig::Playing> playing = pose.before;
+        playing.push_back({at.clip, pose.time, pose.share});
+        item.rig->pose(playing, out);
+    }
     else
         std::copy(_rest.begin() + item.firstPosition, _rest.begin() + item.firstPosition + item.positionCount, out);
     const double unit = at.scale * (played ? item.unit : 1.0);
@@ -297,6 +302,11 @@ void Model::pose(const Pose& given)
             next.place.clip = -1;
         if (next.place.clip < 0)
             next.time = 0.0;
+        if (!item.rig)
+            next.before.clear();
+        for (Rig::Playing& each : next.before)
+            if (each.clip < 0 || each.clip >= static_cast<int>(item.rig->clips.size()))
+                each = {-1, 0.0, each.share};
         if (next == _pose[i])
             continue;
         settling[i] = !next.alike(_pose[i]);
@@ -326,17 +336,27 @@ void Model::settle(const std::vector<bool>& changed)
             continue;
         const Item& item = items[i];
         ItemPose moment = _pose[i];
-        const bool played = item.rig && moment.place.clip >= 0;
+        // Going over from one clip to another, over all of both.
+        std::vector<int> clips;
+        for (const Rig::Playing& each : moment.before)
+            clips.push_back(each.clip);
+        clips.push_back(moment.place.clip);
+        const bool played = item.rig && (clips.size() > 1 || clips[0] >= 0);
         const int moments = played ? 16 : 1;
+        moment.before.clear();
         for (uint32_t p = item.firstPart; p < item.firstPart + item.partCount; ++p)
             parts[p].reach.assign(directions.size(), {1e30, -1e30});
-        for (int k = 0; k < moments; ++k)
+        for (int k = 0; k < moments * static_cast<int>(clips.size()); ++k)
         {
             const Vec3* at = positions.data() + item.firstPosition;
             if (played)
             {
                 points.resize(item.positionCount);
-                moment.time = item.rig->clips[static_cast<size_t>(moment.place.clip)].length * k / (moments - 1);
+                moment.place.clip = clips[static_cast<size_t>(k / moments)];
+                if (moment.place.clip < 0 && k % moments)
+                    continue;
+                moment.time = moment.place.clip < 0 ? 0.0
+                    : item.rig->clips[static_cast<size_t>(moment.place.clip)].length * (k % moments) / (moments - 1);
                 place(item, moment, points.data());
                 at = points.data();
             }

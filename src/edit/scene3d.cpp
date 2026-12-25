@@ -176,8 +176,8 @@ void setKey(Attributes& attributes, size_t item, const ModelKey& key)
 
 void setClip(Attributes& attributes, size_t item, const painted3d::Placement& p, int frame)
 {
-    char buffer[120];
-    std::snprintf(buffer, sizeof(buffer), "%d %.7g %.7g %d", p.clip, p.start - frame, p.speed, p.loop ? 1 : 0);
+    char buffer[160];
+    std::snprintf(buffer, sizeof(buffer), "%d %.7g %.7g %d %.7g", p.clip, p.start - frame, p.speed, p.loop ? 1 : 0, p.blend);
     setRecord(attributes, item, 'c', buffer);
 }
 
@@ -188,13 +188,15 @@ bool clipOf(const Frame& frame, size_t item, painted3d::Placement& out)
     double start = 0.0;
     double speed = 1.0;
     int loop = 1;
-    if (!held || std::sscanf(held, "%d %lf %lf %d", &clip, &start, &speed, &loop) != 4 || !(std::fabs(start) < 1e9)
+    double blend = 0.0;
+    if (!held || std::sscanf(held, "%d %lf %lf %d %lf", &clip, &start, &speed, &loop, &blend) < 4 || !(std::fabs(start) < 1e9)
         || !(std::fabs(speed) < 1e9))
         return false;
     out.clip = clip;
     out.start = start + frame.index;
     out.speed = speed;
     out.loop = loop != 0;
+    out.blend = blend > 0.0 && blend < 1e6 ? blend : 0.0;
     return true;
 }
 
@@ -205,7 +207,7 @@ bool standAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 }
 bool playAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 {
-    return a.clip == b.clip && a.start == b.start && a.speed == b.speed && a.loop == b.loop;
+    return a.clip == b.clip && a.start == b.start && a.speed == b.speed && a.loop == b.loop && a.blend == b.blend;
 }
 
 painted3d::Placement standing(const painted3d::Placement& where, const painted3d::Placement& playing)
@@ -215,6 +217,7 @@ painted3d::Placement standing(const painted3d::Placement& where, const painted3d
     both.start = playing.start;
     both.speed = playing.speed;
     both.loop = playing.loop;
+    both.blend = playing.blend;
     return both;
 }
 
@@ -274,6 +277,29 @@ painted3d::Placement along(const Keys& keys, size_t k, double frame)
     place.lean = at[5];
     place.scale = std::exp(at[6]);
     return place;
+}
+
+/// How far into its clip a model is on a frame, in seconds.
+double momentOf(const painted3d::Rig& rig, const painted3d::Placement& playing, double frame, double frameRate)
+{
+    if (playing.clip < 0 || playing.clip >= static_cast<int>(rig.clips.size()))
+        return 0.0;
+    const double length = rig.clips[static_cast<size_t>(playing.clip)].length;
+    const double gone = std::max(frame - playing.start, 0.0) / (frameRate > 0.0 ? frameRate : 24.0) * playing.speed;
+    if (length > 0.0 && playing.loop)
+    {
+        const double time = std::fmod(gone, length);
+        return time < 0.0 ? time + length : time;
+    }
+    return std::clamp((playing.speed < 0.0 ? length : 0.0) + gone, 0.0, length);
+}
+
+/// How much of a clip there is so many frames after it was switched to,
+/// starting and ending gently.
+double mixed(double blend, double frames)
+{
+    const double t = blend > 0.0 ? std::clamp(frames / blend, 0.0, 1.0) : 1.0;
+    return t * t * (3.0 - 2.0 * t);
 }
 
 void setLayer(CommandStack& commands, Layer& layer, size_t item, const painted3d::Placement& to, const char* name)
@@ -758,6 +784,15 @@ bool clipSwitched(const Frame& frame, size_t item)
     return clipOf(frame, item, playing);
 }
 
+const Frame* clipSwitchBefore(const Layer& layer, size_t item, double frame)
+{
+    const Frame* since = nullptr;
+    for (const Frame* each : layer.frames)
+        if (each && each->index <= frame && (!since || each->index > since->index) && clipSwitched(*each, item))
+            since = each;
+    return since;
+}
+
 bool facesItsWay(const Layer& layer, size_t item)
 {
     return recordIn(layer.extraAttributes, item, 'f') != nullptr;
@@ -809,10 +844,8 @@ double headingAt(const Layer& layer, size_t item, double frame)
 painted3d::Placement placementAt(const Layer& layer, const painted3d::Model& model, size_t item, double frame)
 {
     painted3d::Placement playing = placementOf(layer, model, item);
-    int since = -1;
-    for (const Frame* each : layer.frames)
-        if (each && each->index <= frame && each->index > since && clipOf(*each, item, playing))
-            since = each->index;
+    if (const Frame* since = clipSwitchBefore(layer, item, frame))
+        clipOf(*since, item, playing);
     const Keys keys = keysOf(layer, item);
     if (keys.empty())
         return playing;
@@ -838,10 +871,7 @@ void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, 
         key.place = to;
         edit(commands, layer, frame, name, [item, key](Attributes& held) { setKey(held, item, key); }, before && key.moves);
     }
-    const Frame* since = nullptr;
-    for (const Frame* each : layer.frames)
-        if (each && each->index <= frame && (!since || each->index > since->index) && clipSwitched(*each, item))
-            since = each;
+    const Frame* since = clipSwitchBefore(layer, item, frame);
     const bool plays = !playAlike(now, to);
     if (plays && since)
         edit(commands, layer, since->index, name, [item, to, at = since->index](Attributes& held) { setClip(held, item, to, at); });
@@ -850,7 +880,11 @@ void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, 
     if (!keyframed)
         whole = standing(to, whole);
     if (plays && !since)
+    {
+        // There is nothing before it to go over from.
         whole = standing(whole, to);
+        whole.blend = 0.0;
+    }
     if (whole != placementOf(layer, model, item))
         setLayer(commands, layer, item, whole, name);
     commands.endMacro();
@@ -931,6 +965,7 @@ void switchClip(CommandStack& commands, Layer& layer, const painted3d::Model& mo
         return;
     painted3d::Placement playing = placementAt(layer, model, item, frame);
     playing.start = frame;
+    playing.blend = kBlend;
     commands.beginMacro("3D Animation");
     edit(commands, layer, frame, "3D Animation", [item, frame, playing, on](Attributes& held) {
         if (on)
@@ -951,20 +986,23 @@ painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double
         const bool inHand = held && held->layer == &layer && held->item == i;
         painted3d::ItemPose now{inHand ? held->place : placementAt(layer, model, i, frame), 0.0};
         now.place.turn += headingAt(layer, i, frame);
-        const painted3d::Rig* rig = model.items[i].rig.get();
-        if (rig && now.place.clip >= 0 && now.place.clip < static_cast<int>(rig->clips.size()))
+        if (const painted3d::Rig* rig = model.items[i].rig.get())
         {
-            const double length = rig->clips[static_cast<size_t>(now.place.clip)].length;
-            const double gone = std::max(frame - now.place.start, 0.0) / (frameRate > 0.0 ? frameRate : 24.0) * now.place.speed;
-            const double from = now.place.speed < 0.0 ? length : 0.0;
-            if (length > 0.0 && now.place.loop)
+            now.time = momentOf(*rig, now.place, frame, frameRate);
+            // Back over what it played before, for as long as that is still
+            // going over into the next.
+            const Frame* since = clipSwitchBefore(layer, i, frame);
+            double share = since ? mixed(now.place.blend, frame - since->index) : 1.0;
+            now.share = share;
+            while (since && share < 1.0)
             {
-                now.time = std::fmod(gone, length);
-                now.time += now.time < 0.0 ? length : 0.0;
-            }
-            else
-            {
-                now.time = std::clamp(from + gone, 0.0, length);
+                painted3d::Placement was = placementOf(layer, model, i);
+                const Frame* earlier = clipSwitchBefore(layer, i, since->index - 1);
+                if (earlier)
+                    clipOf(*earlier, i, was);
+                share = earlier ? mixed(was.blend, frame - earlier->index) : 1.0;
+                now.before.insert(now.before.begin(), {was.clip, momentOf(*rig, was, frame, frameRate), share});
+                since = earlier;
             }
         }
         pose.push_back(now);

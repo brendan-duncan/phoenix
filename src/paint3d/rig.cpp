@@ -8,6 +8,22 @@ namespace painted3d {
 
 namespace {
 
+/// How much of each of two turns there is \a t of the way from one to the
+/// other, evenly round the shorter way. \a cosine is the one times the other.
+void turning(double cosine, double t, double& left, double& right)
+{
+    left = 1.0 - t;
+    right = t;
+    const double angle = std::acos(std::min(std::fabs(cosine), 1.0));
+    if (angle > 1e-4)
+    {
+        left = std::sin((1.0 - t) * angle) / std::sin(angle);
+        right = std::sin(t * angle) / std::sin(angle);
+    }
+    if (cosine < 0.0)
+        right = -right;
+}
+
 /// A track's numbers at \a time; \a width of them.
 void sample(const Rig::Track& track, double time, size_t width, double* out)
 {
@@ -42,18 +58,10 @@ void sample(const Rig::Track& track, double time, size_t width, double* out)
     double right = t;
     if (track.path == Rig::Track::Path::Turn)
     {
-        // Evenly round the shorter way.
         double cosine = 0.0;
         for (size_t i = 0; i < 4; ++i)
             cosine += value(a, 0, i) * value(after, 0, i);
-        const double side = cosine < 0.0 ? -1.0 : 1.0;
-        const double angle = std::acos(std::min(std::fabs(cosine), 1.0));
-        if (angle > 1e-4)
-        {
-            left = std::sin((1.0 - t) * angle) / std::sin(angle);
-            right = std::sin(t * angle) / std::sin(angle);
-        }
-        right *= side;
+        turning(cosine, t, left, right);
     }
     for (size_t i = 0; i < width; ++i)
         out[i] = value(a, 0, i) * left + value(after, 0, i) * right;
@@ -61,9 +69,14 @@ void sample(const Rig::Track& track, double time, size_t width, double* out)
 
 } // namespace
 
-std::vector<Matrix> Rig::places(const Clip* clip, double time, std::vector<std::vector<float>>& weights) const
+Rig::Stance Rig::stance(int which, double time) const
 {
-    std::vector<Node> now = nodes;
+    const Clip* clip = which >= 0 && static_cast<size_t>(which) < clips.size() ? &clips[static_cast<size_t>(which)] : nullptr;
+    Stance made{nodes, {}};
+    for (const Body& body : bodies)
+        made.weights.push_back(body.weights);
+    std::vector<Node>& now = made.nodes;
+    std::vector<std::vector<float>>& weights = made.weights;
     static const std::vector<Track> none;
     for (const Track& track : clip ? clip->tracks : none)
     {
@@ -100,6 +113,42 @@ std::vector<Matrix> Rig::places(const Clip* clip, double time, std::vector<std::
             break;
         }
     }
+    return made;
+}
+
+void Rig::mix(Stance& into, const Stance& other, double share)
+{
+    for (size_t i = 0; i < into.nodes.size(); ++i)
+    {
+        Node& a = into.nodes[i];
+        const Node& b = other.nodes[i];
+        a.move = a.move + (b.move - a.move) * share;
+        a.size = a.size + (b.size - a.size) * share;
+        double left = 0.0;
+        double right = 0.0;
+        turning(a.turn[0] * b.turn[0] + a.turn[1] * b.turn[1] + a.turn[2] * b.turn[2] + a.turn[3] * b.turn[3], share, left, right);
+        double size = 0.0;
+        for (int k = 0; k < 4; ++k)
+        {
+            a.turn[k] = a.turn[k] * left + b.turn[k] * right;
+            size += a.turn[k] * a.turn[k];
+        }
+        size = std::sqrt(size);
+        for (double& v : a.turn)
+            v = size > 0.0 ? v / size : (&v == &a.turn[3] ? 1.0 : 0.0);
+    }
+    for (size_t b = 0; b < into.weights.size(); ++b)
+    {
+        std::vector<float>& to = into.weights[b];
+        const std::vector<float>& from = other.weights[b];
+        to.resize(std::max(to.size(), from.size()), 0.0f);
+        for (size_t s = 0; s < to.size(); ++s)
+            to[s] += static_cast<float>(((s < from.size() ? from[s] : 0.0f) - to[s]) * share);
+    }
+}
+
+std::vector<Matrix> Rig::places(const std::vector<Node>& now)
+{
     std::vector<Matrix> made(now.size());
     for (size_t i = 0; i < now.size(); ++i)
     {
@@ -110,13 +159,13 @@ std::vector<Matrix> Rig::places(const Clip* clip, double time, std::vector<std::
     return made;
 }
 
-void Rig::pose(int which, double time, Vec3* out) const
+void Rig::pose(const std::vector<Playing>& playing, Vec3* out) const
 {
-    const Clip* clip = which >= 0 && static_cast<size_t>(which) < clips.size() ? &clips[static_cast<size_t>(which)] : nullptr;
-    std::vector<std::vector<float>> weights;
-    for (const Body& body : bodies)
-        weights.push_back(body.weights);
-    const std::vector<Matrix> place = places(clip, time, weights);
+    Stance now = playing.empty() ? stance(-1, 0.0) : stance(playing[0].clip, playing[0].time);
+    for (size_t i = 1; i < playing.size(); ++i)
+        mix(now, stance(playing[i].clip, playing[i].time), playing[i].share);
+    const std::vector<std::vector<float>>& weights = now.weights;
+    const std::vector<Matrix> place = places(now.nodes);
     for (size_t b = 0; b < bodies.size(); ++b)
     {
         const Body& body = bodies[b];
@@ -156,8 +205,7 @@ void Rig::pose(int which, double time, Vec3* out) const
 
 double Rig::handedness(const Body& body) const
 {
-    std::vector<std::vector<float>> weights(bodies.size());
-    const std::vector<Matrix> place = places(nullptr, 0.0, weights);
+    const std::vector<Matrix> place = places(nodes);
     if (body.skin < 0 || skins[static_cast<size_t>(body.skin)].joints.empty())
         return place[body.node].determinant();
     const Skin& skin = skins[static_cast<size_t>(body.skin)];

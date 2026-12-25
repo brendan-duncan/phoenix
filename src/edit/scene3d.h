@@ -131,6 +131,9 @@ bool modelKeyOf(const Frame& frame, size_t item, ModelKey& key);
 const Frame* modelKeyBefore(const Layer& layer, size_t item, double frame);
 /// Whether \a item begins to play something else on a keyframe.
 bool clipSwitched(const Frame& frame, size_t item);
+/// The keyframe since which it plays what it does on \a frame, or null when
+/// that is what the layer says.
+const Frame* clipSwitchBefore(const Layer& layer, size_t item, double frame);
 /// A keyframed model may turn to face the way it goes, its own turn then
 /// counted from there; a model faces forward along z. How far that turns it
 /// on \a frame, in degrees: 0 for one that doesn't. poseAt() adds it.
@@ -154,7 +157,9 @@ void unkeyModel(CommandStack& commands, Layer& layer, const painted3d::Model& mo
 void unkeyModelWholly(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame);
 /// How it goes on from its keyframe on \a frame.
 void setModelWay(CommandStack& commands, Layer& layer, size_t item, int frame, bool moves, double ease);
-/// Has what a model plays be chosen anew from \a frame on, or not.
+/// Has what a model plays be chosen anew from \a frame on, or not. It goes
+/// over from what it played before in a few frames, both playing meanwhile.
+constexpr double kBlend = 6.0;
 void switchClip(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame, bool on);
 
 /// A model while a hand or a field moves it, before that is a step.

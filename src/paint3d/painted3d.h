@@ -89,6 +89,8 @@ struct Placement
     double start = 0.0;
     double speed = 1.0;
     bool loop = true;
+    /// How many frames it takes to go over from what it played before.
+    double blend = 0.0;
 
     bool operator==(const Placement& o) const;
     bool operator!=(const Placement& o) const { return !(*this == o); }
@@ -116,10 +118,14 @@ struct ItemPose
     Placement place;
     /// How far into its clip it is, in seconds.
     double time = 0.0;
+    /// What it is still going over from, the oldest first, and how much of
+    /// its own clip there is by now.
+    std::vector<Rig::Playing> before;
+    double share = 1.0;
 
     /// The same but for the moment.
     bool alike(const ItemPose& o) const;
-    bool operator==(const ItemPose& o) const { return alike(o) && time == o.time; }
+    bool operator==(const ItemPose& o) const { return alike(o) && time == o.time && share == o.share && before == o.before; }
 };
 using Pose = std::vector<ItemPose>;
 

@@ -82,17 +82,39 @@ struct Rig
     std::vector<uint16_t> joints;
     std::vector<float> pulls;
 
+    /// A clip at a moment, or for -1 the model as it was made. When several
+    /// are mixed, each takes its share of the place of all before it.
+    struct Playing
+    {
+        int clip = -1;
+        double time = 0.0;
+        double share = 1.0;
+
+        bool operator==(const Playing& o) const { return clip == o.clip && time == o.time && share == o.share; }
+    };
+
     size_t pointCount() const { return points.size() / 3; }
     /// The points \a time seconds into a clip, or as the model was made for
     /// -1. \a out has room for pointCount().
-    void pose(int clip, double time, Vec3* out) const;
+    void pose(int clip, double time, Vec3* out) const { pose({{clip, time, 1.0}}, out); }
+    /// The same with one clip going over into another: the nodes are mixed,
+    /// not the points, so that what turns keeps its length.
+    void pose(const std::vector<Playing>& playing, Vec3* out) const;
     /// Which way round a body is: under 0 when it is mirrored.
     double handedness(const Body& body) const;
     /// Whether every number in it that points at something else does.
     bool sound() const;
 
 private:
-    std::vector<Matrix> places(const Clip* clip, double time, std::vector<std::vector<float>>& weights) const;
+    /// How the nodes are, each against its parent, and the bodies' shapes.
+    struct Stance
+    {
+        std::vector<Node> nodes;
+        std::vector<std::vector<float>> weights;
+    };
+    Stance stance(int clip, double time) const;
+    static void mix(Stance& into, const Stance& other, double share);
+    static std::vector<Matrix> places(const std::vector<Node>& nodes);
 };
 
 } // namespace painted3d

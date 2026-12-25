@@ -4337,8 +4337,18 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     connect(change, &QPushButton::clicked, this, [=] {
         step([&](fla::CommandStack& stack) { fla::scene3d::switchClip(stack, *layer, *model, item, at, !switched); });
     });
+    // What it switched from is there to go over from.
+    const auto blend = [&](int row) {
+        if (!fla::scene3d::clipSwitchBefore(*layer, item, at))
+            return;
+        HotText* over = field(shown.blend, 0.0, 1e4, 0, "", [](Placement& p, double v) { p.blend = v; });
+        over->setObjectName("scene3DBlend");
+        over->setToolTip("How many frames it takes to go over from what the model played before; 0 changes at once");
+        section->addField(row, 0, "Blend", over);
+    };
     if (shown.clip < 0)
     {
+        blend(9);
         section->addField(9, 1, "", change);
         return;
     }
@@ -4350,6 +4360,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     connect(loop, &QCheckBox::clicked, this, [=](bool on) { choose("3D Animation", [on](Placement& p) { p.loop = on; }); });
     section->addField(10, 0, "", loop);
     section->addField(10, 1, "", change);
+    blend(11);
 }
 
 void PropertiesPanel::addCameraSections(QVBoxLayout* layout, fla::Frame* frame)

@@ -786,3 +786,60 @@ TEST(scene3d_models_switch_what_they_play)
     scene3d::switchClip(made.stack, layer, model, 0, 18, false);
     CHECK(at(20).place.clip == 0 && layer.frames.size() == 1);
 }
+
+TEST(scene3d_models_blend_into_what_they_play_next)
+{
+    Made made;
+    Model model = boxes();
+    auto rig = std::make_shared<Rig>();
+    rig->clips.push_back({"walk", 1.0, {}});
+    rig->clips.push_back({"stand", 4.0, {}});
+    model.items[0].rig = rig;
+    model.items[0].home.clip = 0;
+    fla::Layer& layer = *made.layer;
+    const auto at = [&](double frame) { return scene3d::poseAt(layer, model, frame, 10.0)[0]; };
+    const auto play = [&](int frame, int clip, double blend) {
+        scene3d::switchClip(made.stack, layer, model, 0, frame, true);
+        Placement to = scene3d::placementAt(layer, model, 0, frame);
+        to.clip = clip;
+        to.blend = blend;
+        scene3d::place(made.stack, layer, model, 0, frame, to);
+    };
+    scene3d::switchClip(made.stack, layer, model, 0, 10, true);
+    CHECK(scene3d::placementAt(layer, model, 0, 10).blend == scene3d::kBlend);
+    play(10, 1, 8.0);
+    CHECK(at(9).before.empty() && at(9).share == 1.0);
+    // Both play on meanwhile.
+    CHECK(at(10).before.size() == 1 && at(10).share == 0.0);
+    CHECK(at(14).before.size() == 1 && at(14).before[0].clip == 0 && at(14).place.clip == 1);
+    CLOSE(at(14).share, 0.5, 1e-9);
+    CLOSE(at(14).before[0].time, 0.4, 1e-9);
+    CLOSE(at(14).time, 0.4, 1e-9);
+    CLOSE(at(16).before[0].time, 0.6, 1e-9);
+    for (double frame = 10.0; frame < 18.0; frame += 0.5)
+        CHECK(at(frame + 0.5).share > at(frame).share);
+    CHECK(at(18).before.empty() && at(18).share == 1.0);
+    // Switched again before it is through, it goes on from the mixture.
+    play(14, -1, 4.0);
+    CHECK(at(16).before.size() == 2 && at(16).before[0].clip == 0 && at(16).before[1].clip == 1 && at(16).place.clip == -1);
+    CLOSE(at(16).share, 0.5, 1e-9);
+    CLOSE(at(16).before[1].share, 0.84375, 1e-9);
+    CHECK(at(18).before.empty() && at(18).place.clip == -1);
+    // At once with none, and read so from a file that says none.
+    play(14, 0, 0.0);
+    CHECK(at(14).before.empty() && at(14).place.clip == 0);
+    for (fla::Frame* frame : layer.frames)
+        for (auto& [name, value] : frame->extraAttributes)
+            if (frame->index == 10 && name == "phoenixScene3DItems")
+                value = "0 c 1 0 1 1";
+    CHECK(at(11).before.empty() && at(11).place.clip == 1);
+    // In the hand it shows as well.
+    scene3d::HeldModel held{&layer, 0, scene3d::placementAt(layer, model, 0, 16)};
+    held.place.blend = 4.0;
+    CLOSE(scene3d::poseAt(layer, model, 16, 10.0, &held)[0].share, 0.5, 1e-9);
+    // The layer's own has nothing to go over from.
+    Placement first = scene3d::placementAt(layer, model, 0, 2);
+    first.blend = 5.0;
+    scene3d::place(made.stack, layer, model, 0, 2, first);
+    CHECK(at(2).before.empty() && scene3d::placementOf(layer, model, 0).blend == 0.0);
+}

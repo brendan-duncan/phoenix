@@ -37,7 +37,8 @@ What it showed:
 - [ ] Take a model out of a scene for good, with its paint. It can only be hidden now.
 - [x] Key where a model stands over time, and have it face the way it goes.
 - [ ] Shape a model's path by hand, and keep it on the ground of another model.
-- [ ] Blend from one of a model's animations into the next.
+- [x] Blend from one of a model's animations into the next.
+- [ ] Line up the steps of a walk and a run while one goes into the other.
 - [ ] Match the speed of a walk to the ground it covers.
 - [x] Show the guide shaded or hidden.
 - [x] Show it in the model's own colors and textures, and draw it in the movie when asked.
