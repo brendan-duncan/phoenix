@@ -4035,15 +4035,59 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
             });
         return hot;
     };
-    const QString degrees = QString::fromUtf8("\u00b0");
-    camera->addField(0, 0, "Looks at X", field(shown.target.x, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.x = v; }));
-    camera->addField(0, 1, "Distance", field(shown.distance, 0.05, 5000.0, 2, "", [](Shot& s, double v) { s.distance = v; }));
-    camera->addField(1, 0, "Y", field(shown.target.y, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.y = v; }));
-    camera->addField(1, 1, "Turn", field(shown.turn, -36000.0, 36000.0, 1, degrees, [](Shot& s, double v) { s.turn = v; }));
-    camera->addField(2, 0, "Z", field(shown.target.z, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.z = v; }));
-    camera->addField(2, 1, "Rise", field(shown.rise, -89.0, 89.0, 1, degrees, [](Shot& s, double v) { s.rise = v; }));
-    camera->addField(3, 0, "View", field(shown.fov, 1.0, 150.0, 1, degrees, [](Shot& s, double v) { s.fov = v; }));
-    camera->addField(3, 1, "Roll", field(shown.roll, -3600.0, 3600.0, 1, degrees, [](Shot& s, double v) { s.roll = v; }));
+    // Several scenes are filmed as one through the camera of one of them.
+    const std::vector<const fla::Layer*> others = fla::scene3d::followable(*layer);
+    const std::string followed = fla::scene3d::followedBy(*layer);
+    const fla::Layer* source = &fla::scene3d::cameraLayer(*layer);
+    if (!others.empty() || !followed.empty())
+    {
+        auto* which = new QComboBox(this);
+        which->setObjectName("scene3DCamera");
+        which->setToolTip("Film this scene with its own camera, or with the camera of another 3D scene's layer");
+        which->addItem("Its own", QString());
+        for (const fla::Layer* other : others)
+            which->addItem(QString("From %1").arg(QString::fromStdString(other->name)), QString::fromStdString(other->name));
+        int at = which->findData(QString::fromStdString(followed));
+        if (at < 0)
+        {
+            at = which->count();
+            which->addItem(QString("%1 (missing)").arg(QString::fromStdString(followed)), QString::fromStdString(followed));
+        }
+        which->setCurrentIndex(at);
+        connect(which, &QComboBox::activated, this, [=, this](int index) {
+            Attributes after = layer->extraAttributes;
+            fla::scene3d::setFollowed(after, which->itemData(index).toString().toStdString());
+            if (after == layer->extraAttributes)
+                return;
+            push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, layer->extraAttributes, after,
+                "Share 3D Camera"));
+            if (_links.view)
+                _links.view->clearCaches();
+            emit documentEdited();
+            refresh();
+        });
+        camera->addLong(0, "Camera", which);
+    }
+    if (source != layer)
+    {
+        auto* note = new QLabel(QString("Moves with the camera of %1. The Camera tool moves that one.")
+                                    .arg(QString::fromStdString(source->name)), this);
+        note->setWordWrap(true);
+        note->setEnabled(false);
+        camera->addWide(1, note);
+    }
+    else
+    {
+        const QString degrees = QString::fromUtf8("\u00b0");
+        camera->addField(1, 0, "Looks at X", field(shown.target.x, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.x = v; }));
+        camera->addField(1, 1, "Distance", field(shown.distance, 0.05, 5000.0, 2, "", [](Shot& s, double v) { s.distance = v; }));
+        camera->addField(2, 0, "Y", field(shown.target.y, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.y = v; }));
+        camera->addField(2, 1, "Turn", field(shown.turn, -36000.0, 36000.0, 1, degrees, [](Shot& s, double v) { s.turn = v; }));
+        camera->addField(3, 0, "Z", field(shown.target.z, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.z = v; }));
+        camera->addField(3, 1, "Rise", field(shown.rise, -89.0, 89.0, 1, degrees, [](Shot& s, double v) { s.rise = v; }));
+        camera->addField(4, 0, "View", field(shown.fov, 1.0, 150.0, 1, degrees, [](Shot& s, double v) { s.fov = v; }));
+        camera->addField(4, 1, "Roll", field(shown.roll, -3600.0, 3600.0, 1, degrees, [](Shot& s, double v) { s.roll = v; }));
+    }
 
     PropertySection* scene = addSection(layout, "3D Scene");
     const painted3d::RenderSettings air = fla::scene3d::airOf(*layer);

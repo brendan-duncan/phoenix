@@ -23,6 +23,7 @@ using Attributes = std::vector<std::pair<std::string, std::string>>;
 using Renamed = std::function<std::string(const std::string&)>;
 
 const char* const kJointPatch = "phoenixJointPatch";
+const char* const kFollow = "phoenixScene3DFollow";
 const char* const kStacks[] = {"phoenixBehaviors", "phoenixEffects", "phoenixShapeOperators",
     "phoenixTextAnimators", "phoenixAdjustments"};
 
@@ -95,6 +96,8 @@ Attributes renamedLayer(const Layer& layer, const Renamed& renamed, const Rename
     for (auto& [name, value] : attributes)
         if (name == kJointPatch)
             value = front(value);
+        else if (name == kFollow)
+            value = renamed(value);
     std::vector<compositing::MoreMask> masks = compositing::moreMasksOf(layer);
     bool any = false;
     for (compositing::MoreMask& each : masks)

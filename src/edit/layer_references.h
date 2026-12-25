@@ -11,7 +11,7 @@ class Layer;
 class Timeline;
 
 /// What names a layer rather than pointing at it: property links, live joint
-/// patches, displacement maps, extra masks and the node graph's Layer nodes.
+/// patches, displacement maps, extra masks, shared 3D cameras and the node graph's Layer nodes.
 namespace layers {
 
 /// Commands that rename \a layer from \a from (its name until now) to \a to,

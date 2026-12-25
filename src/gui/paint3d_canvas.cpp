@@ -187,7 +187,10 @@ void Paint3DCanvas::wheelEvent(QWheelEvent* event)
     // The view a stroke is painted from holds still until it is done.
     if (_drag != Drag::None)
         return;
-    _orbit.zoom(std::pow(0.999, event->angleDelta().y()));
+    if (event->modifiers() & Qt::ControlModifier && _scene)
+        _orbit.travel(event->angleDelta().y() / 120.0 * 0.15 * _orbit.pace(*_scene->model), 0.0);
+    else
+        _orbit.zoom(std::pow(0.999, event->angleDelta().y()));
     update();
 }
 

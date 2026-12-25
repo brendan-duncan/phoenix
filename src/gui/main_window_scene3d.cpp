@@ -38,7 +38,11 @@ fla::Layer* MainWindow::currentScene3DLayer() const
     int index = 0;
     if (!_timelineView || !_timelineView->currentLayer(timeline, index) || !timeline || index < 0 ||
         index >= static_cast<int>(timeline->layers.size()))
-        return nullptr;
+    {
+        // Just opened, no layer has been picked: the one the stage takes.
+        fla::Layer* layer = _phoenixView ? const_cast<fla::Layer*>(_phoenixView->activeLayer()) : nullptr;
+        return layer && fla::scene3d::isScene(*layer) ? layer : nullptr;
+    }
     fla::Layer* layer = timeline->layers[static_cast<size_t>(index)];
     return layer && fla::scene3d::isScene(*layer) ? layer : nullptr;
 }
@@ -172,7 +176,7 @@ void MainWindow::paint3DScene()
     _paint3D->setWindowTitle(QString::fromStdString(layer->name) + " - Paint 3D");
     Paint3DCanvas* canvas = _paint3D->canvas();
     canvas->aspect = static_cast<double>(std::max(1, document->width)) / std::max(1, document->height);
-    canvas->show(scene, fla::scene3d::shotAt(*layer, _phoenixView ? _phoenixView->playheadFrame() : 0).orbit(),
+    canvas->show(scene, fla::scene3d::shotAt(fla::scene3d::cameraLayer(*layer), _phoenixView ? _phoenixView->playheadFrame() : 0).orbit(),
         fla::scene3d::airOf(*layer));
     _paint3D->show();
     _paint3D->raise();
@@ -182,21 +186,22 @@ void MainWindow::paint3DScene()
 void MainWindow::look3DFromCamera()
 {
     if (_paint3D && _paint3DLayer && _phoenixView)
-        _paint3D->canvas()->setOrbit(fla::scene3d::shotAt(*_paint3DLayer, _phoenixView->playheadFrame()).orbit());
+        _paint3D->canvas()->setOrbit(fla::scene3d::shotAt(fla::scene3d::cameraLayer(*_paint3DLayer), _phoenixView->playheadFrame()).orbit());
 }
 
 void MainWindow::set3DCameraHere()
 {
     if (!_paint3D || !_paint3DLayer || !_phoenixView)
         return;
-    if (_paint3DLayer->isLocked())
+    fla::Layer& camera = fla::scene3d::cameraLayer(*_paint3DLayer);
+    if (camera.isLocked())
     {
         _paint3D->statusBar()->showMessage("The layer is locked.", 3000);
         return;
     }
     const int at = _phoenixView->playheadFrame();
-    fla::scene3d::key(_editContext.commandStack(), *_paint3DLayer, at,
-        fla::scene3d::shotAt(*_paint3DLayer, at).from(_paint3D->canvas()->orbit()));
+    fla::scene3d::key(_editContext.commandStack(), camera, at,
+        fla::scene3d::shotAt(camera, at).from(_paint3D->canvas()->orbit()));
     if (_timelineView)
         _timelineView->refresh();
     _phoenixView->clearCaches();

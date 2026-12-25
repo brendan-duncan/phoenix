@@ -662,7 +662,10 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
         if (!fla::camera::filmingOf(*scene))
             addCamera();
         return fla::camera::filmingOf(*scene);
-    }, [this] { return currentScene3DLayer(); });
+    }, [this]() -> fla::Layer* {
+        fla::Layer* layer = currentScene3DLayer();
+        return layer ? &fla::scene3d::cameraLayer(*layer) : nullptr;
+    });
     _brushTool = std::make_unique<BrushTool>(BrushTool::Kind::Fluid, _selection, stack, _drawingStyle);
     _classicBrushTool = std::make_unique<BrushTool>(BrushTool::Kind::Classic, _selection, stack, _drawingStyle);
     _inkBrushTool = std::make_unique<BrushTool>(BrushTool::Kind::Ink, _selection, stack, _drawingStyle);

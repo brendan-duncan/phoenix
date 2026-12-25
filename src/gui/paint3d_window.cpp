@@ -76,7 +76,7 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     key(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Z), [this] { redo(); });
 
     statusBar()->addWidget(
-        new QLabel("Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, F looks at the pointer, Ctrl-click takes a color"));
+        new QLabel("Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color"));
     auto* status = new QLabel;
     statusBar()->addPermanentWidget(status);
     _canvas->say = [status](const QString& text) { status->setText(text); };

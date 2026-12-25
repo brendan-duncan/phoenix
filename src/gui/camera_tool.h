@@ -28,13 +28,15 @@ class SymbolInstance;
 /// camera instance.
 /// With a painted 3D scene's layer current it moves that layer's 3D camera
 /// instead: drag to go round the model, Shift-drag to go nearer or farther,
-/// Alt-drag to slide the view, Ctrl-drag to look round from where it stands.
+/// Alt-drag to slide the view, Ctrl-drag to look round from where it stands
+/// and Ctrl-Shift-drag to go forward, back and sideways through the scene.
 class CameraTool : public Tool
 {
 public:
     /// \a camera gives the scene's camera layer, adding one when there is
     /// none (null when there is no scene): Phoenix's, or the FLA's own.
-    /// \a scene3D gives the current layer when it shows a 3D scene, or null.
+    /// \a scene3D gives the layer with the 3D camera when the current one
+    /// shows a 3D scene, or null.
     CameraTool(fla::CommandStack& commands, std::function<fla::Layer*()> camera, std::function<fla::Layer*()> scene3D);
 
     QString name() const override { return "Camera"; }
@@ -63,6 +65,8 @@ private:
     /// Moving a 3D scene's camera, from where it was.
     bool _in3D = false;
     fla::scene3d::Shot _startShot;
+    /// How far a drag the stage's height long travels.
+    double _pace = 1.0;
 
     bool _dragging = false;
     bool _madeKey = false;

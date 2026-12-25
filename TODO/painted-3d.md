@@ -29,6 +29,8 @@ What it showed:
 
 - [x] Add a painted 3D scene item that sits on a layer, so 2D art and the multiplane camera work around it.
 - [x] Add a 3D camera with keyframes for position, target, roll and field of view, with easing and a smooth path through the keys.
+- [x] Go forward, back and sideways through a scene, and tween a look round without leaving the spot.
+- [x] Let several scenes' layers share one camera.
 - [ ] Show the camera's path in 3D and shape it by hand. Add its values to Function Curves.
 - [x] Save models, strokes and cameras in the document, with undo.
 - [ ] Place, turn and scale several models in one scene.

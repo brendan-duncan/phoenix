@@ -115,7 +115,7 @@
 
 <ol>
   <li>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; From Model...</span> and pick a glTF file (.glb or .gltf), or drop the file on the window. The scene gets a layer of its own.</li>
-  <li>With that layer current, choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Paint...</span>. Drag to paint on the model; a pen's pressure sets the width. Right-drag turns the view, middle-drag moves it, and the wheel zooms.</li>
+  <li>With that layer current, choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Paint...</span>. Drag to paint on the model; a pen's pressure sets the width. Right-drag turns the view, middle-drag moves it, the wheel zooms, and <kbd>Ctrl</kbd>-wheel goes forward and back.</li>
   <li>Move the playhead and drag on the stage with the <strong>Camera</strong> tool (<kbd>C</kbd>) to move the layer's 3D camera. Each frame you move it on becomes a keyframe, tweened from the one before.</li>
 </ol>
 
@@ -134,7 +134,11 @@
 
 <h3>The 3D camera</h3>
 
-<p>With the scene's layer current, the Camera tool moves its 3D camera instead of the scene's 2D one: drag to go round the model, <kbd>Shift</kbd>-drag up or down to go nearer or farther, <kbd>Alt</kbd>-drag to slide the view, and <kbd>Ctrl</kbd>-drag to look round from where the camera stands. The Frame tab of the Properties panel has the exact numbers, with the view angle and roll. Through several tweened keyframes in a row the camera follows a smooth path, and each tween can have an ease.</p>
+<p>With the scene's layer current, the Camera tool moves its 3D camera instead of the scene's 2D one: drag to go round the model, <kbd>Shift</kbd>-drag up or down to go nearer or farther, <kbd>Alt</kbd>-drag to slide the view, and <kbd>Ctrl</kbd>-drag to look round from where the camera stands. To fly through a scene, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>-drag: up goes forward the way the camera looks, down goes back, and left and right step sideways. It goes slower the closer you are to what is ahead. The Frame tab of the Properties panel has the exact numbers, with the view angle and roll. Through several tweened keyframes in a row the camera follows a smooth path, and each tween can have an ease.</p>
+
+<p>A tween with no ease starts and stops at once. Give the first one an ease in and the last an ease out, and leave those between without, or the camera slows down at every keyframe.</p>
+
+<p>Several scenes can be filmed as one. On the Frame tab, set <strong>Camera</strong> to another 3D scene's layer, and the current one moves with that layer's camera from then on. The layers still stack in timeline order, so nothing on one can be both in front of and behind something on the other.</p>
 
 <p><strong>Haze</strong>, on the same tab, fades far paint toward a color. <strong>Half at</strong> is how far off things are half gone into it; 0 is clear air. <span class="menu-path">View &rsaquo; 3D Models</span> shows or hides the models on the stage.</p>
 

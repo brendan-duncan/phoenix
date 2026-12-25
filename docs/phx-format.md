@@ -376,7 +376,7 @@ A painted 3D scene ([src/edit/scene3d.h](../src/edit/scene3d.h)) is two package 
 
 - `bin/phoenix_scene3d_N.model` holds the guide model's points, triangles, objects and material colors. It never changes after the import.
 - `bin/phoenix_scene3d_N.paint` holds the strokes. Each dab names a triangle and a place on it. Erased strokes are not written.
-- The layer has `phoenixScene3D="phoenix_scene3d_N"`, and `phoenixScene3DAir="#RRGGBB distance"` for haze.
+- The layer has `phoenixScene3D="phoenix_scene3d_N"`, and `phoenixScene3DAir="#RRGGBB distance"` for haze. `phoenixScene3DFollow` names another 3D scene's layer on the same timeline whose camera it is seen through.
 - Each keyframe has `phoenixScene3DCamera` with eight numbers: the point looked at (x, y, z), distance, turn, rise, roll and vertical view angle.
 
 `encodeModel` and `encodePainting` in [src/paint3d/easel.cpp](../src/paint3d/easel.cpp) write the two files. Both begin with an eight-letter mark and a version digit, and are little-endian. Loading drops the files of a scene no layer shows. The FLA and XFL writers leave out the files and the attributes (`Feature::phxOnly`).

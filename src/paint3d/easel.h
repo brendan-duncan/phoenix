@@ -27,6 +27,11 @@ struct Orbit
     void pan(double x, double y, int height);
     /// Nearer (below 1) or farther.
     void zoom(double factor);
+    /// Goes ahead and to the right by so many units, eye and target alike.
+    void travel(double ahead, double right);
+    /// How fast to travel: how far off what is straight ahead is, within
+    /// reason for a model of this size.
+    double pace(const Model& model) const;
     /// Far enough to see all of \a bounds.
     void fit(const Bounds& bounds);
 };

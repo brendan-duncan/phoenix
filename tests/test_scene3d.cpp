@@ -7,6 +7,7 @@
 #include "../src/data/timeline.h"
 #include "../src/edit/command_stack.h"
 #include "../src/edit/layer_commands.h"
+#include "../src/edit/layer_references.h"
 #include "../src/edit/phoenix_features.h"
 #include "../src/edit/scene3d.h"
 #include "../src/edit/timeline_edit.h"
@@ -213,6 +214,77 @@ TEST(scene3d_keyframe_in_a_tween_keeps_the_camera)
     CLOSE(scene3d::shotOf(*key).turn, before.turn, 1e-3);
     CHECK(key->tweenType == fla::TweenType::Motion);
     CLOSE(scene3d::shotAt(*made.layer, 9).target.x, 4.5, 1e-3);
+}
+
+TEST(scene3d_travels_and_looks_round_from_where_it_stands)
+{
+    const auto apart = [](const Vec3& a, const Vec3& b) { return length(a - b); };
+    const auto eye = [](const scene3d::Shot& at) { return at.camera(1, 1).eye; };
+    const scene3d::Shot start = shot(0.0, 10.0, 30.0);
+    // Ahead by the distance is where it looked, and it still looks ahead.
+    const scene3d::Shot there = start.traveled(10.0, 0.0);
+    CLOSE(apart(eye(there), start.target), 0.0, 1e-9);
+    CLOSE(there.distance, 10.0, 1e-9);
+    CLOSE(there.turn, 30.0, 1e-9);
+    CLOSE(dot(start.traveled(0.0, 3.0).target - start.target, start.target - eye(start)), 0.0, 1e-9);
+    CHECK(apart(eye(start.traveled(0.0, 3.0)), eye(start)) > 2.999);
+
+    // Tweened, a look round stays on its spot, however far off it looked.
+    Made made;
+    const scene3d::Shot far = shot(0.0, 500.0, 0.0);
+    made.key(0, far);
+    made.key(12, far.looking(120.0, 10.0), false);
+    for (int frame = 0; frame <= 12; ++frame)
+        CLOSE(apart(eye(scene3d::shotAt(*made.layer, frame)), eye(far)), 0.0, 0.05);
+    CLOSE(scene3d::shotAt(*made.layer, 6).turn, 60.0, 1e-3);
+    // And one round a point keeps looking at the point.
+    made.key(12, shot(0.0, 500.0, 120.0), false);
+    CLOSE(apart(scene3d::shotAt(*made.layer, 6).target, far.target), 0.0, 1e-6);
+
+    // Slower near a wall than out in the open.
+    const Model model = boxes();
+    Orbit orbit = shot(0.0, 3.0, 0.0).orbit();
+    orbit.rise = 0.0;
+    const double open = orbit.pace(model);
+    orbit.distance = 1.2;
+    CHECK(orbit.pace(model) < 0.5 * open);
+}
+
+TEST(scene3d_layers_share_a_camera)
+{
+    Made made;
+    made.layer->name = "Town";
+    std::string error;
+    const auto add = [&](const char* name) {
+        const scene3d::ScenePtr scene = scene3d::make(*made.document, boxes(), {}, error);
+        fla::Layer* layer = scene3d::newSceneLayer(*made.timeline, *scene, 24);
+        layer->name = name;
+        made.stack.push(fla::CommandPtr(new scene3d::AddSceneCommand(made.document, scene)));
+        made.stack.push(fla::CommandPtr(new fla::AddLayerCommand(made.timeline, 0, layer, "Add 3D Scene")));
+        return layer;
+    };
+    fla::Layer* boat = add("Boat");
+    fla::Layer* bird = add("Bird");
+    CHECK(scene3d::followable(*boat).size() == 2);
+    CHECK(&scene3d::cameraLayer(*boat) == boat);
+    scene3d::setFollowed(boat->extraAttributes, "Town");
+    scene3d::setFollowed(bird->extraAttributes, "Boat");
+    CHECK(&scene3d::cameraLayer(*boat) == made.layer && &scene3d::cameraLayer(*bird) == made.layer);
+    // Not one that would lead back to it; and one that does is passed over.
+    CHECK(scene3d::followable(*made.layer).empty());
+    scene3d::setFollowed(made.layer->extraAttributes, "Bird");
+    CHECK(&scene3d::cameraLayer(*boat) == boat);
+    scene3d::setFollowed(made.layer->extraAttributes, "");
+    CHECK(scene3d::followedBy(*made.layer).empty());
+
+    // A new name is followed, and a layer that is gone leaves each its own.
+    for (fla::CommandPtr& command : fla::layers::renameCommands(*made.timeline, *made.layer, "Village"))
+        made.stack.push(std::move(command));
+    CHECK(scene3d::followedBy(*boat) == "Village" && &scene3d::cameraLayer(*bird) == made.layer);
+    made.stack.push(fla::CommandPtr(new fla::RemoveLayerCommand(made.timeline, 2, "Delete Layer")));
+    CHECK(&scene3d::cameraLayer(*boat) == boat);
+    made.stack.undo();
+    CHECK(&scene3d::cameraLayer(*boat) == made.layer);
 }
 
 TEST(scene3d_turns_the_near_way_to_a_view)

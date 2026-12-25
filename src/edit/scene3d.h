@@ -48,6 +48,8 @@ struct Shot
     /// Where \a orbit looks from, with this one's roll, turned the way
     /// nearest to this one's turn.
     Shot from(const painted3d::Orbit& orbit) const;
+    /// Gone ahead and to the right, looking the same way.
+    Shot traveled(double ahead, double right) const;
     /// Turned where it stands, by degrees to the left and down.
     Shot looking(double left, double down) const;
     bool operator==(const Shot& other) const;
@@ -70,6 +72,18 @@ Shot shotAt(const Layer& layer, double frame);
 /// Puts the camera at \a shot on \a frame, as one step: on the keyframe
 /// there, or on a new one the span before is tweened to.
 void key(CommandStack& commands, Layer& layer, int frame, const Shot& shot);
+
+/// The layer whose camera \a layer is seen through: itself, or another
+/// scene's layer of its timeline that it follows by name, so that several
+/// scenes are filmed as one. What it names has to be there and not lead
+/// back to it.
+const Layer& cameraLayer(const Layer& layer);
+Layer& cameraLayer(Layer& layer);
+/// The name followed, or none, and setting it; an empty one stops that.
+std::string followedBy(const Layer& layer);
+void setFollowed(Attributes& attributes, const std::string& name);
+/// Those \a layer could follow.
+std::vector<const Layer*> followable(const Layer& layer);
 
 /// The air of a layer's scene: the color far things fade toward, by half
 /// every so many units (0 for clear air).

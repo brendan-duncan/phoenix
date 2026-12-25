@@ -5603,7 +5603,7 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     options.guide = _scene3DGuides && !_exporting && !_movie && !_maskPass;
     options.fine = _exporting;
     const painted3d::RenderSettings air = fla::scene3d::airOf(layer);
-    const fla::scene3d::Shot shot = fla::scene3d::shotAt(layer, state.frame->index + state.offset + _subframe);
+    const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), state.frame->index + state.offset + _subframe);
     const QString how = QString("%1 %2 %3 %4 %5 %6").arg(options.guide).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
                             .arg(air.haze.g).arg(air.haze.b);
 

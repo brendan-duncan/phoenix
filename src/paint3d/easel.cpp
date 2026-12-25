@@ -113,6 +113,21 @@ void Orbit::zoom(double factor)
     distance = std::clamp(distance * factor, 0.05, 5000.0);
 }
 
+void Orbit::travel(double ahead, double right)
+{
+    const CameraAxes axes = cameraAxes(camera(1, 1));
+    target = target + axes.forward * ahead + axes.right * right;
+}
+
+double Orbit::pace(const Model& model) const
+{
+    const Camera from = camera(1, 1);
+    const Bounds bounds = model.bounds();
+    const double size = std::max(length(bounds.high - bounds.low), 1e-3);
+    const Hit hit = model.raycast(from.eye, cameraAxes(from).forward, from.nearest, 1e6, -1, true);
+    return std::clamp(hit.found ? std::min(hit.distance, 2.0 * distance) : distance, 0.004 * size, size);
+}
+
 void Orbit::fit(const Bounds& bounds)
 {
     target = mix(bounds.low, bounds.high, 0.5);

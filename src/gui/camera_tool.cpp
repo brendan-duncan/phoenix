@@ -70,6 +70,8 @@ bool CameraTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF
         if (layer->isLocked())
             return true;
         _startShot = fla::scene3d::shotAt(*layer, view.playheadFrame());
+        const fla::scene3d::ScenePtr scene = fla::scene3d::find(*document, *layer);
+        _pace = 1.5 * (scene ? _startShot.orbit().pace(*scene->model) : _startShot.distance);
         _commands.beginMacro("3D Camera");
         _frame = keyframe(view, layer);
         if (!_frame)
@@ -131,7 +133,10 @@ bool CameraTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF&
         // By the stage's height, so that it feels the same on any stage.
         const double height = std::max(1, document->height);
         fla::scene3d::Shot shot = _startShot;
-        if (event->modifiers() & Qt::ShiftModifier)
+        const bool ctrl = event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier);
+        if (ctrl && event->modifiers() & Qt::ShiftModifier)
+            shot = shot.traveled(-delta.y() / height * _pace, delta.x() / height * _pace);
+        else if (event->modifiers() & Qt::ShiftModifier)
             shot.distance = std::clamp(shot.distance * std::exp(delta.y() / height * 3.0), 0.05, 5000.0);
         else if (event->modifiers() & Qt::AltModifier)
         {
@@ -139,7 +144,7 @@ bool CameraTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF&
             orbit.pan(delta.x(), delta.y(), document->height);
             shot = shot.from(orbit);
         }
-        else if (event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier))
+        else if (ctrl)
             shot = shot.looking(delta.x() / height * shot.fov, -delta.y() / height * shot.fov);
         else
         {
@@ -263,7 +268,7 @@ void CameraTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale
     const fla::camera::State state = fla::camera::stateAt(*scene, view.playheadFrame(), document->width, document->height);
     const fla::scene3d::Shot shot = scene3D ? fla::scene3d::shotAt(*scene3D, view.playheadFrame()) : fla::scene3d::Shot();
     const QString text = scene3D
-        ? QString("3D camera  %1 away   turn %2\u00b0   rise %3\u00b0      Drag: go round   Shift: nearer   Alt: slide   Ctrl: look round")
+        ? QString("3D camera  %1 away   turn %2\u00b0   rise %3\u00b0      Drag: go round   Shift: nearer   Alt: slide   Ctrl: look round   Ctrl+Shift: go forward")
               .arg(shot.distance, 0, 'f', 1)
               .arg(shot.turn, 0, 'f', 0)
               .arg(shot.rise, 0, 'f', 0)

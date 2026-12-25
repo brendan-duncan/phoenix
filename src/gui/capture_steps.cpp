@@ -45,6 +45,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMouseEvent>
+#include <QPointer>
 #include <QPixmap>
 #include "process.h"
 #include <QSpinBox>
@@ -653,7 +654,11 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 for (QComboBox* combo : dock->findChildren<QComboBox*>())
                     if (combo->isVisible() && combo->findText(words.value(2)) >= 0)
                     {
+                        const QPointer<QComboBox> chosen = combo;
                         combo->setCurrentIndex(combo->findText(words.value(2)));
+                        // As picking it by hand does.
+                        if (chosen)
+                            emit chosen->activated(chosen->currentIndex());
                         done = true;
                         break;
                     }

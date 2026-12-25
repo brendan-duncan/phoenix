@@ -27,6 +27,7 @@ namespace {
 const char* const kScene = "phoenixScene3D";
 const char* const kAir = "phoenixScene3DAir";
 const char* const kCamera = "phoenixScene3DCamera";
+const char* const kFollow = "phoenixScene3DFollow";
 const char* const kFiles = "bin/phoenix_scene3d_";
 const char* const kModelEnd = ".model";
 const char* const kPaintEnd = ".paint";
@@ -52,13 +53,16 @@ void put(Attributes& attributes, const char* name, const std::string& value)
     attributes.emplace_back(name, value);
 }
 
+/// What a keyframe holds.
+constexpr size_t kHeld = 8;
 /// What a tween goes along, so that every number moves evenly: the distance
-/// by its logarithm.
-constexpr size_t kValues = 8;
+/// by its logarithm, and where the camera stands besides what it looks at.
+constexpr size_t kValues = 11;
 void values(const Shot& shot, double (&out)[kValues])
 {
+    const painted3d::Vec3 eye = shot.camera(1, 1).eye;
     const double all[kValues] = {shot.target.x, shot.target.y, shot.target.z, std::log(shot.distance), shot.turn, shot.rise,
-        shot.roll, shot.fov};
+        shot.roll, shot.fov, eye.x, eye.y, eye.z};
     std::copy(std::begin(all), std::end(all), out);
 }
 
@@ -125,6 +129,13 @@ Shot Shot::from(const painted3d::Orbit& orbit) const
     return shot;
 }
 
+Shot Shot::traveled(double ahead, double right) const
+{
+    painted3d::Orbit at = orbit();
+    at.travel(ahead, right);
+    return from(at);
+}
+
 Shot Shot::looking(double left, double down) const
 {
     const painted3d::Vec3 eye = camera(1, 1).eye;
@@ -163,7 +174,7 @@ Shot shotOf(const Frame& frame)
     const std::string* held = attribute(frame.extraAttributes, kCamera);
     if (!held)
         return shot;
-    double* const members[kValues] = {&shot.target.x, &shot.target.y, &shot.target.z, &shot.distance, &shot.turn, &shot.rise,
+    double* const members[kHeld] = {&shot.target.x, &shot.target.y, &shot.target.z, &shot.distance, &shot.turn, &shot.rise,
         &shot.roll, &shot.fov};
     const char* at = held->c_str();
     for (double* member : members)
@@ -251,6 +262,19 @@ Shot shotAt(const Layer& layer, double frame)
     shot.rise = std::clamp(at[5], -89.0, 89.0);
     shot.roll = at[6];
     shot.fov = std::clamp(at[7], 1.0, 150.0);
+    // Going round a point keeps the point on its path, and the camera swings.
+    // Looking round from one spot is the other way about: keep the camera on
+    // its own, or it would wander from the spot in between.
+    const auto went = [&](size_t i) { return std::hypot(b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2]); };
+    const double eyeWent = went(kHeld);
+    const double targetWent = went(0);
+    if (eyeWent < targetWent)
+    {
+        const double share = eyeWent / targetWent;
+        const painted3d::Vec3 eye{at[kHeld], at[kHeld + 1], at[kHeld + 2]};
+        const painted3d::Vec3 ahead = shot.target - shot.camera(1, 1).eye;
+        shot.target = painted3d::mix(eye + ahead, shot.target, share * share * (3.0 - 2.0 * share));
+    }
     return shot;
 }
 
@@ -277,6 +301,54 @@ void key(CommandStack& commands, Layer& layer, int frame, const Shot& shot)
         commands.push(CommandPtr(new SetPropertyCommand<Attributes>(at->extraAttributes, at->extraAttributes, after, "3D Camera")));
     }
     commands.endMacro();
+}
+
+std::string followedBy(const Layer& layer)
+{
+    const std::string* name = attribute(layer.extraAttributes, kFollow);
+    return name ? *name : std::string();
+}
+
+void setFollowed(Attributes& attributes, const std::string& name)
+{
+    if (!name.empty())
+        put(attributes, kFollow, name);
+    else
+        attributes.erase(std::remove_if(attributes.begin(), attributes.end(), [](const auto& entry) { return entry.first == kFollow; }),
+            attributes.end());
+}
+
+const Layer& cameraLayer(const Layer& layer)
+{
+    const auto* timeline = dynamic_cast<const Timeline*>(layer.parent);
+    std::set<const Layer*> passed{&layer};
+    const Layer* at = &layer;
+    for (std::string name = followedBy(layer); timeline && !name.empty(); name = followedBy(*at))
+    {
+        const Layer* next = nullptr;
+        for (const Layer* each : timeline->layers)
+            if (!next && each && each->name == name && isScene(*each))
+                next = each;
+        if (!next || !passed.insert(next).second)
+            return layer;
+        at = next;
+    }
+    return *at;
+}
+
+Layer& cameraLayer(Layer& layer)
+{
+    return const_cast<Layer&>(cameraLayer(static_cast<const Layer&>(layer)));
+}
+
+std::vector<const Layer*> followable(const Layer& layer)
+{
+    std::vector<const Layer*> found;
+    const auto* timeline = dynamic_cast<const Timeline*>(layer.parent);
+    for (const Layer* each : timeline ? timeline->layers : std::vector<Layer*>())
+        if (each && each != &layer && isScene(*each) && each->name != layer.name && &cameraLayer(*each) != &layer)
+            found.push_back(each);
+    return found;
 }
 
 painted3d::RenderSettings airOf(const Layer& layer)
