@@ -19,6 +19,7 @@ Use these lists for development work. The [authoring guide](../docs/animation-au
 
 - [Rigging and character animation](rigging.md)
 - [Drawing and timing](drawing.md)
+- [Painted 3D scenes](painted-3d.md)
 
 ## Documentation
 
