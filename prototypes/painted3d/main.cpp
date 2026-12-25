@@ -255,7 +255,7 @@ int main(int argc, char** argv)
         if (painter)
         {
             PictureStats gpuStats;
-            Picture fast = painter->render(camera, villageAir(), &paper, {fine, false}, error, &gpuStats);
+            Picture fast = painter->render(camera, villageAir(), &paper, {fine, Guide::None}, error, &gpuStats);
             if (fast.rgba.empty())
             {
                 std::printf("%s\n", error.c_str());
@@ -321,7 +321,7 @@ int main(int argc, char** argv)
         if (guide)
         {
             std::snprintf(name, sizeof(name), "/guide%04d.png", frame + 1);
-            savePng(guidePicture(model, camera), folder + name);
+            savePng(guidePicture(model, camera, Guide::Materials), folder + name);
         }
         if (svg)
         {

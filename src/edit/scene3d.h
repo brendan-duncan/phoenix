@@ -90,6 +90,19 @@ std::vector<const Layer*> followable(const Layer& layer);
 painted3d::RenderSettings airOf(const Layer& layer);
 void setAir(Attributes& attributes, const painted3d::RenderSettings& air);
 
+/// What shows of a layer's models themselves, apart from the paint.
+enum class ModelLook
+{
+    /// Plain clay while working, and nothing in the movie.
+    Plain,
+    /// Their own materials while working, and nothing in the movie.
+    Materials,
+    /// Their materials, under the paint, in the movie too.
+    Drawn
+};
+ModelLook lookOf(const Layer& layer);
+void setLook(Attributes& attributes, ModelLook look);
+
 /// Where a model of the scene stands on \a layer, and how it plays: as the
 /// layer says, or as it came in.
 painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& model, size_t item);

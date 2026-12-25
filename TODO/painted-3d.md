@@ -36,8 +36,9 @@ What it showed:
 - [x] Place, turn and scale several models in one scene.
 - [ ] Take a model out of a scene for good, with its paint. It can only be hidden now.
 - [ ] Key where a model stands over time.
-- [x] Show the guide shaded or hidden. Never export it.
-- [ ] Show it as a wireframe, and in the model's own colors.
+- [x] Show the guide shaded or hidden.
+- [x] Show it in the model's own colors and textures, and draw it in the movie when asked.
+- [ ] Show it as a wireframe.
 - [ ] Copy a scene's layer into another document.
 
 ## 3. Painting
@@ -47,7 +48,9 @@ What it showed:
 - [ ] Order strokes by when they were painted within a surface, and by depth between objects.
 - [ ] Split or taper strokes cleanly where they pass out of view, and fade those turning away from the camera.
 - [ ] Fix smoothing and dab spacing when a stroke is painted, and keep outline simplification from shimmering.
-- [ ] Fill gaps with an optional flat-color underpainting taken from the model.
+- [x] Fill gaps with the model's own colors, drawn under the paint.
+- [x] Take each stroke's color from the model's texture where it begins.
+- [ ] Leave out the transparent parts of textures, such as the space around painted leaves.
 - [ ] Highlight the bare areas the camera will see over the whole shot.
 
 ## 4. Output

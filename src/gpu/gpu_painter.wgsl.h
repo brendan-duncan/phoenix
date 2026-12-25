@@ -286,6 +286,33 @@ fn slope(at: vec2i, middle: vec3f, step: vec2i) -> vec3f {
 }
 )wgsl";
 
+/// The model in its own colors, as guidePicture() in painted3d.cpp has it.
+constexpr const char* kLookShader = R"wgsl(
+@group(0) @binding(8) var picture: texture_2d<f32>;
+@group(0) @binding(9) var around: sampler;
+
+struct Point {
+    @builtin(position) position: vec4f,
+    @location(0) normal: vec3f,
+    @location(1) spot: vec2f,
+    @location(2) color: vec3f,
+    @location(3) depth: f32,
+}
+@vertex fn lookVertex(@location(0) position: vec3f, @location(1) normal: vec4f, @location(2) spot: vec2f,
+    @location(3) color: vec4f) -> Point {
+    let d = position - frame.eye.xyz;
+    let p = vec3f(dot(d, frame.right.xyz), dot(d, frame.down.xyz), dot(d, frame.forward.xyz));
+    return Point(vec4f(p.x * frame.focal / frame.cx, -p.y * frame.focal / frame.cy, frame.near, p.z), normal.xyz, spot, color.rgb, p.z);
+}
+@fragment fn lookFragment(point: Point) -> @location(0) vec4f {
+    var color = point.color * textureSample(picture, around, point.spot).rgb;
+    let way = point.normal / max(length(point.normal), 1e-9);
+    color *= 0.9 + 0.1 * dot(way, normalize(vec3f(0.7, 0.8, 0.4)));
+    if (frame.hazeHalf > 0.0) { color = mix(color, frame.haze.rgb, 1.0 - pow(0.5, point.depth / frame.hazeHalf)); }
+    return vec4f(clamp(color, vec3f(0.0), vec3f(1.0)), 1.0);
+}
+)wgsl";
+
 /// Drawing the pieces: each the hull of two neighboring dabs. Which paint is
 /// over which is kept in the depth buffer as its place in the painting, so
 /// the pieces can come in any order.

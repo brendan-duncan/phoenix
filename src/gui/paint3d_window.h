@@ -34,6 +34,9 @@ public:
     QAction* act(const QString& text, const QKeySequence& key, const QString& tip, const std::function<void()>& run,
         QAction* before = nullptr);
 
+    /// Shows the model in its own colors, as the box on the bar does.
+    void setMaterials(bool on);
+
     void undo();
     void redo();
     /// Brings the bar in line with the canvas and the history.
@@ -56,5 +59,7 @@ private:
     QToolButton* _color = nullptr;
     QSlider* _size = nullptr;
     QCheckBox* _guide = nullptr;
+    QCheckBox* _materials = nullptr;
+    QCheckBox* _modelColor = nullptr;
     QCheckBox* _spin = nullptr;
 };

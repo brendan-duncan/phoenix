@@ -111,7 +111,7 @@
 
 <h2 id="painted-3d">Painted 3D scenes</h2>
 
-<p>A painted 3D scene is a 3D model you paint brush strokes on, filmed by a 3D camera of its own. The strokes stay where you painted them on the surface as the camera moves, and only the strokes show in the movie: the model is a guide. Use one for a background a character walks through, with your 2D layers above and below it.</p>
+<p>A painted 3D scene is a 3D model you paint brush strokes on, filmed by a 3D camera of its own. The strokes stay where you painted them on the surface as the camera moves. Only the strokes show in the movie, unless you choose to <a href="#model-materials">draw the model too</a>. Use one for a background a character walks through, with your 2D layers above and below it.</p>
 
 <ol>
   <li>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; From Model...</span> and pick a glTF file (.glb or .gltf), or drop the file on the window. The scene gets a layer of its own.</li>
@@ -124,13 +124,25 @@
 <dl class="defs">
   <dt>Brush</dt><dd><strong>Bristles</strong> has streaks in it, <strong>Flat</strong> is one even color, and <strong>Grass and fur</strong> makes strokes that stand off the surface. <kbd>[</kbd> and <kbd>]</kbd> change the size, and <kbd>Ctrl</kbd>-click takes a color from the picture.</dd>
   <dt>Erase (<kbd>E</kbd>)</dt><dd>Rubs out whole strokes, the ones on top. <kbd>B</kbd> goes back to painting.</dd>
+  <dt>Model color (<kbd>T</kbd>)</dt><dd>Gives each stroke the model's own color, from its material or texture, at the spot where the stroke begins. The stroke keeps that one color to its end, so begin a new one where the color changes.</dd>
   <dt>One object</dt><dd>Keeps each stroke to the object it begins on, so paint for a wall does not land on the roof in front of it.</dd>
   <dt>Guide (<kbd>G</kbd>)</dt><dd>Shows or hides the model under the paint.</dd>
+  <dt>Materials (<kbd>Shift</kbd>+<kbd>G</kbd>)</dt><dd>Shows the model in its own colors and textures instead of plain clay.</dd>
   <dt>From Camera (<kbd>C</kbd>)</dt><dd>Looks through the layer's camera on the current frame. The dimmed sides are outside the stage.</dd>
   <dt>Set Camera (<kbd>K</kbd>)</dt><dd>Puts the camera where you are looking from, as a keyframe on the current frame.</dd>
 </dl>
 
 <p>Strokes are steps in the document's own history, so <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes them in either window.</p>
+
+<h3 id="model-materials">Showing the model</h3>
+
+<p>Under <strong>3D Scene</strong> on the Frame tab, <strong>Models</strong> says what shows of the layer's models themselves:</p>
+
+<dl class="defs">
+  <dt>Plain guide</dt><dd>Gray clay on the stage while you work, and nothing in the movie.</dd>
+  <dt>Guide with materials</dt><dd>Their own colors and textures on the stage, and nothing in the movie.</dd>
+  <dt>Drawn in the movie</dt><dd>Their colors and textures under the paint, in the movie too. Use it to fill the gaps between strokes, or for a model you want to paint only in part.</dd>
+</dl>
 
 <h3>The 3D camera</h3>
 
@@ -165,7 +177,7 @@
   <li>Only a Phoenix document (.phx) keeps the scene. FLA and XFL files leave it out, and Phoenix says so before it saves one. SWF movies leave it out too.</li>
   <li>Images, image sequences, GIFs and video show the paint. An HTML5 page gets the layer as a picture for each frame, which makes a long shot large.</li>
   <li>A face counts only from its front. Seen from behind it is not there, so you can look into a room or a sky dome from outside and paint its far wall. If the model's material is double-sided, each side takes paint of its own.</li>
-  <li>The textures in a glTF file are not shown yet.</li>
+  <li>Of a glTF material, the base color and its texture are used (PNG or JPEG), and the colors of a model's points. Transparency, bumps, metal and shine are not, and neither are the file's lights.</li>
   <li>A graphics card draws the paint quickly. Without one, and in the web editor, a scene with many strokes is slow.</li>
 </ul>
 

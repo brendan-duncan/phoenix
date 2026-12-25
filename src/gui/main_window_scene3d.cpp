@@ -290,6 +290,7 @@ void MainWindow::paint3DScene()
     canvas->show(scene, fla::scene3d::shotAt(fla::scene3d::cameraLayer(*layer), _phoenixView ? _phoenixView->playheadFrame() : 0).orbit(),
         fla::scene3d::airOf(*layer));
     pose3DPainting();
+    _paint3D->setMaterials(fla::scene3d::lookOf(*layer) != fla::scene3d::ModelLook::Plain);
     _paint3D->show();
     _paint3D->raise();
     _paint3D->activateWindow();

@@ -7,6 +7,7 @@
 #include "gui/mcp_server.h"
 #include "gui/script_runner.h"
 #include "gui/main_window.h"
+#include "gui/scene3d_picture.h"
 #include "gui/theme.h"
 #include "gui/updater.h"
 #include "phx/container.h"
@@ -148,6 +149,8 @@ int main(int argc, char *argv[])
     // Before anything else: the installer and the updater run Phoenix with
     // arguments of their own, which this answers and exits on.
     Updater::handleStartup();
+
+    scene3d_picture::readImages();
 
     // Phoenix --phx-dump file.phx: the file's parts as text, no window.
     if (argc == 3 && std::strcmp(argv[1], "--phx-dump") == 0)

@@ -67,6 +67,15 @@ struct Draws
 };
 static_assert(sizeof(Frame) == 144 && sizeof(GpuDab) == 32 && sizeof(GpuStroke) == 64 && sizeof(Draws) == 36);
 
+/// A corner of the model's as its own colors need it.
+struct LookCorner
+{
+    int8_t normal[4];
+    float spot[2];
+    uint32_t color;
+};
+static_assert(sizeof(LookCorner) == 16);
+
 constexpr uint32_t kWideSides = 16;
 constexpr uint32_t kThinSides = 8;
 
@@ -138,6 +147,18 @@ struct GpuPainter::State
     wgpu::Buffer frame, dabs, strokes, seen, draws, wide, thin, ordered, places, corners, drawsBack, pictureBack;
     wgpu::ComputePipeline project, gather, settle;
     wgpu::RenderPipeline depth, widePieces, thinPieces, orderedPieces, guide;
+    /// The model in its own colors, made when first asked for: corners in
+    /// runs that share a picture.
+    struct Run
+    {
+        uint32_t first = 0;
+        uint32_t count = 0;
+        wgpu::BindGroup group;
+    };
+    wgpu::RenderPipeline look;
+    wgpu::Buffer lookCorners;
+    std::vector<Run> runs;
+    uint64_t lookSeen = 0;
     wgpu::BindGroupLayout paintLayout, listLayout;
     wgpu::BindGroup depthGroup, projectGroup, guideGroup, gatherGroup, settleGroup, paintGroup, wideGroup, thinGroup, orderedGroup;
 
@@ -198,6 +219,9 @@ struct GpuPainter::State
     void posed(const std::vector<SurfaceStroke>& painted);
     void order(const std::vector<uint32_t>& places);
     void makePipelines();
+    void makeLook();
+    void writeLook();
+    wgpu::Texture pictureOf(const Image* image);
     void makeGroups();
     void size(int w, int h, bool twice);
 };
@@ -592,6 +616,187 @@ void GpuPainter::State::makePipelines()
     thinGroup = group(listLayout, {{0, thin}});
 }
 
+/// An image with its smaller sizes, or one white pixel for none.
+wgpu::Texture GpuPainter::State::pictureOf(const Image* image)
+{
+    static const Image::Level white{1, 1, {255, 255, 255, 255}};
+    wgpu::Limits limits;
+    device.GetLimits(&limits);
+    std::vector<const Image::Level*> levels;
+    if (image)
+        for (const Image::Level& level : image->levels)
+            if (static_cast<uint32_t>(std::max(level.width, level.height)) <= limits.maxTextureDimension2D)
+                levels.push_back(&level);
+    if (levels.empty())
+        levels.push_back(&white);
+    wgpu::TextureDescriptor descriptor;
+    descriptor.size = {static_cast<uint32_t>(levels[0]->width), static_cast<uint32_t>(levels[0]->height), 1};
+    descriptor.format = kColorFormat;
+    descriptor.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
+    descriptor.mipLevelCount = static_cast<uint32_t>(levels.size());
+    const wgpu::Texture made = device.CreateTexture(&descriptor);
+    for (uint32_t i = 0; i < levels.size(); ++i)
+    {
+        wgpu::TexelCopyTextureInfo to;
+        to.texture = made;
+        to.mipLevel = i;
+        wgpu::TexelCopyBufferLayout rows;
+        rows.bytesPerRow = static_cast<uint32_t>(levels[i]->width) * 4;
+        rows.rowsPerImage = static_cast<uint32_t>(levels[i]->height);
+        const wgpu::Extent3D extent{static_cast<uint32_t>(levels[i]->width), static_cast<uint32_t>(levels[i]->height), 1};
+        queue.WriteTexture(&to, levels[i]->rgba.data(), levels[i]->rgba.size(), &rows, &extent);
+    }
+    return made;
+}
+
+/// What it takes to draw the model in its own colors.
+void GpuPainter::State::makeLook()
+{
+    const std::string code = std::string(kSharedShader) + kLookShader;
+    wgpu::ShaderSourceWGSL source;
+    source.code = std::string_view(code);
+    wgpu::ShaderModuleDescriptor moduleDescriptor;
+    moduleDescriptor.nextInChain = &source;
+    const wgpu::ShaderModule module = device.CreateShaderModule(&moduleDescriptor);
+
+    wgpu::VertexAttribute place;
+    place.format = wgpu::VertexFormat::Float32x3;
+    wgpu::VertexAttribute rest[3];
+    rest[0].format = wgpu::VertexFormat::Snorm8x4;
+    rest[1].format = wgpu::VertexFormat::Float32x2;
+    rest[2].format = wgpu::VertexFormat::Unorm8x4;
+    for (uint32_t i = 0; i < 3; ++i)
+        rest[i].shaderLocation = i + 1;
+    rest[1].offset = offsetof(LookCorner, spot);
+    rest[2].offset = offsetof(LookCorner, color);
+    wgpu::VertexBufferLayout layouts[2];
+    layouts[0].arrayStride = 12;
+    layouts[0].attributeCount = 1;
+    layouts[0].attributes = &place;
+    layouts[1].arrayStride = sizeof(LookCorner);
+    layouts[1].attributeCount = 3;
+    layouts[1].attributes = rest;
+    wgpu::ColorTargetState target;
+    target.format = kColorFormat;
+    wgpu::FragmentState fragment;
+    fragment.module = module;
+    fragment.entryPoint = "lookFragment";
+    fragment.targetCount = 1;
+    fragment.targets = &target;
+    wgpu::DepthStencilState nearer;
+    nearer.format = kDepthFormat;
+    nearer.depthWriteEnabled = true;
+    nearer.depthCompare = wgpu::CompareFunction::Greater;
+    wgpu::RenderPipelineDescriptor descriptor;
+    descriptor.vertex.module = module;
+    descriptor.vertex.entryPoint = "lookVertex";
+    descriptor.vertex.bufferCount = 2;
+    descriptor.vertex.buffers = layouts;
+    descriptor.depthStencil = &nearer;
+    descriptor.primitive.cullMode = wgpu::CullMode::Back;
+    descriptor.multisample.count = 4;
+    descriptor.fragment = &fragment;
+    look = device.CreateRenderPipeline(&descriptor);
+
+    std::vector<wgpu::TextureView> pictures;
+    for (const auto& image : model->images)
+        pictures.push_back(pictureOf(image.get()).CreateView());
+    pictures.push_back(pictureOf(nullptr).CreateView());
+    const auto bound = [&](const Material& material) {
+        const auto way = [](Wrap wrap) {
+            return wrap == Wrap::Clamp ? wgpu::AddressMode::ClampToEdge
+                : wrap == Wrap::Mirror ? wgpu::AddressMode::MirrorRepeat
+                                       : wgpu::AddressMode::Repeat;
+        };
+        wgpu::SamplerDescriptor sampler;
+        sampler.addressModeU = way(material.across);
+        sampler.addressModeV = way(material.down);
+        sampler.magFilter = sampler.minFilter = wgpu::FilterMode::Linear;
+        sampler.mipmapFilter = wgpu::MipmapFilterMode::Linear;
+        sampler.maxAnisotropy = 8;
+        wgpu::BindGroupEntry entries[3];
+        entries[0].binding = 0;
+        entries[0].buffer = frame;
+        entries[1].binding = 8;
+        entries[1].textureView = material.image >= 0 ? pictures[static_cast<size_t>(material.image)] : pictures.back();
+        entries[2].binding = 9;
+        entries[2].sampler = device.CreateSampler(&sampler);
+        wgpu::BindGroupDescriptor group;
+        group.layout = look.GetBindGroupLayout(0);
+        group.entryCount = 3;
+        group.entries = entries;
+        return device.CreateBindGroup(&group);
+    };
+    std::vector<wgpu::BindGroup> groups(model->materials.size());
+    const Material* last = nullptr;
+    runs.clear();
+    for (uint32_t i = 0; i < model->triangles.size(); ++i)
+    {
+        const uint32_t which = model->triangles[i].material;
+        const Material& material = model->materials[which];
+        // Colors are the corners'; only the pictures part the runs.
+        if (!last || (&material != last && (material.image != last->image || (material.image >= 0
+                && (material.across != last->across || material.down != last->down)))))
+        {
+            if (!groups[which])
+                groups[which] = bound(material);
+            runs.push_back({i * 3, 0, groups[which]});
+        }
+        last = &material;
+        runs.back().count += 3;
+    }
+    lookCorners = buffer(model->triangles.size() * 3 * sizeof(LookCorner), wgpu::BufferUsage::Vertex);
+    lookSeen = 0;
+}
+
+/// Sends the corners of what has moved since it last did.
+void GpuPainter::State::writeLook()
+{
+    if (lookSeen == model->moved())
+        return;
+    std::vector<uint32_t> parts;
+    for (uint32_t i = 0; i < model->parts.size(); ++i)
+        if (model->moved(i) > lookSeen && model->parts[i].triangleCount > 0)
+            parts.push_back(i);
+    std::vector<std::vector<LookCorner>> made(parts.size());
+    fla::parallelFor(parts.size(), 1, [&](size_t begin, size_t end) {
+        std::vector<Vec3> facing;
+        for (size_t k = begin; k < end; ++k)
+        {
+            const Part& part = model->parts[parts[k]];
+            model->facing(parts[k], facing);
+            made[k].resize(facing.size());
+            for (uint32_t t = 0; t < part.triangleCount; ++t)
+            {
+                const Triangle& one = model->triangles[part.firstTriangle + t];
+                const Color& color = model->materials[one.material].color;
+                const uint32_t points[3] = {one.a, one.b, one.c};
+                for (uint32_t i = 0; i < 3; ++i)
+                {
+                    LookCorner& corner = made[k][t * 3 + i];
+                    const Vec3& way = facing[t * 3 + i];
+                    const double axes[3] = {way.x, way.y, way.z};
+                    corner = {};
+                    for (int a = 0; a < 3; ++a)
+                        corner.normal[a] = static_cast<int8_t>(std::lround(std::clamp(axes[a], -1.0, 1.0) * 127.0));
+                    if (!model->spots.empty())
+                        std::copy_n(model->spots.begin() + static_cast<std::ptrdiff_t>(points[i]) * 2, 2, corner.spot);
+                    const uint32_t tint = model->tints.empty() ? UINT32_MAX : model->tints[points[i]];
+                    corner.color = 0xff000000u;
+                    const float shares[3] = {color.r, color.g, color.b};
+                    for (int c = 0; c < 3; ++c)
+                        corner.color |= static_cast<uint32_t>(std::clamp(shares[c], 0.0f, 1.0f) * static_cast<float>(tint >> (c * 8) & 255) + 0.5f)
+                            << (c * 8);
+                }
+            }
+        }
+    });
+    for (size_t k = 0; k < parts.size(); ++k)
+        queue.WriteBuffer(lookCorners, uint64_t(model->parts[parts[k]].firstTriangle) * 3 * sizeof(LookCorner), made[k].data(),
+            made[k].size() * sizeof(LookCorner));
+    lookSeen = model->moved();
+}
+
 /// What the strokes' buffers are bound in, once they are new.
 void GpuPainter::State::makeGroups()
 {
@@ -707,6 +912,13 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         return {};
     }
     s.size(camera.width, camera.height, fine);
+    const bool materials = view.guide == Guide::Materials;
+    if (materials)
+    {
+        if (!s.look)
+            s.makeLook();
+        s.writeLook();
+    }
 
     const CameraAxes axes = cameraAxes(camera);
     Frame frame{};
@@ -791,6 +1003,33 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
             color.clearValue = {paper->r, paper->g, paper->b, 1.0};
         else
             color.clearValue = {0.0, 0.0, 0.0, 0.0};
+        if (materials)
+        {
+            // Before the paint, whose depths are its places in the painting.
+            wgpu::RenderPassColorAttachment under = color;
+            under.resolveTarget = nullptr;
+            under.storeOp = wgpu::StoreOp::Store;
+            color.loadOp = wgpu::LoadOp::Load;
+            wgpu::RenderPassDepthStencilAttachment depths;
+            depths.view = s.samplesDepth.CreateView();
+            depths.depthLoadOp = wgpu::LoadOp::Clear;
+            depths.depthStoreOp = wgpu::StoreOp::Discard;
+            depths.depthClearValue = 0.0f;
+            wgpu::RenderPassDescriptor descriptor;
+            descriptor.colorAttachmentCount = 1;
+            descriptor.colorAttachments = &under;
+            descriptor.depthStencilAttachment = &depths;
+            wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+            pass.SetPipeline(s.look);
+            pass.SetVertexBuffer(0, s.corners);
+            pass.SetVertexBuffer(1, s.lookCorners);
+            for (const State::Run& run : s.runs)
+            {
+                pass.SetBindGroup(0, run.group);
+                pass.Draw(run.count, 1, run.first);
+            }
+            pass.End();
+        }
         wgpu::RenderPassDepthStencilAttachment attachment;
         attachment.view = s.samplesDepth.CreateView();
         attachment.depthLoadOp = wgpu::LoadOp::Clear;
@@ -801,7 +1040,7 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         descriptor.colorAttachments = &color;
         descriptor.depthStencilAttachment = &attachment;
         wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
-        if (view.guide)
+        if (view.guide == Guide::Clay)
         {
             pass.SetPipeline(s.guide);
             pass.SetBindGroup(0, s.guideGroup);

@@ -27,8 +27,8 @@ struct PictureOptions
 {
     /// Smoother edges, for a picture that is kept.
     bool fine = false;
-    /// The model, shaded as clay, under the paint.
-    bool guide = false;
+    /// The model itself, under the paint.
+    Guide guide = Guide::None;
 };
 
 /// Draws one painting again and again. It has the strokes from when it is

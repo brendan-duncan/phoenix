@@ -2,8 +2,10 @@
 
 #include "../src/paint3d/easel.h"
 #include "../src/paint3d/painted3d.h"
+#include "../src/paint3d/painter.h"
 #include "../prototypes/painted3d/village.h"
 #include "../src/edit/vector_import.h"
+#include "../src/util/png_writer.h"
 
 #include <algorithm>
 #include <cmath>
@@ -775,10 +777,150 @@ TEST(painted3d_reads_models_of_the_first_version)
     std::string bytes = encodeModel(wall);
     // The same, without what is said of its one item at the end: the count,
     // no name, its ranges, ten numbers, the clip and its traits.
-    bytes.resize(bytes.size() - (4 + 4 + 16 + 80 + 4 + 4));
+    // Before that what is on the surface: no pictures, spots or tints.
+    bytes.resize(bytes.size() - (4 + wall.materials.size() * 6 + 4 + 4) - (4 + 4 + 16 + 80 + 4 + 4));
     bytes[7] = '1';
     Model read;
     std::string error;
     CHECK(decodeModel(bytes, read, error));
     CHECK(read.items.size() == 1 && read.items[0].partCount == 2 && read.positions == wall.positions);
+}
+
+namespace {
+
+/// A square whose picture is red, green, blue and white in its four
+/// quarters, tinted by its material and by the color of its points.
+bool pictured(Model& model, const std::string& points = "")
+{
+    std::vector<uint8_t> rgba;
+    for (int y = 0; y < 8; ++y)
+        for (int x = 0; x < 8; ++x)
+        {
+            const bool right = x >= 4;
+            const bool low = y >= 4;
+            for (const bool on : {right == low, right != low ? right : low, low, true})
+                rgba.push_back(on ? 255 : 0);
+        }
+    Gltf file;
+    const int square = file.floats(kSquare, "VEC3", 3);
+    const int spots = file.floats({0, 1, 1, 1, 1, 0, 0, 0}, "VEC2", 2);
+    const int corners = file.add(kCorners, "SCALAR", 5123, 1);
+    const int half = file.add(std::vector<uint8_t>(16, 55), "VEC4", 5121, 4);
+    const int png = file.add(png::encodeRgba(8, 8, rgba), "SCALAR", 5121, 1);
+    const auto n = [](int v) { return std::to_string(v); };
+    const std::string path = file.write("pictured" + std::to_string(points.size()),
+        R"("scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
+        "textures":[{"source":0,"sampler":0}],"samplers":[{"wrapS":33071,"wrapT":33648}],"images":[{"mimeType":"image/png","bufferView":)"
+            + n(png) + R"(}],"meshes":[{"primitives":[{"material":0,"attributes":{"POSITION":)" + n(square) + R"(,"TEXCOORD_0":)" + n(spots)
+            + (points.empty() ? "" : R"(,"COLOR_0":)" + n(half)) + R"(},"indices":)" + n(corners) + "}]}]");
+    std::string error;
+    const bool read = loadGltf(path, model, error);
+    if (!read)
+        std::printf("    %s\n", error.c_str());
+    return read;
+}
+
+bool near(const Color& color, double r, double g, double b, double by = 0.02)
+{
+    return std::fabs(color.r - r) < by && std::fabs(color.g - g) < by && std::fabs(color.b - b) < by;
+}
+
+Color pixelAt(const Picture& picture, int x, int y)
+{
+    const uint8_t* at = &picture.rgba[(static_cast<size_t>(y) * picture.width + x) * 4];
+    return {at[0] / 255.0f, at[1] / 255.0f, at[2] / 255.0f};
+}
+
+} // namespace
+
+TEST(painted3d_shows_materials_and_textures)
+{
+    Model model;
+    CHECK(pictured(model));
+    CHECK(model.images.size() == 1 && model.images[0]->levels.size() == 4 && model.tints.empty());
+    if (model.images.size() != 1 || model.images[0]->levels.empty())
+        return;
+    CHECK(model.materials[0].across == Wrap::Clamp && model.materials[0].down == Wrap::Mirror);
+    const auto colorAt = [&](const Model& from, double x, double y, double pixel = 0.0) {
+        const Hit hit = from.raycast({x, y, 5.0}, {0.0, 0.0, -1.0}, 0.0, 100.0);
+        return hit.found ? from.colorAt(hit.triangle, hit.u, hit.v, pixel) : Color();
+    };
+    // The picture's top is the square's: red, green, then blue and white.
+    CHECK(near(colorAt(model, -0.5, 0.5), 1, 0, 0) && near(colorAt(model, 0.5, 0.5), 0, 1, 0));
+    CHECK(near(colorAt(model, -0.5, -0.5), 0, 0, 1) && near(colorAt(model, 0.5, -0.5), 1, 1, 1));
+    // From far off, all of it at once.
+    CHECK(near(colorAt(model, 0.5, 0.5, 2.0), 0.5, 0.5, 0.5));
+
+    // Drawn as it is, but for a little of the light; as clay without.
+    const Camera camera = cameraFrom({0.0, 0.0, 5.0});
+    const Picture look = guidePicture(model, camera, Guide::Materials);
+    const Color green = pixelAt(look, 180, 70);
+    CHECK(green.r < 0.01f && green.g > 0.85f && green.b < 0.01f && alphaAt(look, 180, 70) == 255 && alphaAt(look, 20, 20) == 0);
+    const Color clay = pixelAt(guidePicture(model, camera), 180, 70);
+    CHECK(clay.r > 0.4f && clay.r >= clay.g && clay.g >= clay.b);
+    RenderSettings air;
+    air.haze = {1.0f, 0.0f, 0.0f};
+    air.hazeHalf = 5.0;
+    CHECK(near(pixelAt(guidePicture(model, camera, Guide::Materials, air), 180, 70), 0.5, green.g * 0.5, 0.0));
+    // Under the paint, or in its place where there is none.
+    std::string error;
+    const Picture under = makeCpuPainter(model, {})->render(camera, {}, nullptr, {false, Guide::Materials}, error);
+    CHECK(near(pixelAt(under, 180, 70), green.r, green.g, green.b) && alphaAt(under, 20, 20) == 0);
+
+    // The points' own colors, a share of light that is half as bright on a
+    // screen, tint it.
+    Model tinted;
+    CHECK(pictured(tinted, "tinted"));
+    CHECK(tinted.tints.size() == 4 && near(colorAt(tinted, 0.5, -0.5), 0.5, 0.5, 0.5));
+
+    // Joined to one with none, each keeps what it has, and is kept so.
+    Placement home;
+    home.at = {10.0, 0.0, 0.0};
+    const Model both = joined(joined(walls({{0.0, 1.0}}), model, home), tinted, {});
+    CHECK(both.images.size() == 2 && both.spots.size() == both.positions.size() * 2 && both.tints.size() == both.positions.size());
+    CHECK(near(colorAt(both, 10.5, 0.5), 0, 1, 0));
+    const std::string bytes = encodeModel(both);
+    Model read;
+    CHECK(decodeModel(bytes, read, error) && encodeModel(read) == bytes);
+    CHECK(near(colorAt(read, 10.5, 0.5), 0, 1, 0));
+    for (size_t cut = 0; cut < bytes.size(); cut += 3)
+        CHECK(!decodeModel(std::string_view(bytes).substr(0, cut), read, error));
+    for (size_t i = 8; i < bytes.size(); ++i)
+    {
+        std::string bent = bytes;
+        bent[i] = '\xff';
+        if (decodeModel(bent, read, error))
+            for (uint32_t t = 0; t < read.triangles.size(); ++t)
+                read.colorAt(t, 0.3, 0.3, 0.1);
+    }
+}
+
+TEST(painted3d_strokes_take_the_models_color)
+{
+    Model model;
+    CHECK(pictured(model));
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    HandBrush brush;
+    brush.size = 10.0;
+    const auto colorOf = [&](double y, bool own) {
+        brush.modelColor = own;
+        Painting painting(model);
+        // From the left half to the right: the color it began on stays.
+        for (int i = 0; i <= 10; ++i)
+        {
+            fla::BrushSample sample;
+            sample.x = 135.0 + i * 5.0;
+            sample.y = y;
+            sample.time = i * 16.0;
+            i == 0 ? static_cast<void>(painting.begin(view, brush, sample)) : painting.extend(sample);
+        }
+        painting.finish();
+        return painting.strokes().empty() ? Color() : painting.strokes()[0].color;
+    };
+    CHECK(near(colorOf(70.0, false), brush.color.r, brush.color.g, brush.color.b));
+    const Color top = colorOf(70.0, true);
+    const Color low = colorOf(110.0, true);
+    CHECK(near(top, 1, 0, 0) && near(low, 0, 0, 1));
+    Color taken;
+    CHECK(Painting(model).colorAt(view, 180.0, 70.0, taken) && near(taken, 0, 1, 0));
 }

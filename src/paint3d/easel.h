@@ -52,6 +52,9 @@ struct HandBrush
     float opacity = 1.0f;
     /// Its width in the picture, in pixels.
     double size = 28.0;
+    /// Each stroke takes the model's own color where it begins, instead of
+    /// the one above.
+    bool modelColor = false;
     /// Paint on the object the stroke begins on and no other.
     bool keepToObject = true;
 };
@@ -87,7 +90,7 @@ public:
     /// False when nothing was.
     bool finishErase();
 
-    /// The color at a point: the paint's, or the guide's where it is bare.
+    /// The color at a point: the paint's, or the model's own where it is bare.
     bool colorAt(const Camera& view, double x, double y, Color& color) const;
 
     bool canUndo() const { return _done > 0; }
@@ -114,6 +117,7 @@ private:
         std::vector<size_t> erased;
     };
     void did(Step step);
+    Color colorUnder(const Camera& view, const fla::BrushSample& sample, double size) const;
     void repaint();
     std::vector<SurfaceStroke>& own();
 

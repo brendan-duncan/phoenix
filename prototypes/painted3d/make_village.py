@@ -562,7 +562,7 @@ def write():
         "scenes": [{"nodes": list(range(len(nodes)))}],
         "nodes": nodes,
         "meshes": meshes,
-        "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": [*color, 1], "metallicFactor": 0}}
+        "materials": [{"name": name, "pbrMetallicRoughness": {"baseColorFactor": [*map(light, color), 1], "metallicFactor": 0}}
                       for name, color in MATERIALS.items()],
         "accessors": accessors,
         "bufferViews": views,
@@ -576,6 +576,11 @@ def write():
         f.write(struct.pack("<I4s", len(text), b"JSON") + text)
         f.write(struct.pack("<I4s", len(binary), b"BIN\0") + binary)
     print("%s: %d objects, %d triangles, %d KB" % (OUT, len(parts), count, OUT.stat().st_size // 1024))
+
+
+def light(share):
+    """A screen's share of a color as the share of light glTF files give."""
+    return share / 12.92 if share <= 0.04045 else ((share + 0.055) / 1.055) ** 2.4
 
 
 terrain()

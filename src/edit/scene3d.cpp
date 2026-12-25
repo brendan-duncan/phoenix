@@ -28,6 +28,7 @@ const char* const kScene = "phoenixScene3D";
 const char* const kAir = "phoenixScene3DAir";
 const char* const kCamera = "phoenixScene3DCamera";
 const char* const kFollow = "phoenixScene3DFollow";
+const char* const kLook = "phoenixScene3DLook";
 const char* const kItems = "phoenixScene3DItems";
 const char* const kFiles = "bin/phoenix_scene3d_";
 const char* const kModelEnd = ".model";
@@ -391,6 +392,21 @@ void setAir(Attributes& attributes, const painted3d::RenderSettings& air)
 }
 
 // Scenes -------------------------------------------------------------------
+
+ModelLook lookOf(const Layer& layer)
+{
+    const std::string* held = attribute(layer.extraAttributes, kLook);
+    return !held ? ModelLook::Plain : *held == "materials" ? ModelLook::Materials : *held == "drawn" ? ModelLook::Drawn : ModelLook::Plain;
+}
+
+void setLook(Attributes& attributes, ModelLook look)
+{
+    if (look == ModelLook::Plain)
+        attributes.erase(std::remove_if(attributes.begin(), attributes.end(), [](const auto& entry) { return entry.first == kLook; }),
+            attributes.end());
+    else
+        put(attributes, kLook, look == ModelLook::Drawn ? "drawn" : "materials");
+}
 
 painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& model, size_t item)
 {

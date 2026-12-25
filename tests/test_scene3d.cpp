@@ -168,6 +168,14 @@ TEST(scene3d_camera_attributes_round_trip)
     scene3d::setAir(layer.extraAttributes, air);
     CHECK(scene3d::airOf(layer).hazeHalf == 35.0);
     CLOSE(scene3d::airOf(layer).haze.b, 0.2, 1e-6);
+
+    const size_t held = layer.extraAttributes.size();
+    for (const scene3d::ModelLook look : {scene3d::ModelLook::Drawn, scene3d::ModelLook::Materials, scene3d::ModelLook::Plain})
+    {
+        scene3d::setLook(layer.extraAttributes, look);
+        CHECK(scene3d::lookOf(layer) == look);
+    }
+    CHECK(layer.extraAttributes.size() == held);
 }
 
 TEST(scene3d_camera_tweens_smoothly_through_its_keys)

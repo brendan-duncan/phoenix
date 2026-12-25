@@ -184,7 +184,7 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     if (_drag == Drag::Paint)
         handOverStroke();
     PictureOptions how;
-    how.guide = guide;
+    how.guide = !guide ? Guide::None : materials ? Guide::Materials : Guide::Clay;
     PictureStats stats;
     const Color paper{0.93f, 0.92f, 0.89f};
     QImage image = scene3d_picture::draw(*_scene, _pose, view(), _air, how, &paper, &stats);

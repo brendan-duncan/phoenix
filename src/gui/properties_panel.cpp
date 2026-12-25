@@ -4129,11 +4129,27 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
             push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, *before, after, "Haze"));
         });
     scene->addField(0, 1, "Half at", half);
+    auto* look = new QComboBox(this);
+    look->setObjectName("scene3DLook");
+    look->addItems({"Plain guide", "Guide with materials", "Drawn in the movie"});
+    look->setToolTip("What shows of the models themselves: a guide only you see, or their materials and textures under the paint in the movie too");
+    look->setCurrentIndex(static_cast<int>(fla::scene3d::lookOf(*layer)));
+    connect(look, &QComboBox::activated, this, [=, this](int index) {
+        Attributes after = layer->extraAttributes;
+        fla::scene3d::setLook(after, static_cast<fla::scene3d::ModelLook>(index));
+        if (after == layer->extraAttributes)
+            return;
+        push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, layer->extraAttributes, after, "3D Model Look"));
+        if (_links.view)
+            _links.view->clearCaches();
+        emit documentEdited();
+    });
+    scene->addLong(1, "Models", look);
     auto* paint = new QPushButton("Paint...", this);
     paint->setObjectName("paint3DButton");
     paint->setToolTip("Turn the model and paint brush strokes on it");
     connect(paint, &QPushButton::clicked, this, &PropertiesPanel::paint3DRequested);
-    scene->addWide(1, paint);
+    scene->addWide(2, paint);
 }
 
 void PropertiesPanel::showModel3D(int item)

@@ -9,6 +9,22 @@
 
 namespace scene3d_picture {
 
+void readImages()
+{
+    painted3d::setImageReader([](const std::vector<uint8_t>& file, int& width, int& height, std::vector<uint8_t>& rgba) {
+        QImage image;
+        if (!image.loadFromData(file.data(), static_cast<int>(file.size())))
+            return false;
+        image = image.convertToFormat(QImage::Format_RGBA8888);
+        width = image.width();
+        height = image.height();
+        rgba.clear();
+        for (int y = 0; y < height; ++y)
+            rgba.insert(rgba.end(), image.constScanLine(y), image.constScanLine(y) + static_cast<std::ptrdiff_t>(width) * 4);
+        return true;
+    });
+}
+
 painted3d::Painter& painter(fla::scene3d::Scene& scene)
 {
     const std::vector<painted3d::SurfaceStroke>& strokes = scene.painting.strokes();

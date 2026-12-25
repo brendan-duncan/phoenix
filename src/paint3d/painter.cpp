@@ -44,23 +44,34 @@ public:
             for (size_t k = 0; k < 3; ++k)
                 picture.rgba[i + k] = static_cast<uint8_t>((picture.rgba[i + k] * alpha + 127) / 255);
         }
-        // What is under the paint, where it shows.
-        const Picture clay = options.guide ? guidePicture(_model, camera) : Picture();
-        if (paper || options.guide)
+        // What is under the paint, where it shows: the model, and the paper
+        // under that. The model at twice the size, so its edges are smooth.
+        Camera twice = camera;
+        twice.width *= 2;
+        twice.height *= 2;
+        const bool shown = options.guide != Guide::None;
+        const Picture model = shown ? guidePicture(_model, twice, options.guide, settings) : Picture();
+        const float sheet[3] = {paper ? paper->r : 0.0f, paper ? paper->g : 0.0f, paper ? paper->b : 0.0f};
+        for (size_t i = 0; (paper || shown) && i < picture.rgba.size(); i += 4)
         {
-            const float sheet[3] = {paper ? paper->r : 0.0f, paper ? paper->g : 0.0f, paper ? paper->b : 0.0f};
-            for (size_t i = 0; i < picture.rgba.size(); i += 4)
+            const int rest = 255 - picture.rgba[i + 3];
+            if (rest == 0)
+                continue;
+            int under[4] = {};
+            if (shown)
             {
-                const int rest = 255 - picture.rgba[i + 3];
-                const bool model = options.guide && clay.rgba[i + 3] > 0;
-                if (rest == 0 || (!model && !paper))
-                    continue;
-                for (size_t k = 0; k < 3; ++k)
-                {
-                    const int under = model ? clay.rgba[i + k] : static_cast<int>(sheet[k] * 255.0f + 0.5f);
-                    picture.rgba[i + k] = static_cast<uint8_t>(std::min(255, picture.rgba[i + k] + (under * rest + 127) / 255));
-                }
-                picture.rgba[i + 3] = 255;
+                const size_t row = i / 4 / camera.width * 2 * twice.width;
+                const size_t corner = (row + i / 4 % camera.width * 2) * 4;
+                for (const size_t at : {corner, corner + 4, corner + twice.width * size_t(4), corner + twice.width * size_t(4) + 4})
+                    for (size_t k = 0; k < 4; ++k)
+                        under[k] += model.rgba[at + k];
+            }
+            // In quarters of a step until here.
+            for (size_t k = 0; k < 4; ++k)
+            {
+                const float bare = paper ? (k < 3 ? sheet[k] : 1.0f) * static_cast<float>(1020 - under[3]) : 0.0f;
+                const float all = (static_cast<float>(under[k]) + bare) * 0.25f;
+                picture.rgba[i + k] = static_cast<uint8_t>(std::min(255.0f, picture.rgba[i + k] + all * static_cast<float>(rest) / 255.0f + 0.5f));
             }
         }
         if (stats)

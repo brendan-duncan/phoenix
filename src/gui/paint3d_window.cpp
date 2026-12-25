@@ -51,6 +51,12 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     _color->setToolTip("Color. Ctrl-click in the picture takes the color there.");
     connect(_color, &QToolButton::clicked, this, [this] { chooseColor(); });
     _bar->addWidget(_color);
+    _modelColor = check("Model color", "Give each stroke the model's own color where it begins, from its material or texture (T)", false,
+        [this](bool on) {
+            _canvas->brush.modelColor = on;
+            _color->setEnabled(!on);
+        });
+    _modelColor->setObjectName("paint3DModelColor");
     _size = slider("Size", "The brush's width ([ and ])", 2, 200, 28, [this](int v) {
         _canvas->brush.size = v;
         _canvas->update();
@@ -63,6 +69,13 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
         _canvas->guide = on;
         _canvas->update();
     });
+    _materials = check("Materials", "Show the model in its own colors and textures (Shift+G)", false, [this](bool on) {
+        _canvas->materials = on;
+        if (on)
+            _guide->setChecked(true);
+        _canvas->update();
+    });
+    _materials->setObjectName("paint3DMaterials");
     _spin = check("Spin", "Turn the model round (Space)", false, [this](bool on) { _canvas->setSpinning(on); });
 
     const auto key = [&](const QKeySequence& sequence, const std::function<void()>& run) {
@@ -74,6 +87,8 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     key(Qt::Key_BracketLeft, [this] { _size->setValue(static_cast<int>(_size->value() / 1.2)); });
     key(Qt::Key_BracketRight, [this] { _size->setValue(static_cast<int>(std::ceil(_size->value() * 1.2))); });
     key(Qt::Key_G, [this] { _guide->toggle(); });
+    key(QKeySequence(Qt::SHIFT | Qt::Key_G), [this] { _materials->toggle(); });
+    key(Qt::Key_T, [this] { _modelColor->toggle(); });
     key(Qt::Key_Space, [this] { _spin->toggle(); });
     key(Qt::Key_F, [this] { _canvas->focusOn(_canvas->mapFromGlobal(QPointF(QCursor::pos()))); });
     key(Qt::Key_Home, [this] { _canvas->fit(); });
@@ -107,6 +122,12 @@ void Paint3DWindow::undo()
         undoing();
     refresh();
     _canvas->update();
+}
+
+void Paint3DWindow::setMaterials(bool on)
+{
+    // Not through the box when it is so already: the guide may be hidden.
+    _materials->setChecked(on);
 }
 
 void Paint3DWindow::redo()

@@ -1,4 +1,5 @@
 #include "../../src/gui/paint3d_window.h"
+#include "../../src/gui/scene3d_picture.h"
 #include "village.h"
 
 #include <QAction>
@@ -278,6 +279,7 @@ int main(int argc, char** argv)
 {
     QApplication app(argc, argv);
     QApplication::setApplicationName("Painted 3D");
+    scene3d_picture::readImages();
     QString path;
     QString tryFolder;
     bool village = false;

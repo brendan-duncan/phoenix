@@ -374,13 +374,14 @@ between, so a save can replace it.
 
 A painted 3D scene ([src/edit/scene3d.h](../src/edit/scene3d.h)) is two package files and a layer that names them.
 
-- `bin/phoenix_scene3d_N.model` holds the guide models: points, triangles, objects and material colors, then an item for each model brought in, with its range of points and objects, where it stands until it is moved, and its rig when it is animated (nodes, skins, morph shapes and clips, as in glTF). Adding a model puts it after the others, so the triangles that dabs name keep their numbers.
+- `bin/phoenix_scene3d_N.model` holds the guide models: points, triangles, objects and material colors, then an item for each model brought in, with its range of points and objects, where it stands until it is moved, and its rig when it is animated (nodes, skins, morph shapes and clips, as in glTF), and last the texture files as they came, with each material's texture, each point's place on it and each point's own color. Adding a model puts it after the others, so the triangles that dabs name keep their numbers.
 - `bin/phoenix_scene3d_N.paint` holds the strokes. Each dab names a triangle and a place on it. Erased strokes are not written.
 - The layer has `phoenixScene3D="phoenix_scene3d_N"`, and `phoenixScene3DAir="#RRGGBB distance"` for haze. `phoenixScene3DFollow` names another 3D scene's layer on the same timeline whose camera it is seen through.
 - `phoenixScene3DItems` on the layer says where models stand and what they play, for those that were moved or changed. Models are separated by semicolons, each with 13 numbers: the item, x, y, z, turn, tilt, lean, scale, shown (0 or 1), clip (-1 for none), first frame (from 0), speed and loop (0 or 1).
+- `phoenixScene3DLook` on the layer is `materials` when the guide shows its own materials, or `drawn` when the models are in the movie too. Without it the guide is plain.
 - Each keyframe has `phoenixScene3DCamera` with eight numbers: the point looked at (x, y, z), distance, turn, rise, roll and vertical view angle.
 
-`encodeModel` and `encodePainting` in [src/paint3d/easel.cpp](../src/paint3d/easel.cpp) write the two files. Both begin with a mark that ends in a version digit, and are little-endian. Models of version 1 had no items and are still read. Loading drops the files of a scene no layer shows. The FLA and XFL writers leave out the files and the attributes (`Feature::phxOnly`).
+`encodeModel` and `encodePainting` in [src/paint3d/easel.cpp](../src/paint3d/easel.cpp) write the two files. Both begin with a mark that ends in a version digit, and are little-endian. Version 3 is written now. Models of version 1 had no items and of version 2 no textures, and both are still read. Loading drops the files of a scene no layer shows. The FLA and XFL writers leave out the files and the attributes (`Feature::phxOnly`).
 
 ## Compatibility
 

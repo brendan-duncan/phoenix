@@ -31,7 +31,9 @@ public:
     std::function<void(const char* what)> painted;
     std::function<void(const QString&)> say;
     painted3d::HandBrush brush;
+    /// Shows the model under the paint, and in its own colors.
     bool guide = true;
+    bool materials = false;
     /// The stage's width over its height, to mark what a camera takes in.
     double aspect = 0.0;
 

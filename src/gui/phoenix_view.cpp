@@ -5600,13 +5600,17 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     const double used = std::clamp(scale, 1.0 / std::min(stage.width(), stage.height()), most);
     const QSize size(std::max(1, qRound(stage.width() * used)), std::max(1, qRound(stage.height() * used)));
     painted3d::PictureOptions options;
-    options.guide = _scene3DGuides && !_exporting && !_movie && !_maskPass;
+    const fla::scene3d::ModelLook look = fla::scene3d::lookOf(layer);
+    if (look == fla::scene3d::ModelLook::Drawn)
+        options.guide = painted3d::Guide::Materials;
+    else if (_scene3DGuides && !_exporting && !_movie && !_maskPass)
+        options.guide = look == fla::scene3d::ModelLook::Materials ? painted3d::Guide::Materials : painted3d::Guide::Clay;
     options.fine = _exporting;
     const painted3d::RenderSettings air = fla::scene3d::airOf(layer);
     const double at = state.frame->index + state.offset + _subframe;
     const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), at);
     const painted3d::Pose pose = fla::scene3d::poseAt(layer, *scene->model, at, document->frameRate);
-    const QString how = QString("%1 %2 %3 %4 %5 %6").arg(options.guide).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
+    const QString how = QString("%1 %2 %3 %4 %5 %6").arg(static_cast<int>(options.guide)).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
                             .arg(air.haze.g).arg(air.haze.b);
 
     QImage image;

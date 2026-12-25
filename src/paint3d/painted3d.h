@@ -1,5 +1,6 @@
 #pragma once
 
+#include "image.h"
 #include "rig.h"
 #include "vec3.h"
 
@@ -17,13 +18,6 @@
 /// document keeps them is in edit/scene3d.h. Free of Qt.
 namespace painted3d {
 
-struct Color
-{
-    float r = 0.0f;
-    float g = 0.0f;
-    float b = 0.0f;
-};
-
 struct Bounds
 {
     Vec3 low{1e30, 1e30, 1e30};
@@ -38,6 +32,11 @@ struct Material
 {
     std::string name;
     Color color;
+    /// The picture on it, which its color tints, and how that goes on past
+    /// its edges: a place among the model's images, or -1.
+    int32_t image = -1;
+    Wrap across = Wrap::Repeat;
+    Wrap down = Wrap::Repeat;
 };
 
 /// One object of the model (a glTF node with a mesh): a range of triangles.
@@ -132,6 +131,12 @@ public:
     std::vector<Triangle> triangles;
     std::vector<Part> parts;
     std::vector<Material> materials;
+    /// The pictures on the materials, where each point lies on them (across
+    /// and down, 0 to 1), and a color of each point's own (red in the lowest
+    /// byte). Either of the last two is empty when no point has any.
+    std::vector<std::shared_ptr<const Image>> images;
+    std::vector<float> spots;
+    std::vector<uint32_t> tints;
     /// A model with none is given one of all there is.
     std::vector<Item> items;
 
@@ -160,6 +165,12 @@ public:
     /// turned away from the ray are looked through.
     Hit raycast(const Vec3& origin, const Vec3& direction, double least, double most, int part = -1, bool frontOnly = false) const;
     Vec3 normal(uint32_t triangle) const;
+    /// Which way each corner of a part's triangles faces, three to a
+    /// triangle, rounded where triangles share their points.
+    void facing(uint32_t part, std::vector<Vec3>& out) const;
+    /// The surface's own color at a place on a triangle, as an eye sees it
+    /// that has \a pixel units of the surface to a pixel.
+    Color colorAt(uint32_t triangle, double u, double v, double pixel = 0.0) const;
 
 private:
     struct Node
@@ -358,8 +369,18 @@ struct Picture
 
 /// The shapes drawn smooth-edged over nothing, or over \a paper.
 Picture rasterize(const std::vector<PaintedShape>& shapes, int width, int height, const Color* paper = nullptr);
-/// The guide itself, flat shaded, to compare with.
-Picture guidePicture(const Model& model, const Camera& camera);
+/// How the model itself is drawn, under the paint.
+enum class Guide
+{
+    None,
+    /// As clay, in the light of a lamp by the camera.
+    Clay,
+    /// In its own colors and pictures, in a soft light that stays put, and
+    /// in the air's haze.
+    Materials
+};
+/// The model itself, with alpha 0 where there is none of it.
+Picture guidePicture(const Model& model, const Camera& camera, Guide look = Guide::Clay, const RenderSettings& air = {});
 std::string toSvg(const std::vector<PaintedShape>& shapes, int width, int height);
 bool savePng(const Picture& picture, const std::string& path);
 

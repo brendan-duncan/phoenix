@@ -22,6 +22,14 @@ constexpr double kPi = 3.14159265358979323846;
 /// How many depths are kept across each pixel, to hide strokes by.
 constexpr int kDepthScale = 2;
 
+/// A share of light, as files give a color's, as the share of a screen's
+/// brightness that pictures and paint are in.
+float screenShare(double light)
+{
+    light = std::clamp(light, 0.0, 1.0);
+    return static_cast<float>(light <= 0.0031308 ? light * 12.92 : 1.055 * std::pow(light, 1.0 / 2.4) - 0.055);
+}
+
 double axis(const Vec3& v, int k)
 {
     return k == 0 ? v.x : k == 1 ? v.y : v.z;
@@ -379,6 +387,84 @@ double Model::stretch(uint32_t index) const
     return rest > 0.0 && now != rest ? std::min(std::sqrt(now / rest), 1e4) : 1.0;
 }
 
+void Model::facing(uint32_t index, std::vector<Vec3>& out) const
+{
+    const Part& part = parts[index];
+    out.resize(static_cast<size_t>(part.triangleCount) * 3);
+    if (out.empty())
+        return;
+    uint32_t low = UINT32_MAX;
+    uint32_t high = 0;
+    for (uint32_t t = part.firstTriangle; t < part.firstTriangle + part.triangleCount; ++t)
+        for (const uint32_t corner : {triangles[t].a, triangles[t].b, triangles[t].c})
+        {
+            low = std::min(low, corner);
+            high = std::max(high, corner);
+        }
+    std::vector<Vec3> sums(high - low + 1);
+    for (uint32_t t = part.firstTriangle; t < part.firstTriangle + part.triangleCount; ++t)
+    {
+        const Triangle& one = triangles[t];
+        // The other side of a double-sided one would cancel it out.
+        if (t > part.firstTriangle && one.a == triangles[t - 1].a && one.b == triangles[t - 1].c && one.c == triangles[t - 1].b)
+            continue;
+        const Vec3 face = cross(positions[one.b] - positions[one.a], positions[one.c] - positions[one.a]);
+        for (const uint32_t corner : {one.a, one.b, one.c})
+            sums[corner - low] = sums[corner - low] + face;
+    }
+    for (uint32_t k = 0; k < part.triangleCount; ++k)
+    {
+        const Triangle& one = triangles[part.firstTriangle + k];
+        const Vec3 flat = normal(part.firstTriangle + k);
+        const uint32_t corners[3] = {one.a, one.b, one.c};
+        for (int i = 0; i < 3; ++i)
+        {
+            const Vec3 sum = sums[corners[i] - low];
+            const double size = length(sum);
+            const Vec3 way = size > 1e-12 ? sum * (1.0 / size) : flat;
+            out[static_cast<size_t>(k) * 3 + i] = dot(way, flat) < 0.0 ? way * -1.0 : way;
+        }
+    }
+}
+
+Color Model::colorAt(uint32_t index, double u, double v, double pixel) const
+{
+    const Triangle& t = triangles[index];
+    const Material& material = materials[t.material];
+    Color color = material.color;
+    const double share[3] = {1.0 - u - v, u, v};
+    const uint32_t corners[3] = {t.a, t.b, t.c};
+    if (!tints.empty())
+    {
+        double sum[3] = {};
+        for (int i = 0; i < 3; ++i)
+            for (int k = 0; k < 3; ++k)
+                sum[k] += share[i] * (tints[corners[i]] >> (k * 8) & 255) / 255.0;
+        color = {color.r * static_cast<float>(sum[0]), color.g * static_cast<float>(sum[1]), color.b * static_cast<float>(sum[2])};
+    }
+    if (material.image >= 0 && !spots.empty() && !images[static_cast<size_t>(material.image)]->levels.empty())
+    {
+        const Image& image = *images[static_cast<size_t>(material.image)];
+        double at[2] = {};
+        for (int i = 0; i < 3; ++i)
+            for (int k = 0; k < 2; ++k)
+                at[k] += share[i] * spots[static_cast<size_t>(corners[i]) * 2 + k];
+        double level = 0.0;
+        if (pixel > 0.0)
+        {
+            // How many of its pixels go to one of the eye's.
+            const auto side = [&](uint32_t to, int k) { return static_cast<double>(spots[to * size_t(2) + k]) - spots[t.a * size_t(2) + k]; };
+            const double on = std::fabs(side(t.b, 0) * side(t.c, 1) - side(t.b, 1) * side(t.c, 0)) * image.levels[0].width
+                * image.levels[0].height;
+            const double area = length(cross(positions[t.b] - positions[t.a], positions[t.c] - positions[t.a]));
+            level = area > 0.0 && on > 0.0 ? std::log2(std::sqrt(on / area) * pixel) : 0.0;
+        }
+        const Color texel = image.at(at[0], at[1], material.across, material.down, level);
+        color = {color.r * texel.r, color.g * texel.g, color.b * texel.b};
+    }
+    return color;
+}
+
 size_t Model::itemOf(uint32_t part) const
 {
     for (size_t i = 0; i < items.size(); ++i)
@@ -426,7 +512,25 @@ Model joined(const Model& model, const Model& added, const Placement& home)
     const uint32_t parts = static_cast<uint32_t>(all.parts.size());
     const uint32_t materials = static_cast<uint32_t>(all.materials.size());
     all.positions.insert(all.positions.end(), added.atRest().begin(), added.atRest().end());
-    all.materials.insert(all.materials.end(), added.materials.begin(), added.materials.end());
+    const int32_t images = static_cast<int32_t>(model.images.size());
+    all.images = model.images;
+    all.images.insert(all.images.end(), added.images.begin(), added.images.end());
+    for (Material material : added.materials)
+    {
+        material.image += material.image >= 0 ? images : 0;
+        all.materials.push_back(std::move(material));
+    }
+    // A point that lies nowhere or has no color where others do.
+    const auto both = [&](auto& to, const auto& one, const auto& other, size_t each, auto none) {
+        if (one.empty() && other.empty())
+            return;
+        to = one;
+        to.resize(points * each, none);
+        to.insert(to.end(), other.begin(), other.end());
+        to.resize(all.positions.size() * each, none);
+    };
+    both(all.spots, model.spots, added.spots, 2, 0.0f);
+    both(all.tints, model.tints, added.tints, 1, UINT32_MAX);
     for (const Triangle& t : added.triangles)
         all.triangles.push_back({t.a + points, t.b + points, t.c + points, t.material + materials, t.part + parts});
     for (const Part& part : added.parts)
@@ -595,12 +699,34 @@ bool indexIn(const json::Value& value, size_t count, size_t& out)
     return true;
 }
 
+/// A file's name out of an address, where a space is %20.
+std::string plain(const std::string& uri)
+{
+    std::string out;
+    for (size_t i = 0; i < uri.size(); ++i)
+    {
+        const std::string code = uri[i] == '%' ? uri.substr(i + 1, 2) : std::string();
+        if (code.size() == 2 && code.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos)
+        {
+            out += static_cast<char>(std::stoi(code, nullptr, 16));
+            i += 2;
+        }
+        else
+        {
+            out += uri[i];
+        }
+    }
+    return out;
+}
+
 class GltfReader
 {
 public:
-    GltfReader(const json::Value& root, const std::vector<std::vector<uint8_t>>& buffers, Model& model)
+    GltfReader(const json::Value& root, const std::vector<std::vector<uint8_t>>& buffers, const std::filesystem::path& folder,
+        Model& model)
         : _root(root)
         , _buffers(buffers)
+        , _folder(folder)
         , _model(model)
     {}
 
@@ -633,6 +759,65 @@ public:
                 return false;
         }
         return true;
+    }
+
+    /// The picture on each material that has one. One that can't be read is
+    /// done without.
+    void takeImages()
+    {
+        std::vector<int32_t> taken(_root["images"].toArray().size(), -1);
+        std::vector<std::vector<uint8_t>> files;
+        for (size_t i = 0; i + 1 < _model.materials.size(); ++i)
+        {
+            size_t texture = 0;
+            size_t image = 0;
+            if (!indexIn(_root["materials"][i]["pbrMetallicRoughness"]["baseColorTexture"]["index"], _root["textures"].toArray().size(), texture))
+                continue;
+            const json::Value& given = _root["textures"][texture];
+            if (!indexIn(given["source"], taken.size(), image)
+                && !indexIn(given["extensions"]["EXT_texture_webp"]["source"], taken.size(), image))
+                continue;
+            if (taken[image] < 0)
+            {
+                const json::Value& from = _root["images"][image];
+                const std::string& uri = from["uri"].toString();
+                const size_t comma = uri.find("base64,");
+                std::vector<uint8_t> file;
+                size_t view = 0;
+                const uint8_t* data = nullptr;
+                size_t stride = 0;
+                if (uri.compare(0, 5, "data:") == 0 && comma != std::string::npos)
+                    file = fromBase64(uri, comma + 7);
+                else if (!uri.empty())
+                    readFile(_folder / std::filesystem::u8path(plain(uri)), file);
+                else if (indexIn(from["bufferView"], _root["bufferViews"].toArray().size(), view))
+                {
+                    const double size = _root["bufferViews"][view]["byteLength"].toNumber(0);
+                    if (size >= 1.0 && size < 1e9 && span(from["bufferView"], 0.0, static_cast<size_t>(size), 1, data, stride))
+                        file.assign(data, data + static_cast<size_t>(size));
+                }
+                if (file.empty())
+                    continue;
+                taken[image] = static_cast<int32_t>(files.size());
+                files.push_back(std::move(file));
+            }
+            Material& material = _model.materials[i];
+            material.image = taken[image];
+            size_t sampler = 0;
+            if (!indexIn(given["sampler"], _root["samplers"].toArray().size(), sampler))
+                continue;
+            const auto wrap = [&](const char* name) {
+                const int how = _root["samplers"][sampler][name].toInt(10497);
+                return how == 33071 ? Wrap::Clamp : how == 33648 ? Wrap::Mirror : Wrap::Repeat;
+            };
+            material.across = wrap("wrapS");
+            material.down = wrap("wrapT");
+        }
+        _model.images.resize(files.size());
+        fla::parallelFor(files.size(), 1, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i)
+                _model.images[i] = readImage(std::move(files[i]));
+        });
     }
 
     /// Puts the points where they are in the world, once every node is known,
@@ -678,6 +863,10 @@ public:
             item.rig = std::make_shared<const Rig>(std::move(_rig));
         }
         _model.items = {item};
+        if (std::all_of(_model.tints.begin(), _model.tints.end(), [](uint32_t tint) { return tint == UINT32_MAX; }))
+            _model.tints.clear();
+        if (_model.images.empty())
+            _model.spots.clear();
     }
 
 private:
@@ -849,6 +1038,7 @@ private:
             }
             _rig.points.insert(_rig.points.end(), points.begin(), points.end());
             takePulls(primitive["attributes"], count);
+            takeColors(primitive, count);
             takeShapes(primitive["targets"], count, base - body.first, body);
             size_t material = 0;
             if (!indexIn(primitive["material"], _model.materials.size() - 1, material))
@@ -885,8 +1075,62 @@ private:
             _rig.points.resize(static_cast<size_t>(body.first) * 3);
             _rig.joints.resize(static_cast<size_t>(body.first) * 4);
             _rig.pulls.resize(static_cast<size_t>(body.first) * 4);
+            _model.spots.resize(static_cast<size_t>(body.first) * 2);
+            _model.tints.resize(body.first);
         }
         return true;
+    }
+
+    /// Where a primitive's points lie on its material's picture, and the
+    /// colors they have of their own.
+    void takeColors(const json::Value& primitive, size_t count)
+    {
+        size_t material = 0;
+        std::vector<float> spots;
+        if (indexIn(primitive["material"], _model.materials.size() - 1, material) && _model.materials[material].image >= 0)
+        {
+            const json::Value& texture = _root["materials"][material]["pbrMetallicRoughness"]["baseColorTexture"];
+            const json::Value& moved = texture["extensions"]["KHR_texture_transform"];
+            const int set = moved["texCoord"].isNumber() ? moved["texCoord"].toInt() : texture["texCoord"].toInt(0);
+            if (numbers(primitive["attributes"]["TEXCOORD_" + std::to_string(set)], 2, spots) && spots.size() == count * 2
+                && moved.isObject())
+            {
+                const double turn = moved["rotation"].toNumber(0);
+                const double wide = moved["scale"][size_t(0)].toNumber(1);
+                const double high = moved["scale"][1].toNumber(1);
+                for (size_t i = 0; i < count; ++i)
+                {
+                    const double x = spots[i * 2] * wide;
+                    const double y = spots[i * 2 + 1] * high;
+                    spots[i * 2] = static_cast<float>(x * std::cos(turn) + y * std::sin(turn) + moved["offset"][size_t(0)].toNumber(0));
+                    spots[i * 2 + 1] = static_cast<float>(y * std::cos(turn) - x * std::sin(turn) + moved["offset"][1].toNumber(0));
+                }
+            }
+            for (float& spot : spots)
+                spot = std::isfinite(spot) ? spot : 0.0f;
+        }
+        spots.resize(count * 2, 0.0f);
+        _model.spots.insert(_model.spots.end(), spots.begin(), spots.end());
+
+        std::vector<float> tints;
+        size_t each = 3;
+        if (!numbers(primitive["attributes"]["COLOR_0"], 3, tints, true))
+        {
+            each = 4;
+            numbers(primitive["attributes"]["COLOR_0"], 4, tints, true);
+        }
+        for (size_t i = 0; i < count; ++i)
+        {
+            uint32_t tint = UINT32_MAX;
+            if (tints.size() == count * each)
+            {
+                tint = 0xff000000u;
+                for (size_t k = 0; k < 3; ++k)
+                    tint |= static_cast<uint32_t>(screenShare(std::isfinite(tints[i * each + k]) ? tints[i * each + k] : 1.0) * 255.0f + 0.5f)
+                        << (k * 8);
+            }
+            _model.tints.push_back(tint);
+        }
     }
 
     /// The joints that pull each of a primitive's points: none when it
@@ -1006,6 +1250,7 @@ private:
 
     const json::Value& _root;
     const std::vector<std::vector<uint8_t>>& _buffers;
+    const std::filesystem::path _folder;
     Model& _model;
     Rig _rig;
     /// The place in the rig of each of the file's nodes, or -1.
@@ -1070,7 +1315,7 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
             bytes = embedded;
         else if (uri.compare(0, 5, "data:") == 0 && comma != std::string::npos)
             bytes = fromBase64(uri, comma + 7);
-        else if (!readFile(std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(uri), bytes))
+        else if (!readFile(std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(plain(uri)), bytes))
         {
             error = "The model's data can't be opened: " + uri;
             return false;
@@ -1081,12 +1326,13 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
     {
         const json::Value& c = material["pbrMetallicRoughness"]["baseColorFactor"];
         model.materials.push_back({material["name"].toString(),
-            {static_cast<float>(c[size_t(0)].toNumber(1)), static_cast<float>(c[1].toNumber(1)), static_cast<float>(c[2].toNumber(1))}});
+            {screenShare(c[size_t(0)].toNumber(1)), screenShare(c[1].toNumber(1)), screenShare(c[2].toNumber(1))}});
     }
     // For triangles with no material.
     model.materials.push_back({"", {0.7f, 0.7f, 0.7f}});
 
-    GltfReader reader(root, buffers, model);
+    GltfReader reader(root, buffers, std::filesystem::u8path(path).parent_path(), model);
+    reader.takeImages();
     size_t scene = 0;
     if (!indexIn(root["scene"], root["scenes"].toArray().size(), scene))
         scene = 0;
@@ -1905,7 +2151,7 @@ int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, cons
     return -1;
 }
 
-Picture guidePicture(const Model& model, const Camera& camera)
+Picture guidePicture(const Model& model, const Camera& camera, Guide look, const RenderSettings& air)
 {
     Picture picture;
     picture.width = camera.width;
@@ -1920,18 +2166,51 @@ Picture guidePicture(const Model& model, const Camera& camera)
         }
     });
     picture.rgba.assign(depths.size() * 4, 0);
+    // Both looks as gpu_painter.wgsl.h has them.
+    const Lens lens(camera);
+    const Vec3 lamp = normalized({0.35, 0.6, 0.75});
     const Vec3 light = normalized({0.7, 0.8, 0.4});
-    for (size_t i = 0; i < faces.size(); ++i)
-    {
-        if (!faces[i])
-            continue;
-        const Color c = shade(model.materials[model.triangles[faces[i] - 1].material].color,
-            0.55 + 0.45 * std::max(0.0, dot(model.normal(faces[i] - 1), light)));
-        picture.rgba[i * 4] = static_cast<uint8_t>(c.r * 255.0f);
-        picture.rgba[i * 4 + 1] = static_cast<uint8_t>(c.g * 255.0f);
-        picture.rgba[i * 4 + 2] = static_cast<uint8_t>(c.b * 255.0f);
-        picture.rgba[i * 4 + 3] = 255;
-    }
+    std::vector<std::vector<Vec3>> facing(look == Guide::Materials ? model.parts.size() : 0);
+    fla::parallelFor(facing.size(), 1, [&](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i)
+            model.facing(static_cast<uint32_t>(i), facing[i]);
+    });
+    fla::parallelRows(camera.height, camera.width, [&](int y) {
+        for (int x = 0; x < camera.width; ++x)
+        {
+            const size_t i = static_cast<size_t>(y) * camera.width + x;
+            if (!faces[i])
+                continue;
+            const uint32_t face = faces[i] - 1;
+            Color color{0.80f, 0.78f, 0.75f};
+            if (look == Guide::Materials)
+            {
+                const Triangle& t = model.triangles[face];
+                const double depth = 1.0 / depths[i];
+                const Vec3 ab = model.positions[t.b] - model.positions[t.a];
+                const Vec3 ac = model.positions[t.c] - model.positions[t.a];
+                const Vec3 at = lens.eye + lens.ray(x + 0.5, y + 0.5) * depth - model.positions[t.a];
+                const Vec3 square = cross(ab, ac);
+                const double whole = dot(square, square);
+                const double u = whole > 0.0 ? std::clamp(dot(cross(at, ac), square) / whole, 0.0, 1.0) : 0.0;
+                const double v = whole > 0.0 ? std::clamp(dot(cross(ab, at), square) / whole, 0.0, 1.0 - u) : 0.0;
+                const size_t corner = static_cast<size_t>(face - model.parts[t.part].firstTriangle) * 3;
+                const std::vector<Vec3>& ways = facing[t.part];
+                const Vec3 way = normalized(ways[corner] * (1.0 - u - v) + ways[corner + 1] * u + ways[corner + 2] * v);
+                color = shade(model.colorAt(face, u, v, depth / lens.focal), 0.9 + 0.1 * dot(way, light));
+                if (air.hazeHalf > 0.0)
+                    color = blend(color, air.haze, 1.0 - std::pow(0.5, depth / air.hazeHalf));
+            }
+            else
+            {
+                color = shade(color, 0.35 + 0.6 * std::fabs(dot(lens.turned(model.normal(face)), lamp)));
+            }
+            picture.rgba[i * 4] = static_cast<uint8_t>(color.r * 255.0f + 0.5f);
+            picture.rgba[i * 4 + 1] = static_cast<uint8_t>(color.g * 255.0f + 0.5f);
+            picture.rgba[i * 4 + 2] = static_cast<uint8_t>(color.b * 255.0f + 0.5f);
+            picture.rgba[i * 4 + 3] = 255;
+        }
+    });
     return picture;
 }
 

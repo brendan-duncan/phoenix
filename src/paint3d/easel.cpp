@@ -1,5 +1,7 @@
 #include "easel.h"
 
+#include "../util/parallel.h"
+
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -12,7 +14,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr char kMark[8] = {'P', 'A', 'I', 'N', 'T', '3', 'D', '1'};
-constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '2'};
+constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '3'};
 
 Vec3 rayAt(const Camera& camera, double x, double y)
 {
@@ -317,9 +319,40 @@ bool Painting::begin(const Camera& view, const HandBrush& brush, const fla::Brus
     _start = _strokes->size();
     _view = view;
     _brush = brush;
+    if (brush.modelColor)
+        _brush.color = colorUnder(view, sample, brush.size);
     _pen = {sample};
     repaint();
     return true;
+}
+
+/// The model's color under the middle of a brush about to paint: a small
+/// spot of it, as one point of a picture could be a speck.
+Color Painting::colorUnder(const Camera& view, const fla::BrushSample& sample, double size) const
+{
+    constexpr int kPoints = 32;
+    const double radius = size * 0.12;
+    double sum[3] = {};
+    int found = 0;
+    for (int i = 0; i < kPoints; ++i)
+    {
+        const double out = radius * std::sqrt(static_cast<double>(i) / kPoints);
+        const double x = sample.x + out * std::cos(i * 2.399963);
+        const double y = sample.y + out * std::sin(i * 2.399963);
+        const Hit hit = _model->raycast(view.eye, rayAt(view, x, y), view.nearest, 1e6, -1, true);
+        if (!hit.found || _model->triangles[hit.triangle].part != _model->triangles[_touched.triangle].part)
+            continue;
+        const double pixel = hit.distance * std::tan(view.fov * kPi / 360.0) / (view.height * 0.5);
+        const Color color = _model->colorAt(hit.triangle, hit.u, hit.v, pixel * std::max(radius * 0.3, 1.0));
+        sum[0] += color.r;
+        sum[1] += color.g;
+        sum[2] += color.b;
+        ++found;
+    }
+    // The first is right where it touched.
+    if (found == 0)
+        return _model->colorAt(_touched.triangle, _touched.u, _touched.v);
+    return {static_cast<float>(sum[0] / found), static_cast<float>(sum[1] / found), static_cast<float>(sum[2] / found)};
 }
 
 void Painting::extend(const fla::BrushSample& sample)
@@ -430,7 +463,7 @@ bool Painting::colorAt(const Camera& view, double x, double y, Color& color) con
     }
     const Hit hit = _model->raycast(view.eye, rayAt(view, x, y), view.nearest, 1e6, -1, true);
     if (hit.found)
-        color = _model->materials[_model->triangles[hit.triangle].material].color;
+        color = _model->colorAt(hit.triangle, hit.u, hit.v);
     return hit.found;
 }
 
@@ -618,6 +651,18 @@ std::string encodeModel(const Model& model)
         if (item.rig)
             putRig(out, *item.rig);
     }
+    // What is on its surface.
+    put(out, static_cast<uint32_t>(model.images.size()));
+    for (const auto& image : model.images)
+        putAll(out, image->file);
+    for (const Material& material : model.materials)
+    {
+        put(out, material.image);
+        put(out, material.across);
+        put(out, material.down);
+    }
+    putAll(out, model.spots);
+    putAll(out, model.tints);
     return out;
 }
 
@@ -627,8 +672,9 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
     char mark[8];
     for (char& c : mark)
         c = reader.take<char>();
-    // Version 1 had one item that stood still.
-    const bool several = mark[7] == kModelMark[7];
+    // Version 1 had one item that stood still, and 2 no pictures.
+    const bool pictured = mark[7] == kModelMark[7];
+    const bool several = pictured || mark[7] == '2';
     bool sound = reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && (several || mark[7] == '1');
     const uint32_t points = reader.take<uint32_t>();
     const uint32_t triangles = reader.take<uint32_t>();
@@ -738,6 +784,30 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
     }
     if (several && (items == 0 || nextPart != parts || nextPoint != points))
         sound = false;
+    if (sound && reader.good && pictured)
+    {
+        std::vector<std::vector<uint8_t>> files(takeCount(reader, 4));
+        for (std::vector<uint8_t>& file : files)
+            takeAll(reader, file);
+        for (Material& material : read.materials)
+        {
+            material.image = reader.take<int32_t>();
+            material.across = reader.take<Wrap>();
+            material.down = reader.take<Wrap>();
+            sound = sound && material.image >= -1 && material.image < static_cast<int32_t>(files.size()) && material.across <= Wrap::Mirror
+                && material.down <= Wrap::Mirror;
+        }
+        takeAll(reader, read.spots);
+        takeAll(reader, read.tints);
+        sound = sound && reader.good && (read.spots.empty() || read.spots.size() == size_t(points) * 2)
+            && (read.tints.empty() || read.tints.size() == points)
+            && std::all_of(read.spots.begin(), read.spots.end(), [](float v) { return std::isfinite(v); });
+        read.images.resize(sound ? files.size() : 0);
+        fla::parallelFor(read.images.size(), 1, [&](size_t from, size_t to) {
+            for (size_t i = from; i < to; ++i)
+                read.images[i] = readImage(std::move(files[i]));
+        });
+    }
     if (!sound || !reader.good || triangles == 0)
     {
         error = "The 3D model is damaged.";
