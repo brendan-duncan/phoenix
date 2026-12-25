@@ -4,6 +4,9 @@
 #include "../src/data/fla_document.h"
 #include "../src/data/frame.h"
 #include "../src/data/layer.h"
+#include "../src/data/symbol.h"
+#include "../src/data/symbol_instance.h"
+#include "../src/data/symbol_list.h"
 #include "../src/data/timeline.h"
 #include "../src/data/video_instance.h"
 #include "../src/edit/command_stack.h"
@@ -154,6 +157,25 @@ public:
             piece.matrix.tx = video->transform.tx;
             pieces.push_back(piece);
         }
+        return pieces;
+    }
+};
+
+/// The same, and a button on a layer as a piece for the movie to place.
+class ButtonDrawer : public VideoDrawer
+{
+public:
+    std::vector<fla::swfmovie::Piece> layerFrame(const fla::Layer& layer, int frame, swf::Writer& writer) override
+    {
+        std::vector<fla::swfmovie::Piece> pieces = VideoDrawer::layerFrame(layer, frame, writer);
+        for (const fla::Element* element : layer.frames.empty() ? std::vector<fla::Element*>() : layer.frames[0]->elements)
+            if (element->elementType() == fla::Element::Type::SymbolInstance)
+            {
+                fla::swfmovie::Piece piece;
+                piece.element = 0;
+                piece.instance = static_cast<const fla::SymbolInstance*>(element);
+                pieces.push_back(piece);
+            }
         return pieces;
     }
 };
@@ -447,4 +469,82 @@ TEST(an_html5_page_plays_a_video_in_step_with_its_timeline)
     const std::string bare = fla::html5::content(*document->document, none, fla::html5::Options(), &notes);
     CHECK(bare.find("\"t\":\"v\"") == std::string::npos && bare.find("\"videos\"") == std::string::npos);
     CHECK(notes.size() == 1);
+}
+
+TEST(an_swf_button_holds_a_video_on_the_frame_each_state_shows)
+{
+    // A button whose four states are one span holding a video: each state
+    // shows the frame of the video it is on.
+    std::unique_ptr<fla::FLADocument> document = documentWithVideo(4);
+    CHECK(document != nullptr);
+    if (!document)
+        return;
+    fla::Document& data = *document->document;
+    fla::Layer* stage = data.timelines[0]->layers[0];
+    fla::Frame* frame = stage->frames[0];
+    fla::Element* video = frame->elements[0];
+    frame->elements.clear();
+    frame->duration = 1;
+
+    std::unique_ptr<fla::Symbol> owned(new fla::Symbol(nullptr));
+    fla::Symbol* symbol = owned.get();
+    symbol->name = "Play";
+    symbol->symbolType = fla::SymbolType::Button;
+    auto* timeline = new fla::Timeline(symbol);
+    auto* layer = new fla::Layer(timeline);
+    auto* states = new fla::Frame(layer);
+    states->index = 0;
+    states->duration = 4;
+    video->parent = states;
+    states->elements.push_back(video);
+    layer->frames.push_back(states);
+    timeline->layers.push_back(layer);
+    symbol->timelines.push_back(timeline);
+    auto* instance = new fla::SymbolInstance(frame);
+    instance->libraryItemName = symbol->name;
+    instance->symbol = symbol;
+    instance->symbolType = fla::SymbolType::Button;
+    frame->elements.push_back(instance);
+
+    swf::VideoStream stream;
+    stream.width = 320;
+    stream.height = 180;
+    stream.frames = {{1}, {2}, {3}, {4}};
+    fla::swfmovie::Options options;
+    options.video = [&](const std::string&) { return &stream; };
+    swf::Writer writer(640, 360, 24.0, swf::Color{255, 255, 255, 255});
+    ButtonDrawer drawer;
+    fla::swfmovie::Movie movie(data, writer, drawer, options);
+    movie.write();
+    CHECK(movie.problems().empty());
+    // A clip for each state: the pictures up to its frame, then the stream
+    // placed at that frame.
+    std::vector<std::vector<int>> clips;
+    int streams = 0, buttons = 0;
+    for (const auto& [code, body] : swfTags(writer.finish(false)))
+    {
+        streams += code == 60;
+        buttons += code == 34;
+        CHECK(code != 61);
+        if (code != 39)
+            continue;
+        std::vector<int> pictures;
+        int ratio = -1;
+        std::vector<uint8_t> inner(8, 0);
+        inner.push_back(0);
+        inner.insert(inner.end(), 4, 0);
+        inner.insert(inner.end(), body.begin() + 4, body.end());
+        for (const auto& [innerCode, innerBody] : swfTags(inner))
+        {
+            if (innerCode == 61)
+                pictures.push_back(innerBody[2]);
+            if (innerCode == 26 && (innerBody[0] & 0x10))
+                ratio = innerBody[innerBody.size() - 2];
+        }
+        CHECK(!pictures.empty() && ratio == pictures.back() && static_cast<int>(pictures.size()) == ratio + 1);
+        clips.push_back(pictures);
+    }
+    CHECK(streams == 1);
+    CHECK(buttons == 1);
+    CHECK(clips.size() == 4);
 }

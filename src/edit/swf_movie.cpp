@@ -717,6 +717,8 @@ struct Movie::State
     /// in), and the streams by their ids.
     std::map<std::string, int> videos;
     std::map<int, const swf::VideoStream*> videoStreams;
+    /// A video held on a frame (see holdVideo), by its stream and the frame.
+    std::map<std::pair<int, int>, int> heldVideos;
     std::map<std::string, int> fonts;
     std::map<const StaticText*, int> fields;
     std::map<std::string, std::vector<uint8_t>> clipActionsByScript;
@@ -1369,9 +1371,11 @@ struct Movie::State
             // with a mask is a clip of its own, its masks clipping in it.
             for (int state = 0; state < 4; ++state)
             {
-                const std::map<int, Shown> now = shownOn(*timeline, captured, bands, state, false, -1);
+                std::map<int, Shown> now = shownOn(*timeline, captured, bands, state, false, -1);
                 if (now.empty())
                     continue;
+                for (auto& [depth, shown] : now)
+                    holdVideo(shown);
                 std::ostringstream key;
                 key.precision(6);
                 for (const auto& [depth, shown] : now)
@@ -1402,8 +1406,9 @@ struct Movie::State
         }
         else
             for (int state = 0; state < 4; ++state)
-                for (const auto& [depth, shown] : shownOn(*timeline, captured, bands, state, false, -1))
+                for (auto& [depth, shown] : shownOn(*timeline, captured, bands, state, false, -1))
                 {
+                    holdVideo(shown);
                     swf::ButtonRecord record;
                     record.states = 1 << state;
                     record.character = shown.character;
@@ -1785,6 +1790,35 @@ struct Movie::State
         else if (!options.video || stream)
             problem("The video " + name + " is left out");
         return id;
+    }
+
+    /// A video held on the frame \a shown shows, for where no timeline can
+    /// give its pictures (a button's states): in place of the stream, a clip
+    /// of one frame that has the pictures up to that one and the stream at
+    /// it. Anything else is left as it is.
+    void holdVideo(Shown& shown)
+    {
+        const auto stream = shown.ratio < 0 ? videoStreams.end() : videoStreams.find(shown.character);
+        if (stream == videoStreams.end())
+            return;
+        int& held = heldVideos[{shown.character, shown.ratio}];
+        if (!held)
+        {
+            swf::Sprite sprite;
+            Out out;
+            out.sprite = &sprite;
+            std::map<int, int> given;
+            giveVideo(out, shown, given);
+            swf::Placement p;
+            p.depth = 1;
+            p.character = shown.character;
+            p.ratio = shown.ratio;
+            sprite.place(p);
+            sprite.showFrame();
+            held = writer.defineSprite(sprite);
+        }
+        shown.character = held;
+        shown.ratio = -1;
     }
 
     /// The pictures of the video \a shown shows, up to the frame it is at,

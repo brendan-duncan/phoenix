@@ -156,7 +156,8 @@ struct Options
     /// The library video \a name as the movie holds it, or null when it
     /// cannot go in; asked for once a video. The stream is defined the
     /// first time the video is placed, and each timeline it is on gives its
-    /// pictures frame by frame. Without it, the movie has no videos.
+    /// pictures frame by frame; a button's state holds the frame it shows,
+    /// in a clip of one frame. Without it, the movie has no videos.
     std::function<const swf::VideoStream*(const std::string& name)> video;
 };
 
