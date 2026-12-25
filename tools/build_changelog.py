@@ -28,13 +28,14 @@ HEAD = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>What's new · Phoenix User Guide</title>
+<title>What's new · Phoenix Animate Guide</title>
 <meta name="description" content="What changed in each release of Phoenix, newest first.">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="Phoenix">
-<meta property="og:title" content="What's new · Phoenix User Guide">
+<meta property="og:site_name" content="Phoenix Animate">
+<meta property="og:title" content="What's new · Phoenix Animate Guide">
 <meta property="og:description" content="What changed in each release of Phoenix, newest first.">
 <meta property="og:url" content="https://phoenixanimate.com/changelog.html">
+<link rel="canonical" href="https://phoenixanimate.com/changelog.html">
 <meta property="og:image" content="https://phoenixanimate.com/assets/shots/hero.webp">
 <meta property="og:image:type" content="image/webp">
 <meta property="og:image:width" content="1704">

@@ -23,17 +23,23 @@ The schema of the .phx format, docs/phoenix_format.proto, goes up with it,
 for website/phx-format.html to link to. So does the site analytics client,
 analytics/phoenix_analytics.js, as assets/analytics.js, stamped with the commit it was deployed from. The
 collector it reports to is deployed separately by tools/deploy_analytics.py.
+
+Search engines get sitemap.xml and robots.txt, made here from the pages going
+up: each page is listed under the address its rel="canonical" link gives, with
+the date of its last commit.
 """
 
 import argparse
 import configparser
 import io
+import re
 import shlex
 import subprocess
 import sys
 import tarfile
 import time
 from pathlib import Path
+from xml.sax.saxutils import escape
 
 import deploy_files
 
@@ -102,6 +108,49 @@ def analytics_client():
     return stamped.encode("utf-8")
 
 
+def last_changes():
+    """Each tracked page's last commit date, by path under website/."""
+    try:
+        log = subprocess.run(["git", "log", "--format=#%cs", "--name-only", "--", "website/*.html"], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    dates, day = {}, ""
+    for line in log.splitlines():
+        if line.startswith("#"):
+            day = line[1:]
+        elif line.startswith("website/"):
+            dates.setdefault(line[len("website/"):], day)
+    return dates
+
+
+def sitemap(files):
+    """sitemap.xml and robots.txt for the pages in `files`, as archive
+    entries. A page is listed under its canonical address; one without a
+    canonical link, or marked noindex, is left out."""
+    dates = last_changes()
+    entries, home = [], ""
+    for path in files:
+        if path.suffix != ".html" or path.parent != SITE:
+            continue
+        text = path.read_text(encoding="utf-8")
+        found = re.search(r'<link rel="canonical" href="([^"]+)">', text)
+        if not found or re.search(r'<meta name="robots" content="[^"]*noindex', text):
+            continue
+        if path.name == "index.html":
+            home = found.group(1)
+        day = dates.get(path.name)
+        lastmod = f"<lastmod>{day}</lastmod>" if day else ""
+        entries.append(f"  <url><loc>{escape(found.group(1))}</loc>{lastmod}</url>\n")
+    if not home:
+        sys.exit("website/index.html has no canonical link to build the sitemap from.")
+    xml = ('<?xml version="1.0" encoding="UTF-8"?>\n'
+           '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+           + "".join(sorted(entries)) + "</urlset>\n")
+    robots = f"User-agent: *\nAllow: /\n\nSitemap: {home.rstrip('/')}/sitemap.xml\n"
+    return {"sitemap.xml": xml.encode("utf-8"), "robots.txt": robots.encode("utf-8")}
+
+
 def make_archive(files, extra):
     """The site as a .tgz in memory, readable by the web server whoever
     unpacks it. `extra` maps more archive paths to their contents."""
@@ -152,14 +201,15 @@ def main():
         sys.exit("Refusing to deploy without a website index.")
     for path in (ANALYTICS_CLIENT, PROTO):
         deploy_files.check_path(path)
-    extra = {ANALYTICS_PATH: analytics_client(), PROTO_PATH: PROTO.read_bytes()}
-    print(f"{len(files)} files from {SITE}, {ANALYTICS_PATH} and {PROTO_PATH} -> "
+    extra = {ANALYTICS_PATH: analytics_client(), PROTO_PATH: PROTO.read_bytes(), **sitemap(files)}
+    print(f"{len(files)} files from {SITE}, {ANALYTICS_PATH}, {PROTO_PATH}, sitemap.xml and robots.txt -> "
           f"{config['user']}@{config['host']}:{config['dir']}")
     if args.dry_run:
         for path in files:
             print("  " + path.relative_to(SITE).as_posix())
         print(f"  {ANALYTICS_PATH} (from {ANALYTICS_CLIENT.relative_to(ROOT).as_posix()})")
         print(f"  {PROTO_PATH} (from {PROTO.relative_to(ROOT).as_posix()})")
+        print("  sitemap.xml and robots.txt (made from the pages)")
         return
 
     archive = make_archive(files, extra)
