@@ -3,6 +3,7 @@
 #include "../util/parallel.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace painted3d {
 
@@ -201,6 +202,132 @@ void Rig::pose(const std::vector<Playing>& playing, Vec3* out) const
             }
         });
     }
+}
+
+std::optional<Rig::Steps> Rig::steps(int first, int second) const
+{
+    const std::lock_guard<std::mutex> lock(_known.mutex);
+    const auto found = _known.of.find({first, second});
+    if (found != _known.of.end())
+        return found->second;
+    return _known.of[{first, second}] = compared(first, second);
+}
+
+std::optional<Rig::Steps> Rig::compared(int first, int second) const
+{
+    // The joints' ways round a clip, each about its own middle and all
+    // about the body's, so that neither where a clip goes nor how the body
+    // bobs is counted. What swings furthest counts most: hands and feet.
+    std::vector<uint32_t> which;
+    for (const Skin& skin : skins)
+        which.insert(which.end(), skin.joints.begin(), skin.joints.end());
+    std::sort(which.begin(), which.end());
+    which.erase(std::unique(which.begin(), which.end()), which.end());
+    if (which.empty())
+        for (uint32_t i = 0; i < nodes.size(); ++i)
+            which.push_back(i);
+    const size_t wide = which.size();
+    using Ways = std::vector<Vec3>;
+    constexpr size_t kMoments = 120;
+    const auto waysOf = [&](int clip) {
+        Ways ways;
+        if (clip < 0 || static_cast<size_t>(clip) >= clips.size() || !(clips[static_cast<size_t>(clip)].length > 0.0) || wide == 0)
+            return ways;
+        double all = 0.0;
+        for (size_t k = 0; k <= kMoments; ++k)
+        {
+            const std::vector<Matrix> at = places(stance(clip, clips[static_cast<size_t>(clip)].length * k / kMoments).nodes);
+            Vec3 middle;
+            for (const uint32_t node : which)
+            {
+                ways.push_back(at[node].map({}));
+                middle = middle + ways.back() * (1.0 / wide);
+            }
+            for (size_t j = ways.size() - wide; j < ways.size(); ++j)
+            {
+                ways[j] = ways[j] - middle;
+                all += dot(ways[j], ways[j]);
+            }
+        }
+        double moving = 0.0;
+        for (size_t j = 0; j < wide; ++j)
+        {
+            const Vec3 gone = ways[kMoments * wide + j] - ways[j];
+            Vec3 middle;
+            for (size_t k = 0; k < kMoments; ++k)
+            {
+                Vec3& p = ways[k * wide + j];
+                p = p - gone * (static_cast<double>(k) / kMoments);
+                middle = middle + p * (1.0 / kMoments);
+            }
+            for (size_t k = 0; k < kMoments; ++k)
+            {
+                ways[k * wide + j] = ways[k * wide + j] - middle;
+                moving += dot(ways[k * wide + j], ways[k * wide + j]);
+            }
+        }
+        ways.resize(kMoments * wide);
+        if (!(moving > all * 1e-8))
+            ways.clear();
+        return ways;
+    };
+    /// How alike two are with the second so many moments on.
+    const auto alike = [&](const Ways& a, const Ways& b, size_t on) {
+        const size_t moments = a.size() / wide;
+        double both = 0.0;
+        double ofA = 0.0;
+        double ofB = 0.0;
+        for (size_t k = 0; k < moments; ++k)
+            for (size_t j = 0; j < wide; ++j)
+            {
+                const Vec3& p = a[k * wide + j];
+                const Vec3& q = b[(k + on) % moments * wide + j];
+                both += dot(p, q);
+                ofA += dot(p, p);
+                ofB += dot(q, q);
+            }
+        return ofA > 0.0 && ofB > 0.0 ? both / std::sqrt(ofA * ofB) : 0.0;
+    };
+    // A clip of several strides is much the same one stride on.
+    const auto stridesIn = [&](const Ways& ways) {
+        for (const size_t strides : {8, 6, 5, 4, 3, 2})
+            if (alike(ways, ways, kMoments / strides) > 0.85)
+                return strides;
+        return size_t{1};
+    };
+    // One stride, the middle of all there are.
+    const auto strideOf = [&](const Ways& ways, size_t strides) {
+        Ways one(ways.size());
+        for (size_t k = 0; k < kMoments; ++k)
+            for (size_t s = 0; s < strides; ++s)
+            {
+                const double at = static_cast<double>(k + s * kMoments) / strides;
+                const size_t low = static_cast<size_t>(at);
+                const double part = at - low;
+                for (size_t j = 0; j < wide; ++j)
+                    one[k * wide + j] = one[k * wide + j]
+                        + (ways[low % kMoments * wide + j] * (1.0 - part) + ways[(low + 1) % kMoments * wide + j] * part) * (1.0 / strides);
+            }
+        return one;
+    };
+    const Ways a = waysOf(first);
+    const Ways b = waysOf(second);
+    if (a.empty() || b.empty())
+        return std::nullopt;
+    const size_t inA = stridesIn(a);
+    const size_t inB = stridesIn(b);
+    const Ways strideA = strideOf(a, inA);
+    const Ways strideB = strideOf(b, inB);
+    std::vector<double> likeness(kMoments);
+    for (size_t on = 0; on < kMoments; ++on)
+        likeness[on] = alike(strideA, strideB, on);
+    const size_t best = static_cast<size_t>(std::max_element(likeness.begin(), likeness.end()) - likeness.begin());
+    // Between two moments, where a curve through three of them is highest.
+    const double low = likeness[(best + kMoments - 1) % kMoments];
+    const double high = likeness[(best + 1) % kMoments];
+    const double bend = low - 2.0 * likeness[best] + high;
+    const double more = bend < 0.0 ? std::clamp(0.5 * (low - high) / bend, -0.5, 0.5) : 0.0;
+    return Steps{static_cast<double>(inA), static_cast<double>(inB), (best + more) / kMoments, likeness[best]};
 }
 
 double Rig::handedness(const Body& body) const

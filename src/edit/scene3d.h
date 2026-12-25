@@ -131,6 +131,13 @@ bool modelKeyOf(const Frame& frame, size_t item, ModelKey& key);
 const Frame* modelKeyBefore(const Layer& layer, size_t item, double frame);
 /// Whether \a item begins to play something else on a keyframe.
 bool clipSwitched(const Frame& frame, size_t item);
+/// Whether the steps of what \a item plays on \a frame can fall in with
+/// those of what it played before: both go round, the same way, and are alike
+/// enough, as a walk and a run are and a walk and a stand are not. When it is
+/// also asked to (Placement::inStep), what it plays begins at the step the
+/// other is at, whatever its start, and while one goes over into the other
+/// the two keep step, at a pace that goes over as well.
+bool canKeepStep(const Layer& layer, const painted3d::Model& model, size_t item, double frame);
 /// The keyframe since which it plays what it does on \a frame, or null when
 /// that is what the layer says.
 const Frame* clipSwitchBefore(const Layer& layer, size_t item, double frame);

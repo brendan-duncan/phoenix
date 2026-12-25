@@ -3,6 +3,9 @@
 #include "vec3.h"
 
 #include <cstdint>
+#include <map>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -100,6 +103,19 @@ struct Rig
     /// The same with one clip going over into another: the nodes are mixed,
     /// not the points, so that what turns keeps its length.
     void pose(const std::vector<Playing>& playing, Vec3* out) const;
+    /// How the steps of two clips that go round go together, such as a walk's
+    /// and a run's. A clip may hold several strides, a stride being both
+    /// feet's steps: how many each has, how many strides on in the second
+    /// the same moment of one is, and how well they go together, 1 at most.
+    struct Steps
+    {
+        double ofFirst = 1.0;
+        double ofSecond = 1.0;
+        double on = 0.0;
+        double likeness = 0.0;
+    };
+    /// Nothing for clips no joint moves in. Remembered once worked out.
+    std::optional<Steps> steps(int first, int second) const;
     /// Which way round a body is: under 0 when it is mirrored.
     double handedness(const Body& body) const;
     /// Whether every number in it that points at something else does.
@@ -115,6 +131,22 @@ private:
     Stance stance(int clip, double time) const;
     static void mix(Stance& into, const Stance& other, double share);
     static std::vector<Matrix> places(const std::vector<Node>& nodes);
+    std::optional<Steps> compared(int first, int second) const;
+
+    /// A copy, which may be changed, works them out for itself.
+    struct Known
+    {
+        Known() = default;
+        Known(const Known&) {}
+        Known& operator=(const Known&)
+        {
+            of.clear();
+            return *this;
+        }
+        std::mutex mutex;
+        std::map<std::pair<int, int>, std::optional<Steps>> of;
+    };
+    mutable Known _known;
 };
 
 } // namespace painted3d

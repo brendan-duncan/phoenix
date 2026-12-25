@@ -4337,6 +4337,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     connect(change, &QPushButton::clicked, this, [=] {
         step([&](fla::CommandStack& stack) { fla::scene3d::switchClip(stack, *layer, *model, item, at, !switched); });
     });
+    const bool able = fla::scene3d::canKeepStep(*layer, *model, item, at);
     // What it switched from is there to go over from.
     const auto blend = [&](int row) {
         if (!fla::scene3d::clipSwitchBefore(*layer, item, at))
@@ -4345,6 +4346,16 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         over->setObjectName("scene3DBlend");
         over->setToolTip("How many frames it takes to go over from what the model played before; 0 changes at once");
         section->addField(row, 0, "Blend", over);
+        if (shown.clip < 0)
+            return;
+        auto* step = new QCheckBox("Keep in step", this);
+        step->setObjectName("scene3DInStep");
+        step->setEnabled(able);
+        step->setChecked(able && shown.inStep);
+        step->setToolTip(able ? "Begin at the step the animation before is at, and keep both in step while one goes into the other"
+                              : "The steps of this animation and the one before are too unlike to go together, or one of them doesn't loop");
+        connect(step, &QCheckBox::clicked, this, [=](bool on) { choose("Keep in Step", [on](Placement& p) { p.inStep = on; }); });
+        section->addField(row, 1, "", step);
     };
     if (shown.clip < 0)
     {
@@ -4352,7 +4363,13 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         section->addField(9, 1, "", change);
         return;
     }
-    section->addField(9, 0, "From frame", field(shown.start + 1.0, -1e5, 1e6, 0, "", [](Placement& p, double v) { p.start = v - 1.0; }));
+    HotText* begins = field(shown.start + 1.0, -1e5, 1e6, 0, "", [](Placement& p, double v) { p.start = v - 1.0; });
+    if (able && shown.inStep)
+    {
+        begins->setEnabled(false);
+        begins->setToolTip("It begins in step with the animation before; turn off Keep in step to choose");
+    }
+    section->addField(9, 0, "From frame", begins);
     section->addField(9, 1, "Speed", field(shown.speed * 100.0, -1e4, 1e4, 0, "%", [](Placement& p, double v) { p.speed = v / 100.0; }));
     auto* loop = new QCheckBox("Loop", this);
     loop->setToolTip("Go round again at the end instead of holding the last moment");

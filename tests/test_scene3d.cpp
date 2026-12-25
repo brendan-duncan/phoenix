@@ -787,6 +787,110 @@ TEST(scene3d_models_switch_what_they_play)
     CHECK(at(20).place.clip == 0 && layer.frames.size() == 1);
 }
 
+TEST(scene3d_a_walk_and_a_run_keep_step)
+{
+    // Hips and two feet that swing against each other: a walk of a second, a
+    // run of two strides in 1.2 seconds that begins a quarter stride later
+    // and swings further, and a stand that only sways.
+    auto rig = std::make_shared<Rig>();
+    rig->nodes.resize(3);
+    rig->nodes[1].parent = rig->nodes[2].parent = 0;
+    const auto clip = [&](const char* name, double length, int strides, double on, double swing, double lift, bool sways) {
+        Rig::Clip made{name, length, {}};
+        for (uint32_t foot = 0; foot < 3; ++foot)
+        {
+            Rig::Track track;
+            track.node = foot;
+            for (int k = 0; k <= 96; ++k)
+            {
+                const double turn = 2.0 * 3.14159265358979 * (strides * k / 96.0 + on + (foot == 2 && !sways ? 0.5 : 0.0));
+                track.times.push_back(static_cast<float>(length * k / 96.0));
+                const double z = foot == 0 ? 0.0 : swing * std::sin(turn);
+                const double y = foot == 0 ? 0.0 : sways ? 0.0 : lift * std::max(std::cos(turn), 0.0);
+                for (const double v : {sways && foot ? z * (foot == 1 ? 1.0 : 0.6) : 0.0, y, sways ? 0.0 : z})
+                    track.values.push_back(static_cast<float>(v));
+            }
+            made.tracks.push_back(track);
+        }
+        rig->clips.push_back(made);
+    };
+    clip("walk", 1.0, 1, 0.0, 1.0, 0.2, false);
+    clip("run", 1.2, 2, 0.25, 2.0, 0.7, false);
+    clip("stand", 3.0, 1, 0.0, 0.1, 0.0, true);
+
+    const auto steps = rig->steps(0, 1);
+    CHECK(steps && steps->ofFirst == 1.0 && steps->ofSecond == 2.0 && steps->likeness > 0.9);
+    if (!steps)
+        return;
+    // A quarter stride later is the same moment three quarters on.
+    CLOSE(steps->on, 0.75, 0.005);
+    CHECK(rig->steps(0, 2) && rig->steps(0, 2)->likeness < 0.3);
+    CHECK(!rig->steps(0, -1) && !Rig(*rig).steps(0, 9));
+
+    Made made;
+    Model model = boxes();
+    model.items[0].rig = rig;
+    model.items[0].home.clip = 0;
+    fla::Layer& layer = *made.layer;
+    const auto at = [&](double frame) { return scene3d::poseAt(layer, model, frame, 24.0)[0]; };
+    // Where a clip has the first foot, as a part of its stride.
+    const auto walked = [](double time) { return time; };
+    const auto ran = [](double time) { return std::fmod(time / 0.6 + 0.25, 1.0); };
+    const auto apart = [](double a, double b) { return std::fabs(a - b - std::round(a - b)); };
+    const auto play = [&](int frame, int which, double blend) {
+        scene3d::switchClip(made.stack, layer, model, 0, frame, true);
+        Placement to = scene3d::placementAt(layer, model, 0, frame);
+        CHECK(to.inStep);
+        to.clip = which;
+        to.blend = blend;
+        scene3d::place(made.stack, layer, model, 0, frame, to);
+    };
+    play(31, 1, 12.0);
+    CHECK(scene3d::canKeepStep(layer, model, 0, 31) && !scene3d::canKeepStep(layer, model, 0, 30));
+    double last = 0.0;
+    for (double frame = 31.0; frame < 43.0; frame += 0.5)
+    {
+        CHECK(at(frame).before.size() == 1);
+        CHECK(apart(walked(at(frame).before[0].time), ran(at(frame).time)) < 0.006);
+        // Its pace goes over from the walk's to the run's.
+        const double gone = apart(ran(at(frame + 0.5).time), ran(at(frame).time)) * 48.0;
+        CHECK(gone > std::max(last, 1.0) - 1e-3 && gone < 1.0 / 0.6 + 1e-3);
+        last = gone;
+    }
+    // On from there it is the run's own, and the walk came to the switch
+    // as it was.
+    CLOSE(apart(at(31.0).before[0].time, at(30.99).time + 0.01 / 24.0), 0.0, 1e-6);
+    for (double frame = 43.0; frame < 70.0; frame += 1.0)
+        CLOSE(apart(at(frame + 1.0).time / 1.2, at(frame).time / 1.2), 1.0 / 24.0 / 1.2, 1e-6);
+    CLOSE(apart(at(43.001).time / 1.2, at(42.999).time / 1.2), 0.002 / 24.0 / 1.2, 1e-5);
+
+    // Back to a walk while that is still going on: all three keep step.
+    play(37, 0, 12.0);
+    CHECK(at(40).before.size() == 2);
+    CHECK(apart(walked(at(40).before[0].time), ran(at(40).before[1].time)) < 0.006);
+    CHECK(apart(walked(at(40).time), ran(at(40).before[1].time)) < 0.006);
+    // At once, it still falls in with the step.
+    Placement cut = scene3d::placementAt(layer, model, 0, 37);
+    cut.blend = 0.0;
+    scene3d::place(made.stack, layer, model, 0, 37, cut);
+    CHECK(at(37).before.empty() && apart(walked(at(37).time), ran(at(36.999).time)) < 0.01);
+
+    // A stand, one that doesn't loop, and one not asked to go by themselves.
+    cut.clip = 2;
+    scene3d::place(made.stack, layer, model, 0, 37, cut);
+    CHECK(!scene3d::canKeepStep(layer, model, 0, 37));
+    CLOSE(at(37).time, 0.0, 1e-9);
+    cut.clip = 0;
+    cut.loop = false;
+    scene3d::place(made.stack, layer, model, 0, 37, cut);
+    CLOSE(at(49).time, 0.5, 1e-9);
+    cut.loop = true;
+    cut.inStep = false;
+    scene3d::place(made.stack, layer, model, 0, 37, cut);
+    CHECK(scene3d::canKeepStep(layer, model, 0, 37));
+    CLOSE(at(49).time, 0.5, 1e-9);
+}
+
 TEST(scene3d_models_blend_into_what_they_play_next)
 {
     Made made;

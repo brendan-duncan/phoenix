@@ -91,6 +91,8 @@ struct Placement
     bool loop = true;
     /// How many frames it takes to go over from what it played before.
     double blend = 0.0;
+    /// Whether its steps fall in with those of what it played before.
+    bool inStep = false;
 
     bool operator==(const Placement& o) const;
     bool operator!=(const Placement& o) const { return !(*this == o); }

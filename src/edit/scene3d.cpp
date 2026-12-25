@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <optional>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -177,7 +178,7 @@ void setKey(Attributes& attributes, size_t item, const ModelKey& key)
 void setClip(Attributes& attributes, size_t item, const painted3d::Placement& p, int frame)
 {
     char buffer[160];
-    std::snprintf(buffer, sizeof(buffer), "%d %.7g %.7g %d %.7g", p.clip, p.start - frame, p.speed, p.loop ? 1 : 0, p.blend);
+    std::snprintf(buffer, sizeof(buffer), "%d %.7g %.7g %d %.7g %d", p.clip, p.start - frame, p.speed, p.loop ? 1 : 0, p.blend, p.inStep ? 1 : 0);
     setRecord(attributes, item, 'c', buffer);
 }
 
@@ -189,7 +190,8 @@ bool clipOf(const Frame& frame, size_t item, painted3d::Placement& out)
     double speed = 1.0;
     int loop = 1;
     double blend = 0.0;
-    if (!held || std::sscanf(held, "%d %lf %lf %d %lf", &clip, &start, &speed, &loop, &blend) < 4 || !(std::fabs(start) < 1e9)
+    int inStep = 0;
+    if (!held || std::sscanf(held, "%d %lf %lf %d %lf %d", &clip, &start, &speed, &loop, &blend, &inStep) < 4 || !(std::fabs(start) < 1e9)
         || !(std::fabs(speed) < 1e9))
         return false;
     out.clip = clip;
@@ -197,6 +199,7 @@ bool clipOf(const Frame& frame, size_t item, painted3d::Placement& out)
     out.speed = speed;
     out.loop = loop != 0;
     out.blend = blend > 0.0 && blend < 1e6 ? blend : 0.0;
+    out.inStep = inStep != 0;
     return true;
 }
 
@@ -207,7 +210,8 @@ bool standAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 }
 bool playAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 {
-    return a.clip == b.clip && a.start == b.start && a.speed == b.speed && a.loop == b.loop && a.blend == b.blend;
+    return a.clip == b.clip && a.start == b.start && a.speed == b.speed && a.loop == b.loop && a.blend == b.blend
+        && a.inStep == b.inStep;
 }
 
 painted3d::Placement standing(const painted3d::Placement& where, const painted3d::Placement& playing)
@@ -218,6 +222,7 @@ painted3d::Placement standing(const painted3d::Placement& where, const painted3d
     both.speed = playing.speed;
     both.loop = playing.loop;
     both.blend = playing.blend;
+    both.inStep = playing.inStep;
     return both;
 }
 
@@ -884,6 +889,7 @@ void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, 
         // There is nothing before it to go over from.
         whole = standing(whole, to);
         whole.blend = 0.0;
+        whole.inStep = false;
     }
     if (whole != placementOf(layer, model, item))
         setLayer(commands, layer, item, whole, name);
@@ -966,6 +972,7 @@ void switchClip(CommandStack& commands, Layer& layer, const painted3d::Model& mo
     painted3d::Placement playing = placementAt(layer, model, item, frame);
     playing.start = frame;
     playing.blend = kBlend;
+    playing.inStep = true;
     commands.beginMacro("3D Animation");
     edit(commands, layer, frame, "3D Animation", [item, frame, playing, on](Attributes& held) {
         if (on)
@@ -978,6 +985,111 @@ void switchClip(CommandStack& commands, Layer& layer, const painted3d::Model& mo
     commands.endMacro();
 }
 
+namespace {
+
+/// What a model plays one after another, the layer's own first, each with
+/// the frame it begins to on.
+struct Play
+{
+    painted3d::Placement place;
+    int since = 0;
+};
+using Plays = std::vector<Play>;
+Plays playsOf(const Layer& layer, const painted3d::Model& model, size_t item, double frame)
+{
+    Plays plays{{placementOf(layer, model, item), 0}};
+    std::vector<const Frame*> switches;
+    for (const Frame* each : layer.frames)
+        if (each && each->index <= frame && clipSwitched(*each, item))
+            switches.push_back(each);
+    std::sort(switches.begin(), switches.end(), [](const Frame* a, const Frame* b) { return a->index < b->index; });
+    for (const Frame* each : switches)
+    {
+        plays.push_back({plays[0].place, each->index});
+        clipOf(*each, item, plays.back().place);
+    }
+    return plays;
+}
+
+/// How the steps of a play go with those of the one before, if they can.
+std::optional<painted3d::Rig::Steps> stepsInto(const painted3d::Rig& rig, const Plays& plays, size_t k)
+{
+    if (k == 0 || k >= plays.size())
+        return std::nullopt;
+    const painted3d::Placement& a = plays[k - 1].place;
+    const painted3d::Placement& b = plays[k].place;
+    if (a.clip < 0 || b.clip < 0 || !a.loop || !b.loop || !(a.speed * b.speed > 0.0))
+        return std::nullopt;
+    // A walk and a run are far alike by this, and either and a stand hardly.
+    const auto steps = rig.steps(a.clip, b.clip);
+    return steps && steps->likeness >= 0.6 ? steps : std::nullopt;
+}
+
+/// How far into its clip a play is: in seconds, and in rounds of it, whole
+/// ones and all, when it keeps step or is kept step with.
+struct Moment
+{
+    double time = 0.0;
+    double rounds = 0.0;
+};
+double lengthOf(const painted3d::Rig& rig, const painted3d::Placement& place)
+{
+    return rig.clips[static_cast<size_t>(place.clip)].length;
+}
+Moment roundsIn(const painted3d::Rig& rig, const painted3d::Placement& place, double rounds)
+{
+    return {(rounds - std::floor(rounds)) * lengthOf(rig, place), rounds};
+}
+
+/// A play, on a frame before the next begins, or the last on any.
+Moment momentAt(const painted3d::Rig& rig, const Plays& plays, size_t k, double frame, double frameRate)
+{
+    const painted3d::Placement& now = plays[k].place;
+    const double rate = frameRate > 0.0 ? frameRate : 24.0;
+    const auto steps = now.inStep ? stepsInto(rig, plays, k) : std::nullopt;
+    if (!steps)
+    {
+        const double length = now.clip >= 0 && now.clip < static_cast<int>(rig.clips.size()) ? lengthOf(rig, now) : 0.0;
+        return {momentOf(rig, now, frame, frameRate),
+            length > 0.0 ? std::max(frame - now.start, 0.0) / rate * now.speed / length : 0.0};
+    }
+    // From the step the one before was at, at first at its pace and at its
+    // own by the end: the pace goes over just as the poses do, and how far
+    // that has come is what lies under that curve.
+    const painted3d::Placement& was = plays[k - 1].place;
+    const double from = momentAt(rig, plays, k - 1, plays[k].since, frameRate).rounds * steps->ofFirst + steps->on;
+    const double gone = std::max(frame - plays[k].since, 0.0);
+    double own = gone;
+    if (now.blend > 0.0)
+    {
+        const double t = std::min(gone / now.blend, 1.0);
+        own = now.blend * (t * t * t - 0.5 * t * t * t * t) + std::max(gone - now.blend, 0.0);
+    }
+    const double before = was.speed / lengthOf(rig, was) * steps->ofFirst;
+    const double after = now.speed / lengthOf(rig, now) * steps->ofSecond;
+    return roundsIn(rig, now, (from + ((gone - own) * before + own * after) / rate) / steps->ofSecond);
+}
+
+/// The play before one, that is still going over into it: by itself, or in
+/// step with that.
+Moment momentBefore(const painted3d::Rig& rig, const Plays& plays, size_t k, const Moment& next, double frame, double frameRate)
+{
+    const auto steps = plays[k].place.inStep ? stepsInto(rig, plays, k) : std::nullopt;
+    if (!steps)
+        return momentAt(rig, plays, k - 1, frame, frameRate);
+    return roundsIn(rig, plays[k - 1].place, (next.rounds * steps->ofSecond - steps->on) / steps->ofFirst);
+}
+
+} // namespace
+
+bool canKeepStep(const Layer& layer, const painted3d::Model& model, size_t item, double frame)
+{
+    if (item >= model.items.size() || !model.items[item].rig)
+        return false;
+    const Plays plays = playsOf(layer, model, item, frame);
+    return stepsInto(*model.items[item].rig, plays, plays.size() - 1).has_value();
+}
+
 painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate, const HeldModel* held)
 {
     painted3d::Pose pose;
@@ -988,21 +1100,19 @@ painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double
         now.place.turn += headingAt(layer, i, frame);
         if (const painted3d::Rig* rig = model.items[i].rig.get())
         {
-            now.time = momentOf(*rig, now.place, frame, frameRate);
+            Plays plays = playsOf(layer, model, i, frame);
+            plays.back().place = now.place;
             // Back over what it played before, for as long as that is still
             // going over into the next.
-            const Frame* since = clipSwitchBefore(layer, i, frame);
-            double share = since ? mixed(now.place.blend, frame - since->index) : 1.0;
-            now.share = share;
-            while (since && share < 1.0)
+            size_t k = plays.size() - 1;
+            Moment moment = momentAt(*rig, plays, k, frame, frameRate);
+            now.time = moment.time;
+            now.share = mixed(plays[k].place.blend, frame - plays[k].since);
+            for (double share = now.share; k > 0 && share < 1.0; --k)
             {
-                painted3d::Placement was = placementOf(layer, model, i);
-                const Frame* earlier = clipSwitchBefore(layer, i, since->index - 1);
-                if (earlier)
-                    clipOf(*earlier, i, was);
-                share = earlier ? mixed(was.blend, frame - earlier->index) : 1.0;
-                now.before.insert(now.before.begin(), {was.clip, momentOf(*rig, was, frame, frameRate), share});
-                since = earlier;
+                moment = momentBefore(*rig, plays, k, moment, frame, frameRate);
+                share = k > 1 ? mixed(plays[k - 1].place.blend, frame - plays[k - 1].since) : 1.0;
+                now.before.insert(now.before.begin(), {plays[k - 1].place.clip, moment.time, share});
             }
         }
         pose.push_back(now);

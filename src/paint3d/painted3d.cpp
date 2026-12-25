@@ -192,7 +192,8 @@ uint32_t Model::build(uint32_t from, uint32_t to)
 bool Placement::operator==(const Placement& o) const
 {
     return at == o.at && turn == o.turn && tilt == o.tilt && lean == o.lean && scale == o.scale && shown == o.shown && clip == o.clip
-        && start == o.start && speed == o.speed && loop == o.loop && blend == o.blend;
+        && start == o.start && speed == o.speed && loop == o.loop && blend == o.blend
+        && inStep == o.inStep;
 }
 
 bool ItemPose::alike(const ItemPose& o) const
