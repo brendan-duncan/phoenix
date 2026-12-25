@@ -104,6 +104,8 @@ public:
 
     /// Works out the bounds and the search tree, after the geometry is set.
     void prepare();
+    /// The box around all of it.
+    Bounds bounds() const;
     /// The nearest triangle along a ray between \a least and \a most, on
     /// \a part alone when it is not negative. With \a frontOnly, faces
     /// turned away from the ray are looked through.
@@ -202,6 +204,8 @@ struct SurfaceStroke
     float facing = 0.35f;
     /// Stands off the surface (grass, needles), so it shows from behind too.
     bool standing = false;
+    /// Erased, but kept so that it can come back.
+    bool hidden = false;
 };
 
 struct PaintOptions
@@ -210,6 +214,8 @@ struct PaintOptions
     int part = -1;
     /// Paint on this material only, as if the rest were masked off.
     int material = -1;
+    /// Keep to this part, but don't paint through what is in front of it.
+    int within = -1;
     /// Nothing farther than this is painted on.
     double farthest = 1e6;
     /// How far off the surface the stroke starts and ends.
@@ -219,6 +225,8 @@ struct PaintOptions
     double overshoot = 0.0;
     /// The deepest step the stroke crosses; a deeper one ends it.
     double jump = 1.0;
+    /// The same as a share of the distance; the larger of the two counts.
+    double jumpShare = 0.0;
 };
 
 /// Paints a pen gesture, in \a view's pixels, on the model: the brush's own
@@ -277,6 +285,9 @@ std::vector<uint32_t> objectOrder(const Model& model, const Vec3& eye);
 /// in objectOrder(), and each object's strokes as painted.
 std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera,
     const RenderSettings& settings, RenderStats* stats = nullptr);
+
+/// The stroke on top at a point of the picture, or -1 where there is none.
+int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y);
 
 /// An RGBA picture, with alpha 0 where nothing was painted.
 struct Picture

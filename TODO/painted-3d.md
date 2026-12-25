@@ -13,7 +13,8 @@ Built in [prototypes/painted3d](../prototypes/painted3d/README.md), with a fly-t
 - [x] Project the dabs through the camera on each frame, scale their width by distance, and draw them with the existing sweep code (`src/edit/brush_stroke.h`).
 - [x] Hide strokes behind the model with a depth buffer.
 - [x] Measure the time per frame. The village is 306,000 strokes in 117 MB. A 1280 by 720 frame shows 18,000 to 87,000 of them and takes about 0.24 seconds on average with 32 threads, or 2 to 5 seconds with one. Nearly all of that is projecting and sweeping strokes.
-- [x] Draw on the graphics card through WebGPU. The same village at 1920 by 1080 typically takes about 5 ms a frame on an RTX 4080 and 365 MB of its memory; 3840 by 2160 takes about 22 ms. Now and then a frame takes far longer (290 ms at worst), which is not explained yet. The pictures differ from the processor's by over 40 of 255 in about 0.3% of pixels or fewer, mostly at edges.
+- [x] Draw on the graphics card through WebGPU. The same village at 1920 by 1080 typically takes about 5 ms a frame on an RTX 4080 and 296 MB of its memory; 3840 by 2160 takes about 22 ms. Now and then a frame takes far longer (290 ms at worst), which is not explained yet. The pictures differ from the processor's by over 40 of 255 in about 0.3% of pixels or fewer, mostly at edges.
+- [x] Paint by hand in a window: turn the model, paint with mouse or pen, erase, undo and save.
 - [ ] **Decision** Do the strokes look painted in motion, or like a texture stuck to a model? Do they hold steady from frame to frame? Stop here if not.
 
 What it showed:

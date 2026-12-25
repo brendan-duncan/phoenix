@@ -164,7 +164,7 @@ int main(int argc, char** argv)
         Picture picture;
         double project = 0.0;
         double fill = 0.0;
-        if (!gpu || compare || svg || !picks.empty())
+        if (!gpu || compare || svg)
         {
             since = clock();
             shapes = render(model, strokes, camera, villageAir(), &stats);
@@ -178,7 +178,7 @@ int main(int argc, char** argv)
         if (painter)
         {
             GpuStats gpuStats;
-            Picture fast = painter->render(camera, villageAir(), paper, fine, error, &gpuStats);
+            Picture fast = painter->render(camera, villageAir(), paper, {fine, false}, error, &gpuStats);
             if (fast.rgba.empty())
             {
                 std::printf("%s\n", error.c_str());
@@ -232,20 +232,14 @@ int main(int argc, char** argv)
         }
         for (const std::pair<int, int>& at : picks)
         {
-            // The last shape to cover the pixel is the one that shows.
-            for (size_t k = shapes.size(); k-- > 0;)
-            {
-                const PaintedShape& shape = shapes[k];
-                if (shape.left > at.first || shape.right < at.first || shape.top > at.second || shape.bottom < at.second
-                    || rasterize({shape}, width, height).rgba[(static_cast<size_t>(at.second) * width + at.first) * 4 + 3] < 128)
-                    continue;
-                const SurfaceStroke& stroke = strokes[shape.stroke];
-                std::printf("%d,%d: stroke %u on %s, %s, %zu dabs, %.2f wide\n", at.first, at.second, shape.stroke,
-                    model.parts[stroke.part].name.c_str(),
-                    model.materials[model.triangles[stroke.dabs[0].triangle].material].name.c_str(), stroke.dabs.size(),
-                    stroke.dabs[stroke.dabs.size() / 2].width);
-                break;
-            }
+            const int found = strokeAt(model, strokes, camera, at.first + 0.5, at.second + 0.5);
+            if (found < 0)
+                continue;
+            const SurfaceStroke& stroke = strokes[found];
+            std::printf("%d,%d: stroke %d on %s, %s, %zu dabs, %.2f wide\n", at.first, at.second, found,
+                model.parts[stroke.part].name.c_str(),
+                model.materials[model.triangles[stroke.dabs[0].triangle].material].name.c_str(), stroke.dabs.size(),
+                stroke.dabs[stroke.dabs.size() / 2].width);
         }
         if (guide)
         {

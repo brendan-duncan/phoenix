@@ -9,7 +9,6 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
-#include <numeric>
 
 namespace painted3d {
 
@@ -20,9 +19,13 @@ constexpr wgpu::TextureFormat kColorFormat = wgpu::TextureFormat::RGBA8Unorm;
 constexpr wgpu::TextureFormat kDepthFormat = wgpu::TextureFormat::Depth32Float;
 /// Depths kept across each pixel to hide strokes by, as render() keeps them.
 constexpr uint32_t kDepthScale = 2;
+/// Places in the painting for each stroke: its own and up to this many
+/// bristles.
+constexpr uint32_t kMostBristles = 15;
+constexpr uint32_t kHidden = 512;
 /// Room for the pieces one frame draws.
-constexpr uint64_t kWidePieces = 4u << 20;
-constexpr uint64_t kThinPieces = 12u << 20;
+constexpr uint64_t kWidePieces = 1u << 20;
+constexpr uint64_t kThinPieces = 4u << 20;
 
 // These match the structs in gpu_painter.wgsl.h.
 struct Frame
@@ -35,6 +38,7 @@ struct Frame
     float width, height, depthScale, hazeHalf;
     float haze[4];
     uint32_t strokeCount, dabCount, bristleRanks, occlusion;
+    float pictureScale, pad[3];
 };
 struct GpuDab
 {
@@ -52,6 +56,8 @@ struct GpuStroke
     uint32_t first, count, part, seed;
     float grain, haze, facing;
     uint32_t traits;
+    uint32_t rank;
+    uint32_t pad[3];
 };
 struct Draws
 {
@@ -59,7 +65,7 @@ struct Draws
     uint32_t thinVertices, thin, c, d;
     uint32_t dropped;
 };
-static_assert(sizeof(Frame) == 128 && sizeof(GpuDab) == 32 && sizeof(GpuStroke) == 48 && sizeof(Draws) == 36);
+static_assert(sizeof(Frame) == 144 && sizeof(GpuDab) == 32 && sizeof(GpuStroke) == 64 && sizeof(Draws) == 36);
 
 constexpr uint32_t kWideSides = 16;
 constexpr uint32_t kThinSides = 8;
@@ -112,20 +118,26 @@ struct GpuPainter::State
     std::string name;
     std::string failure;
 
-    uint32_t strokeCount = 0;
     uint32_t dabCount = 0;
     uint32_t cornerCount = 0;
     uint32_t orderedCount = 0;
-    uint32_t bristleRanks = 1;
-    size_t bytes = 0;
-    /// Each part's first stroke and how many it has, as sorted by part.
-    std::vector<uint32_t> firstOf;
+    /// The strokes as handed over, and how many each part has.
+    std::vector<GpuStroke> held;
     std::vector<uint32_t> countOf;
+    /// How many strokes, dabs and pieces drawn in order there is room for.
+    uint64_t strokeRoom = 0;
+    uint64_t dabRoom = 0;
+    uint64_t orderedRoom = 0;
+    /// The strokes that let what is under them through, and the places of
+    /// the parts their pieces were last put in order for.
+    std::vector<uint32_t> through;
+    std::vector<uint32_t> orderedFor;
 
     wgpu::Buffer frame, dabs, strokes, seen, draws, wide, thin, ordered, places, corners, drawsBack, pictureBack;
     wgpu::ComputePipeline project, gather, settle;
-    wgpu::RenderPipeline depth, widePieces, thinPieces, orderedPieces;
-    wgpu::BindGroup depthGroup, projectGroup, gatherGroup, settleGroup, paintGroup, wideGroup, thinGroup, orderedGroup;
+    wgpu::RenderPipeline depth, widePieces, thinPieces, orderedPieces, guide;
+    wgpu::BindGroupLayout paintLayout, listLayout;
+    wgpu::BindGroup depthGroup, projectGroup, guideGroup, gatherGroup, settleGroup, paintGroup, wideGroup, thinGroup, orderedGroup;
 
     int width = 0;
     int height = 0;
@@ -138,7 +150,6 @@ struct GpuPainter::State
         descriptor.size = std::max<uint64_t>((size + 3) / 4 * 4, 16);
         descriptor.usage = usage | wgpu::BufferUsage::CopyDst;
         wgpu::Buffer made = device.CreateBuffer(&descriptor);
-        bytes += descriptor.size;
         if (data && size)
             queue.WriteBuffer(made, 0, data, size);
         return made;
@@ -179,8 +190,11 @@ struct GpuPainter::State
     bool wait(const wgpu::Future& future) { return instance.WaitAny(future, UINT64_MAX) == wgpu::WaitStatus::Success; }
 
     bool open(std::string& error);
-    bool load(const std::vector<SurfaceStroke>& painted, std::string& error);
+    void load();
+    bool change(const std::vector<SurfaceStroke>& painted, size_t first, std::string& error);
+    void order(const std::vector<uint32_t>& places);
     void makePipelines();
+    void makeGroups();
     void size(int w, int h, bool twice);
 };
 
@@ -245,77 +259,9 @@ bool GpuPainter::State::open(std::string& error)
     return true;
 }
 
-bool GpuPainter::State::load(const std::vector<SurfaceStroke>& painted, std::string& error)
+/// What does not change: the model, and room for what a frame works out.
+void GpuPainter::State::load()
 {
-    // By part, so that a frame only has to say where each part's strokes go.
-    std::vector<uint32_t> order(painted.size());
-    std::iota(order.begin(), order.end(), 0u);
-    std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) { return painted[a].part < painted[b].part; });
-    firstOf.assign(model->parts.size(), 0);
-    countOf.assign(model->parts.size(), 0);
-    std::vector<GpuStroke> gpuStrokes(painted.size());
-    uint64_t total = 0;
-    uint32_t bristles = 0;
-    for (size_t i = 0; i < order.size(); ++i)
-    {
-        const SurfaceStroke& from = painted[order[i]];
-        const uint32_t few = static_cast<uint32_t>(std::clamp(from.bristles, 0, 255));
-        gpuStrokes[i] = {{from.color.r, from.color.g, from.color.b}, from.opacity, static_cast<uint32_t>(total),
-            static_cast<uint32_t>(from.dabs.size()), from.part, from.seed, from.grain, from.haze, from.facing,
-            few | (from.standing ? 256u : 0u)};
-        total += from.dabs.size();
-        bristles = std::max(bristles, few);
-        if (countOf[from.part]++ == 0)
-            firstOf[from.part] = static_cast<uint32_t>(i);
-    }
-    bristleRanks = bristles + 1;
-    // The depth buffer tells 2^24 places in the painting apart.
-    wgpu::Limits limits;
-    device.GetLimits(&limits);
-    if ((painted.size() + 1) * static_cast<uint64_t>(bristleRanks) >= (1u << 24)
-        || total * sizeof(GpuDab) > std::min<uint64_t>(limits.maxStorageBufferBindingSize, limits.maxBufferSize)
-        || total / 256 >= limits.maxComputeWorkgroupsPerDimension || painted.size() / 64 >= limits.maxComputeWorkgroupsPerDimension)
-    {
-        error = "The painting has too many strokes for the graphics card.";
-        return false;
-    }
-    strokeCount = static_cast<uint32_t>(painted.size());
-    dabCount = static_cast<uint32_t>(total);
-
-    std::vector<GpuDab> gpuDabs(total);
-    fla::parallelFor(order.size(), 1024, [&](size_t from, size_t to) {
-        for (size_t i = from; i < to; ++i)
-        {
-            const SurfaceStroke& stroke = painted[order[i]];
-            for (size_t k = 0; k < stroke.dabs.size(); ++k)
-            {
-                const SurfaceDab& dab = stroke.dabs[k];
-                const Triangle& t = model->triangles[dab.triangle];
-                const Vec3& a = model->positions[t.a];
-                const Vec3 ab = model->positions[t.b] - a;
-                const Vec3 at = a + ab * dab.u + (model->positions[t.c] - a) * dab.v;
-                const Vec3 normal = model->normal(dab.triangle);
-                const Vec3 along = normalized(ab);
-                const Vec3 turned = along * std::cos(dab.angle) + cross(normal, along) * std::sin(dab.angle);
-                gpuDabs[gpuStrokes[i].first + k] = {{static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)},
-                    static_cast<uint32_t>(i), packedDirection(normal), packedDirection(turned),
-                    halfFloat(dab.width) | halfFloat(dab.height) << 16, dab.lift};
-            }
-        }
-    });
-
-    // Strokes that show what is under them have to be drawn in order.
-    std::vector<uint32_t> through;
-    for (const GpuStroke& stroke : gpuStrokes)
-        if (stroke.opacity < 1.0f)
-            for (uint32_t bristle = 0; bristle <= (stroke.traits & 255u); ++bristle)
-                for (uint32_t k = 0; k < stroke.count; ++k)
-                {
-                    through.push_back(stroke.first + k);
-                    through.push_back(bristle);
-                }
-    orderedCount = static_cast<uint32_t>(through.size() / 2);
-
     std::vector<float> points;
     points.reserve(model->triangles.size() * 9);
     for (const Triangle& t : model->triangles)
@@ -323,22 +269,140 @@ bool GpuPainter::State::load(const std::vector<SurfaceStroke>& painted, std::str
             for (const double v : {model->positions[corner].x, model->positions[corner].y, model->positions[corner].z})
                 points.push_back(static_cast<float>(v));
     cornerCount = static_cast<uint32_t>(points.size() / 3);
+    countOf.assign(model->parts.size(), 0);
 
     using Usage = wgpu::BufferUsage;
-    const uint64_t largest = limits.maxStorageBufferBindingSize / 8;
     frame = buffer(sizeof(Frame), Usage::Uniform);
-    dabs = buffer(total * sizeof(GpuDab), Usage::Storage, gpuDabs.data());
-    strokes = buffer(gpuStrokes.size() * sizeof(GpuStroke), Usage::Storage, gpuStrokes.data());
-    seen = buffer(total * sizeof(GpuDab), Usage::Storage);
     draws = buffer(sizeof(Draws), Usage::Storage | Usage::Indirect | Usage::CopySrc);
-    wide = buffer(std::min(kWidePieces, largest) * 8, Usage::Storage);
-    thin = buffer(std::min(kThinPieces, largest) * 8, Usage::Storage);
-    ordered = buffer(through.size() * 4, Usage::Storage, through.data());
+    wide = buffer(kWidePieces * 8, Usage::Storage);
+    thin = buffer(kThinPieces * 8, Usage::Storage);
     places = buffer(model->parts.size() * 4, Usage::Storage);
     corners = buffer(points.size() * 4, Usage::Vertex, points.data());
     drawsBack = buffer(sizeof(Draws), Usage::MapRead);
     makePipelines();
+}
+
+bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t first, std::string& error)
+{
+    first = std::min({first, held.size(), painted.size()});
+    const uint32_t firstDab = first < held.size() ? held[first].first : dabCount;
+    uint64_t total = firstDab;
+    for (size_t i = first; i < painted.size(); ++i)
+        total += painted[i].dabs.size();
+
+    // Room, with some to spare so that not every stroke makes it grow.
+    wgpu::Limits limits;
+    device.GetLimits(&limits);
+    const uint64_t largest = std::min<uint64_t>(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
+    const uint64_t groups = limits.maxComputeWorkgroupsPerDimension;
+    const uint64_t mostDabs = std::min(largest / sizeof(GpuDab), groups * 256);
+    // The depth buffer tells 2^24 places in the painting apart.
+    const uint64_t mostStrokes = std::min({largest / sizeof(GpuStroke), groups * 64, (uint64_t(1) << 24) / (kMostBristles + 1) - 1});
+    if (total > mostDabs || painted.size() > mostStrokes)
+    {
+        error = "The painting has too many strokes for the graphics card.";
+        return false;
+    }
+    using Usage = wgpu::BufferUsage;
+    if (!dabs || total > dabRoom || painted.size() > strokeRoom)
+    {
+        const wgpu::Buffer oldDabs = dabs;
+        const wgpu::Buffer oldStrokes = strokes;
+        // A painting that comes whole is given little more than it needs.
+        const auto room = [](uint64_t needed, uint64_t had, uint64_t least, uint64_t most) {
+            return std::min(std::max({needed + needed / 16, had ? had * 3 / 2 : 0, least}), most);
+        };
+        dabRoom = room(total, dabRoom, 65536, mostDabs);
+        strokeRoom = room(painted.size(), strokeRoom, 4096, mostStrokes);
+        dabs = buffer(dabRoom * sizeof(GpuDab), Usage::Storage | Usage::CopySrc);
+        seen = buffer(dabRoom * sizeof(GpuDab), Usage::Storage);
+        strokes = buffer(strokeRoom * sizeof(GpuStroke), Usage::Storage | Usage::CopySrc);
+        if (first > 0)
+        {
+            const wgpu::CommandEncoder encoder = device.CreateCommandEncoder();
+            if (firstDab > 0)
+                encoder.CopyBufferToBuffer(oldDabs, 0, dabs, 0, uint64_t(firstDab) * sizeof(GpuDab));
+            encoder.CopyBufferToBuffer(oldStrokes, 0, strokes, 0, first * sizeof(GpuStroke));
+            const wgpu::CommandBuffer commands = encoder.Finish();
+            queue.Submit(1, &commands);
+        }
+        makeGroups();
+    }
+
+    for (size_t i = first; i < held.size(); ++i)
+        --countOf[held[i].part];
+    held.resize(first);
+    while (!through.empty() && through.back() >= first)
+        through.pop_back();
+    orderedFor.clear();
+    uint32_t next = firstDab;
+    for (size_t i = first; i < painted.size(); ++i)
+    {
+        const SurfaceStroke& from = painted[i];
+        const uint32_t few = static_cast<uint32_t>(std::clamp<int>(from.bristles, 0, kMostBristles));
+        held.push_back({{from.color.r, from.color.g, from.color.b}, from.opacity, next, static_cast<uint32_t>(from.dabs.size()),
+            from.part, from.seed, from.grain, from.haze, from.facing,
+            few | (from.standing ? 256u : 0u) | (from.hidden ? kHidden : 0u), countOf[from.part]++, {}});
+        next += static_cast<uint32_t>(from.dabs.size());
+        if (from.opacity < 1.0f)
+            through.push_back(static_cast<uint32_t>(i));
+    }
+    dabCount = next;
+
+    std::vector<GpuDab> changed(dabCount - firstDab);
+    fla::parallelFor(painted.size() - first, 1024, [&](size_t begin, size_t end) {
+        for (size_t i = first + begin; i < first + end; ++i)
+        {
+            for (size_t k = 0; k < painted[i].dabs.size(); ++k)
+            {
+                const SurfaceDab& dab = painted[i].dabs[k];
+                const Triangle& t = model->triangles[dab.triangle];
+                const Vec3& a = model->positions[t.a];
+                const Vec3 ab = model->positions[t.b] - a;
+                const Vec3 at = a + ab * dab.u + (model->positions[t.c] - a) * dab.v;
+                const Vec3 normal = model->normal(dab.triangle);
+                const Vec3 along = normalized(ab);
+                const Vec3 turned = along * std::cos(dab.angle) + cross(normal, along) * std::sin(dab.angle);
+                changed[held[i].first - firstDab + k] = {
+                    {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)}, static_cast<uint32_t>(i),
+                    packedDirection(normal), packedDirection(turned), halfFloat(dab.width) | halfFloat(dab.height) << 16, dab.lift};
+            }
+        }
+    });
+    if (!changed.empty())
+        queue.WriteBuffer(dabs, uint64_t(firstDab) * sizeof(GpuDab), changed.data(), changed.size() * sizeof(GpuDab));
+    if (held.size() > first)
+        queue.WriteBuffer(strokes, first * sizeof(GpuStroke), held.data() + first, (held.size() - first) * sizeof(GpuStroke));
     return true;
+}
+
+/// Strokes that let what is under them through have to be drawn from the
+/// bottom up: lists their pieces so, when the order has changed.
+void GpuPainter::State::order(const std::vector<uint32_t>& at)
+{
+    if (at == orderedFor)
+        return;
+    orderedFor = at;
+    std::vector<uint32_t> sorted = through;
+    const auto place = [&](uint32_t i) { return at[held[i].part] + held[i].rank; };
+    std::sort(sorted.begin(), sorted.end(), [&](uint32_t a, uint32_t b) { return place(a) < place(b); });
+    std::vector<uint32_t> pieces;
+    for (const uint32_t i : sorted)
+        for (uint32_t bristle = 0; bristle <= (held[i].traits & 255u); ++bristle)
+            for (uint32_t k = 0; k < held[i].count; ++k)
+            {
+                pieces.push_back(held[i].first + k);
+                pieces.push_back(bristle);
+            }
+    orderedCount = static_cast<uint32_t>(pieces.size() / 2);
+    if (orderedCount > orderedRoom || !ordered)
+    {
+        orderedRoom = std::max<uint64_t>(orderedCount + orderedCount / 2, 1024);
+        ordered = buffer(orderedRoom * 8, wgpu::BufferUsage::Storage);
+        orderedGroup = group(listLayout, {{0, ordered}});
+    }
+    if (!pieces.empty())
+        queue.WriteBuffer(ordered, 0, pieces.data(), pieces.size() * 4);
 }
 
 void GpuPainter::State::makePipelines()
@@ -385,6 +449,27 @@ void GpuPainter::State::makePipelines()
         depth = device.CreateRenderPipeline(&descriptor);
     }
 
+    {
+        wgpu::ColorTargetState target;
+        target.format = kColorFormat;
+        wgpu::FragmentState fragment;
+        fragment.module = painter;
+        fragment.entryPoint = "guideFragment";
+        fragment.targetCount = 1;
+        fragment.targets = &target;
+        wgpu::DepthStencilState under;
+        under.format = kDepthFormat;
+        under.depthWriteEnabled = false;
+        under.depthCompare = wgpu::CompareFunction::Always;
+        wgpu::RenderPipelineDescriptor descriptor;
+        descriptor.vertex.module = painter;
+        descriptor.vertex.entryPoint = "guideVertex";
+        descriptor.depthStencil = &under;
+        descriptor.multisample.count = 4;
+        descriptor.fragment = &fragment;
+        guide = device.CreateRenderPipeline(&descriptor);
+    }
+
     // One layout for all three ways of drawing pieces.
     std::vector<wgpu::BindGroupLayoutEntry> entries(5);
     for (uint32_t i = 0; i < entries.size(); ++i)
@@ -408,6 +493,8 @@ void GpuPainter::State::makePipelines()
     wgpu::PipelineLayoutDescriptor layoutDescriptor;
     layoutDescriptor.bindGroupLayoutCount = 2;
     layoutDescriptor.bindGroupLayouts = layouts;
+    paintLayout = layouts[0];
+    listLayout = layouts[1];
     const wgpu::PipelineLayout layout = device.CreatePipelineLayout(&layoutDescriptor);
     const auto pieces = [&](uint32_t sides, bool through) {
         wgpu::ConstantEntry constant;
@@ -442,17 +529,29 @@ void GpuPainter::State::makePipelines()
 
     depthGroup = group(depth.GetBindGroupLayout(0), {{0, frame}});
     settleGroup = group(settle.GetBindGroupLayout(0), {{4, draws}, {5, wide}, {6, thin}});
+    wideGroup = group(listLayout, {{0, wide}});
+    thinGroup = group(listLayout, {{0, thin}});
+}
+
+/// What the strokes' buffers are bound in, once they are new.
+void GpuPainter::State::makeGroups()
+{
     gatherGroup = group(gather.GetBindGroupLayout(0), {{0, frame}, {2, strokes}, {3, seen}, {4, draws}, {5, wide}, {6, thin}});
-    paintGroup = group(layouts[0], {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}, {4, places}});
-    wideGroup = group(layouts[1], {{0, wide}});
-    thinGroup = group(layouts[1], {{0, thin}});
-    orderedGroup = group(layouts[1], {{0, ordered}});
+    paintGroup = group(paintLayout, {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}, {4, places}});
+    projectGroup = nullptr;
 }
 
 void GpuPainter::State::size(int w, int h, bool twice)
 {
+    const auto bind = [&] {
+        projectGroup = group(project.GetBindGroupLayout(0), {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}}, modelDepth.CreateView());
+    };
     if (w == width && h == height && twice == fine)
+    {
+        if (!projectGroup)
+            bind();
         return;
+    }
     width = w;
     height = h;
     fine = twice;
@@ -469,7 +568,8 @@ void GpuPainter::State::size(int w, int h, bool twice)
     back.size = static_cast<uint64_t>((wide_ * 4 + 255) / 256 * 256) * high;
     back.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
     pictureBack = device.CreateBuffer(&back);
-    projectGroup = group(project.GetBindGroupLayout(0), {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}}, modelDepth.CreateView());
+    guideGroup = group(guide.GetBindGroupLayout(0), {{0, frame}}, modelDepth.CreateView());
+    bind();
 }
 
 GpuPainter::GpuPainter()
@@ -485,7 +585,11 @@ std::string GpuPainter::device() const
 
 size_t GpuPainter::megabytes() const
 {
-    return _state->bytes >> 20;
+    size_t bytes = 0;
+    for (const wgpu::Buffer& held : {_state->dabs, _state->seen, _state->strokes, _state->wide, _state->thin, _state->ordered,
+             _state->corners})
+        bytes += held ? held.GetSize() : 0;
+    return bytes >> 20;
 }
 
 std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vector<SurfaceStroke>& strokes, std::string& error)
@@ -493,7 +597,10 @@ std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vect
     std::unique_ptr<GpuPainter> painter(new GpuPainter());
     State& state = *painter->_state;
     state.model = &model;
-    if (!state.open(error) || !state.load(strokes, error))
+    if (!state.open(error))
+        return nullptr;
+    state.load();
+    if (!state.change(strokes, 0, error))
         return nullptr;
     // Errors in the shaders and buffers come once the work so far is done.
     state.wait(state.queue.OnSubmittedWorkDone(
@@ -506,10 +613,26 @@ std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vect
     return painter;
 }
 
-Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings, const Color& paper, bool fine,
+bool GpuPainter::change(const std::vector<SurfaceStroke>& strokes, size_t first, std::string& error)
+{
+    return _state->change(strokes, first, error);
+}
+
+void GpuPainter::hide(size_t stroke, bool hidden)
+{
+    State& s = *_state;
+    if (stroke >= s.held.size())
+        return;
+    GpuStroke& held = s.held[stroke];
+    held.traits = hidden ? held.traits | kHidden : held.traits & ~kHidden;
+    s.queue.WriteBuffer(s.strokes, stroke * sizeof(GpuStroke), &held, sizeof(held));
+}
+
+Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings, const Color& paper, const GpuView& view,
     std::string& error, GpuStats* stats)
 {
     State& s = *_state;
+    const bool fine = view.fine;
     const auto started = std::chrono::steady_clock::now();
     wgpu::Limits limits;
     s.device.GetLimits(&limits);
@@ -543,21 +666,23 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     frame.haze[0] = settings.haze.r;
     frame.haze[1] = settings.haze.g;
     frame.haze[2] = settings.haze.b;
-    frame.strokeCount = s.strokeCount;
+    frame.strokeCount = static_cast<uint32_t>(s.held.size());
     frame.dabCount = s.dabCount;
-    frame.bristleRanks = s.bristleRanks;
+    frame.bristleRanks = kMostBristles + 1;
     frame.occlusion = settings.occlusion ? 1 : 0;
+    frame.pictureScale = fine ? 2.0f : 1.0f;
     s.queue.WriteBuffer(s.frame, 0, &frame, sizeof(frame));
 
-    // A stroke's place is its part's plus its own number; the sum wraps round.
-    std::vector<uint32_t> places(s.firstOf.size());
+    // A stroke's place is its part's plus its own among that part's.
+    std::vector<uint32_t> places(s.countOf.size());
     uint32_t next = 0;
     for (const uint32_t part : objectOrder(*s.model, camera.eye))
     {
-        places[part] = next - s.firstOf[part];
+        places[part] = next;
         next += s.countOf[part];
     }
     s.queue.WriteBuffer(s.places, 0, places.data(), places.size() * 4);
+    s.order(places);
     const Draws draws{kWideSides, 0, 0, 0, kThinSides, 0, 0, 0, 0};
     s.queue.WriteBuffer(s.draws, 0, &draws, sizeof(draws));
 
@@ -584,7 +709,7 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         pass.DispatchWorkgroups((s.dabCount + 255) / 256);
         pass.SetPipeline(s.gather);
         pass.SetBindGroup(0, s.gatherGroup);
-        pass.DispatchWorkgroups((s.strokeCount + 63) / 64);
+        pass.DispatchWorkgroups((static_cast<uint32_t>(s.held.size()) + 63) / 64);
         pass.SetPipeline(s.settle);
         pass.SetBindGroup(0, s.settleGroup);
         pass.DispatchWorkgroups(1);
@@ -607,6 +732,12 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         descriptor.colorAttachments = &color;
         descriptor.depthStencilAttachment = &attachment;
         wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+        if (view.guide)
+        {
+            pass.SetPipeline(s.guide);
+            pass.SetBindGroup(0, s.guideGroup);
+            pass.Draw(3);
+        }
         pass.SetBindGroup(0, s.paintGroup);
         pass.SetPipeline(s.widePieces);
         pass.SetBindGroup(1, s.wideGroup);

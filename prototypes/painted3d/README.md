@@ -20,6 +20,26 @@ This writes the 18-second fly-through of the village as 433 PNG pictures. Useful
 - `--gpu` draws with the graphics card through WebGPU, and `--fine` then smooths the edges further. The whole film takes seconds rather than minutes.
 - `--compare` draws both ways and says how far apart the pictures are. `--time` saves no pictures, for timing alone.
 
+## Paint by hand
+
+```
+cmake --build build --config Release --target painted3d_studio
+build/Release/painted3d_studio
+```
+
+It opens the village unpainted; `--village` opens it painted, and a `.glb`, `.gltf` or saved `.paint3d` file can be named instead. It needs a graphics card.
+
+- Left-drag paints. A pen's pressure sets the width, and its eraser end erases.
+- Right-drag or Alt-drag turns the view. Middle-drag moves it, the wheel zooms, F looks at what is under the pointer and Home shows everything.
+- Ctrl-click takes the color under the pointer. `[` and `]` change the brush's size.
+- B paints and E erases. Erasing takes away the whole stroke on top.
+- G shows or hides the guide, and Space spins the model.
+- **One object** keeps a stroke to the object it begins on.
+
+A `.paint3d` file holds the strokes and the path of the model, not the model itself. `--try <folder>` drives the window with made-up mouse and pen events, checks the results and saves pictures.
+
+## Tests
+
 The tests are `phoenix_tests painted3d`. Set `PHOENIX_PAINTED3D_OUT` to a folder to keep the ten pictures the fly-through test checks.
 
 ## How it works
@@ -28,9 +48,10 @@ The tests are `phoenix_tests painted3d`. Set `PHOENIX_PAINTED3D_OUT` to a folder
 - `render()` projects the dabs for a camera, hides those behind the model with a depth buffer, and sweeps each stroke into filled polygons with the app's own code. The result is vector shapes.
 - A stroke is painted once and stays on its surface: every frame draws the same strokes. Objects are drawn from the farthest to the nearest, except that two that touch always keep the same order, so their paint never restacks.
 - [gpu_painter.h](gpu_painter.h) does the work of `render()` in shaders. The strokes go to the graphics card once, and each frame sends only the camera and the order of the objects. It never makes outlines, so SVG comes from `render()` alone. A change to how strokes are projected or hidden belongs in both.
+- [easel.h](easel.h) is painting by hand without the window: strokes, erasing, undo, files and the turning view. [studio.cpp](studio.cpp) is the window.
 - [village.h](village.h) is a stand-in for an artist. It turns the view square to each surface and draws gestures over it, choosing brush and color by the material's name and the sun.
 - [make_village.py](make_village.py) builds the guide model.
 
 ## What it leaves out
 
-There is no interface: nobody can paint by hand with it yet. Models are static. Each frame holds tens of thousands of shapes, so baking it into SWF or FLA is not planned. The WebGPU code has not been tried in a browser.
+Models are static. A stroke can only be painted or erased whole: it can't be selected, reshaped or recolored. Each frame holds tens of thousands of shapes, so baking it into SWF or FLA is not planned. The WebGPU code has not been tried in a browser.

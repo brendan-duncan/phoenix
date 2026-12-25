@@ -1,5 +1,6 @@
 #include "test_util.h"
 
+#include "../prototypes/painted3d/easel.h"
 #include "../prototypes/painted3d/painted3d.h"
 #include "../prototypes/painted3d/village.h"
 #include "../src/edit/vector_import.h"
@@ -289,6 +290,123 @@ TEST(painted3d_masks_and_edges)
         CHECK(render(model, runs, view, RenderSettings())[0].right > render(model, ends, view, RenderSettings())[0].right + 3.0f);
     options.material = 7;
     CHECK(paint(model, view, drag(), roundBrush(), options).empty());
+}
+
+/// A level drag by hand at a height in a 320 by 180 picture.
+void dragBy(Painting& painting, const Camera& view, const HandBrush& brush, double y)
+{
+    for (int i = 0; i <= 10; ++i)
+    {
+        fla::BrushSample sample;
+        sample.x = 110.0 + i * 10.0;
+        sample.y = y;
+        sample.time = i * 16.0;
+        i == 0 ? static_cast<void>(painting.begin(view, brush, sample)) : painting.extend(sample);
+    }
+    painting.finish();
+}
+
+TEST(painted3d_hand_painting_undoes_and_redoes)
+{
+    const Model model = walls({{0.0, 2.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    HandBrush brush;
+    brush.size = 14.0;
+    Painting painting(model);
+    CHECK(!painting.canUndo() && !painting.changed());
+    // Off the model nothing begins.
+    fla::BrushSample away;
+    away.x = away.y = 2.0;
+    CHECK(!painting.begin(view, brush, away));
+
+    dragBy(painting, view, brush, 80.0);
+    dragBy(painting, view, brush, 90.0);
+    CHECK(painting.strokes().size() == 2);
+    CHECK(painting.undo() == 1 && painting.strokes().size() == 1);
+    CHECK(painting.redo() == 1 && painting.strokes().size() == 2 && !painting.canRedo());
+
+    // Where the two cross, only the upper is rubbed out in one rub.
+    painting.beginErase();
+    CHECK(painting.erase(view, 160.0, 85.0) == 1);
+    CHECK(painting.erase(view, 162.0, 85.0) == -1);
+    painting.finishErase();
+    CHECK(painting.strokes()[1].hidden && !painting.strokes()[0].hidden);
+    CHECK(strokeAt(model, painting.strokes(), view, 160.0, 85.0) == 0);
+    CHECK(strokeAt(model, painting.strokes(), view, 160.0, 120.0) == -1);
+    CHECK(painting.undo() == 1 && !painting.strokes()[1].hidden);
+    // Painting on drops what was undone.
+    dragBy(painting, view, brush, 100.0);
+    CHECK(!painting.canRedo() && painting.strokes().size() == 3);
+}
+
+TEST(painted3d_hand_painting_keeps_to_an_object)
+{
+    // A small wall before a large one; the drag begins on the small one.
+    const Model model = walls({{1.0, 0.6}, {0.0, 3.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 6.0});
+    HandBrush brush;
+    brush.size = 6.0;
+    const auto partsOf = [&](bool keep) {
+        brush.keepToObject = keep;
+        Painting painting(model);
+        fla::BrushSample sample;
+        sample.y = 90.0;
+        for (int i = 0; i <= 10; ++i)
+        {
+            sample.x = 160.0 + i * 8.0;
+            sample.time = i * 16.0;
+            i == 0 ? static_cast<void>(painting.begin(view, brush, sample)) : painting.extend(sample);
+        }
+        painting.finish();
+        std::vector<int> found(2, 0);
+        for (const SurfaceStroke& stroke : painting.strokes())
+            ++found[stroke.part];
+        return found;
+    };
+    CHECK((partsOf(true) == std::vector<int>{1, 0}));
+    CHECK(partsOf(false)[1] > 0);
+}
+
+TEST(painted3d_paintings_are_saved_and_refuse_damage)
+{
+    const Model model = walls({{0.0, 2.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    HandBrush brush;
+    brush.opacity = 0.5f;
+    Painting painting(model);
+    dragBy(painting, view, brush, 60.0);
+    dragBy(painting, view, brush, 90.0);
+    painting.beginErase();
+    CHECK(painting.erase(view, 160.0, 60.0) == 0);
+    painting.finishErase();
+    const std::string path = temporary("wall.paint3d");
+    std::string error;
+    CHECK(painting.changed());
+    CHECK(painting.save(path, "wall.glb", error) && !painting.changed());
+    std::string modelPath;
+    CHECK(Painting::modelOf(path, modelPath, error) && modelPath == "wall.glb");
+    Painting again(model);
+    CHECK(again.open(path, error) && !again.changed());
+    CHECK(again.strokes().size() == 1);
+    if (again.strokes().size() == 1)
+    {
+        const SurfaceStroke& a = painting.strokes()[1];
+        const SurfaceStroke& b = again.strokes()[0];
+        CHECK(a.seed == b.seed && a.opacity == b.opacity && a.bristles == b.bristles && a.dabs.size() == b.dabs.size());
+        CHECK(std::memcmp(a.dabs.data(), b.dabs.data(), a.dabs.size() * sizeof(SurfaceDab)) == 0);
+    }
+    // Not for another model, and never past the end of a file cut short.
+    Painting other(village());
+    CHECK(!other.open(path, error));
+    std::ifstream in(path, std::ios::binary);
+    const std::string whole((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    for (size_t size = 0; size < whole.size(); size += 7)
+    {
+        std::ofstream(path, std::ios::binary).write(whole.data(), static_cast<std::streamsize>(size));
+        CHECK(!again.open(path, error));
+    }
+    CHECK(again.strokes().size() == 1);
 }
 
 TEST(painted3d_camera_passes_through_its_keys)

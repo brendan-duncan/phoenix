@@ -226,6 +226,14 @@ void Model::prepare()
                 size(parts[i]) >= size(parts[j]) ? parts[i].under.push_back(j) : parts[j].under.push_back(i);
 }
 
+Bounds Model::bounds() const
+{
+    Bounds all;
+    for (const Vec3& p : positions)
+        all.add(p);
+    return all;
+}
+
 Hit Model::raycast(const Vec3& origin, const Vec3& direction, double least, double most, int only, bool frontOnly) const
 {
     Hit hit;
@@ -560,7 +568,7 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
 {
     model = Model();
     std::vector<uint8_t> file;
-    if (!readFile(path, file))
+    if (!readFile(std::filesystem::u8path(path), file))
     {
         error = "The model can't be opened: " + path;
         return false;
@@ -610,7 +618,7 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
             bytes = embedded;
         else if (uri.compare(0, 5, "data:") == 0 && comma != std::string::npos)
             bytes = fromBase64(uri, comma + 7);
-        else if (!readFile(std::filesystem::path(path).parent_path() / uri, bytes))
+        else if (!readFile(std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(uri), bytes))
         {
             error = "The model's data can't be opened: " + uri;
             return false;
@@ -718,7 +726,10 @@ std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const s
         Hit hit = model.raycast(view.eye, ray, view.nearest, options.farthest, options.part, true);
         if (hit.found && options.material >= 0 && model.triangles[hit.triangle].material != static_cast<uint32_t>(options.material))
             hit = Hit();
-        if (hit.found && last.found && std::fabs(hit.distance - last.distance) > options.jump)
+        if (hit.found && options.within >= 0 && model.triangles[hit.triangle].part != static_cast<uint32_t>(options.within))
+            hit = Hit();
+        const double jump = std::max(options.jump, options.jumpShare * last.distance);
+        if (hit.found && last.found && std::fabs(hit.distance - last.distance) > jump)
             hit = Hit();
         if (hit.found)
         {
@@ -749,7 +760,7 @@ std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const s
             hit.u = dot(view.eye - a, q) / det;
             hit.v = dot(ray, r) / det;
             hit.distance = dot(ac, r) / det;
-            if (!(hit.distance > 0.0) || std::fabs(hit.distance - last.distance) > options.jump)
+            if (!(hit.distance > 0.0) || std::fabs(hit.distance - last.distance) > jump)
             {
                 finish();
                 continue;
@@ -919,6 +930,8 @@ public:
 
     void draw(const SurfaceStroke& stroke, uint32_t index, std::vector<PaintedShape>& out) const
     {
+        if (stroke.hidden)
+            return;
         std::vector<fla::BrushDab> run;
         size_t first = 0;
         double depth = 0.0;
@@ -1402,6 +1415,31 @@ Picture rasterize(const std::vector<PaintedShape>& shapes, int width, int height
         }
     });
     return picture;
+}
+
+int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y)
+{
+    // A small picture from the same eye, looking straight at the point, so
+    // that only what is near it is worked out.
+    const Lens lens(camera);
+    const Vec3 ray = lens.ray(x, y);
+    Camera close = camera;
+    close.target = camera.eye + ray;
+    close.width = close.height = 16;
+    close.fov = 2.0 * std::atan(close.height * 0.5 / (lens.focal * length(ray))) * 180.0 / kPi;
+    const std::vector<PaintedShape> shapes = render(model, strokes, close, RenderSettings());
+    for (size_t k = shapes.size(); k-- > 0;)
+    {
+        const PaintedShape& shape = shapes[k];
+        const float middle = close.width * 0.5f;
+        if (shape.left > middle || shape.right < middle || shape.top > middle || shape.bottom < middle)
+            continue;
+        PaintedShape solid = shape;
+        solid.opacity = 1.0f;
+        if (rasterize({solid}, close.width, close.height).rgba[(8 * 16 + 8) * 4 + 3] >= 128)
+            return static_cast<int>(shape.stroke);
+    }
+    return -1;
 }
 
 Picture guidePicture(const Model& model, const Camera& camera)

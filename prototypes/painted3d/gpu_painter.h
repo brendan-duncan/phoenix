@@ -24,8 +24,16 @@ struct GpuStats
     uint32_t dropped = 0;
 };
 
+struct GpuView
+{
+    /// Drawn at twice the size and brought down, for smoother edges.
+    bool fine = false;
+    /// The model, shaded as clay, under the paint.
+    bool guide = false;
+};
+
 /// Draws painted strokes with WebGPU. The strokes are handed to the graphics
-/// card once; each frame sends it only the camera and the order of the
+/// card once, and again only where they change; each frame sends it only the camera and the order of the
 /// objects. The same steps as render() and rasterize(), but the strokes are
 /// never made into outlines, so there is nothing to simplify differently
 /// from one frame to the next.
@@ -37,10 +45,15 @@ public:
     static std::unique_ptr<GpuPainter> make(const Model& model, const std::vector<SurfaceStroke>& strokes, std::string& error);
     ~GpuPainter();
 
-    /// The strokes over \a paper. With \a fine, drawn at twice the size and
-    /// brought down, for smoother edges. Empty, with \a error said, when the
+    /// Hands over the strokes from \a first on again, those before being as
+    /// they were. False, with \a error said, when there is no room for them.
+    bool change(const std::vector<SurfaceStroke>& strokes, size_t first, std::string& error);
+    /// Leaves out a stroke, or brings it back, without handing it over again.
+    void hide(size_t stroke, bool hidden);
+
+    /// The strokes over \a paper. Empty, with \a error said, when the
     /// graphics card failed.
-    Picture render(const Camera& camera, const RenderSettings& settings, const Color& paper, bool fine, std::string& error,
+    Picture render(const Camera& camera, const RenderSettings& settings, const Color& paper, const GpuView& view, std::string& error,
         GpuStats* stats = nullptr);
 
     /// The graphics card, and the memory the painting takes on it in MB.

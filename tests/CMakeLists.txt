@@ -132,6 +132,7 @@ if(PHOENIX_TESTS_HAVE_PARSER)
     test_painted3d.cpp
     ../prototypes/painted3d/painted3d.cpp
     ../prototypes/painted3d/village.cpp
+    ../prototypes/painted3d/easel.cpp
         test_shortcut_sets.cpp
         test_publish_settings.cpp
         test_swf_writer.cpp
@@ -195,6 +196,18 @@ if(TARGET phoenix_webgpu)
     target_sources(painted3d PRIVATE ../prototypes/painted3d/gpu_painter.cpp)
     target_link_libraries(painted3d PRIVATE phoenix_webgpu)
     target_compile_definitions(painted3d PRIVATE PHOENIX_GPU)
+endif()
+# And the window to paint in by hand: --target painted3d_studio
+if(TARGET phoenix_webgpu AND TARGET Qt6::Widgets AND NOT EMSCRIPTEN)
+    add_executable(painted3d_studio EXCLUDE_FROM_ALL ../prototypes/painted3d/studio.cpp ../prototypes/painted3d/easel.cpp
+        ../prototypes/painted3d/gpu_painter.cpp ../prototypes/painted3d/painted3d.cpp ../prototypes/painted3d/village.cpp)
+    target_link_libraries(painted3d_studio PRIVATE ${TEST_CORE} phoenix_webgpu Qt6::Widgets)
+    target_compile_definitions(painted3d_studio PRIVATE PHOENIX_PAINTED3D_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/painted3d")
+    set_target_properties(painted3d_studio PROPERTIES WIN32_EXECUTABLE ON)
+    if(MSVC)
+        target_compile_definitions(painted3d_studio PRIVATE _CRT_SECURE_NO_WARNINGS)
+        target_compile_options(painted3d_studio PRIVATE /utf-8)
+    endif()
 endif()
 if(MSVC)
     target_compile_definitions(painted3d PRIVATE _CRT_SECURE_NO_WARNINGS)

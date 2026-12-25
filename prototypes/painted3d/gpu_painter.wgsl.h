@@ -14,6 +14,7 @@ struct Frame {
     width: f32, height: f32, depthScale: f32, hazeHalf: f32,
     haze: vec4f,
     strokeCount: u32, dabCount: u32, bristleRanks: u32, occlusion: u32,
+    pictureScale: f32,
 }
 struct Dab {
     at: vec3f, stroke: u32,
@@ -22,7 +23,9 @@ struct Dab {
 struct Stroke {
     color: vec3f, opacity: f32,
     first: u32, count: u32, part: u32, seed: u32,
-    grain: f32, haze: f32, facing: f32, traits: u32, // bristles, and 256 when standing
+    grain: f32, haze: f32, facing: f32, traits: u32, // bristles, 256 when standing, 512 when hidden
+    // Its number among the strokes of its part.
+    rank: u32,
 }
 // A dab as the camera sees it: nothing of it shows when show is 0.
 struct Seen {
@@ -124,6 +127,7 @@ fn visible(standing: bool, size: vec2f, plane: f32, normal: vec3f, own: f32, at:
 fn projected(dab: Dab) -> Seen {
     var none: Seen;
     let stroke = strokes[dab.stroke];
+    if ((stroke.traits & 512u) != 0u) { return none; }
     let standing = (stroke.traits & 256u) != 0u;
     let size = unpack2x16float(dab.size);
     let ground = dab.at - frame.eye.xyz;
@@ -244,6 +248,32 @@ fn finish(index: u32, stroke: Stroke, begin: u32, end: u32) {
     if (end > begin) { finish(id.x, stroke, begin, end); }
 }
 
+// The guide, as clay in the light of a lamp by the camera. The way a face
+// is turned is read back from the depths around it.
+@vertex fn guideVertex(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
+    return vec4f(f32(i & 1u) * 4.0 - 1.0, f32(i >> 1u) * 4.0 - 1.0, 0.0, 1.0);
+}
+fn placeAt(at: vec2i) -> vec3f {
+    let stored = textureLoad(depths, clamp(at, vec2i(0), vec2i(textureDimensions(depths)) - 1), 0);
+    let p = (vec2f(at) + 0.5) / frame.depthScale;
+    return vec3f((p.x - frame.cx) / frame.focal, (p.y - frame.cy) / frame.focal, 1.0) * (frame.near / max(stored, 1e-9));
+}
+// The nearer in depth of the two neighbors, so as not to reach over an edge.
+fn slope(at: vec2i, middle: vec3f, step: vec2i) -> vec3f {
+    let after = placeAt(at + step) - middle;
+    let before = middle - placeAt(at - step);
+    return select(before, after, abs(after.z) < abs(before.z));
+}
+@fragment fn guideFragment(@builtin(position) position: vec4f) -> @location(0) vec4f {
+    let size = vec2f(textureDimensions(depths));
+    let at = vec2i(position.xy * size / (vec2f(frame.width, frame.height) * frame.pictureScale));
+    if (textureLoad(depths, at, 0) <= 0.0) { discard; }
+    let middle = placeAt(at);
+    let normal = normalize(cross(slope(at, middle, vec2i(1, 0)), slope(at, middle, vec2i(0, 1))));
+    let lit = abs(dot(normal, normalize(vec3f(0.35, 0.6, 0.75))));
+    return vec4f(vec3f(0.80, 0.78, 0.75) * (0.35 + 0.6 * lit), 1.0);
+}
+
 @compute @workgroup_size(1) fn settle() {
     let wide = atomicLoad(&draws.wide);
     let thin = atomicLoad(&draws.thin);
@@ -338,7 +368,7 @@ fn hair(stroke: Stroke, i: u32, k: u32) -> Seen {
     let pa = support(a, d);
     let pb = support(b, d);
     let p = select(pb, pa, dot(pa, d) >= dot(pb, d));
-    let place = (places[stroke.part] + index) * frame.bristleRanks + piece.y;
+    let place = (places[stroke.part] + stroke.rank) * frame.bristleRanks + piece.y;
     out.position = vec4f(p.x / frame.cx - 1.0, 1.0 - p.y / frame.cy, f32(place + 1u) / 16777216.0, 1.0);
     out.color = color;
     return out;
