@@ -83,6 +83,7 @@ public:
         MorphCurves,
         RawElement,
         PaintBrushStroke,
+        VideoInstance,
     };
 
     bool visible = true;
@@ -127,7 +128,8 @@ public:
         DOMType type = domType();
         return type == DOMType::BitmapInstance || type == DOMType::Shape || type == DOMType::Group ||
             type == DOMType::SymbolInstance || type == DOMType::OvalPrimitive ||
-            type == DOMType::RectanglePrimitive || type == DOMType::StaticText || type == DOMType::RawElement;
+            type == DOMType::RectanglePrimitive || type == DOMType::StaticText || type == DOMType::RawElement ||
+            type == DOMType::VideoInstance;
     }
 
     const Element* findParentElement() const;

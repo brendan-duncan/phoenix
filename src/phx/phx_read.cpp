@@ -36,6 +36,7 @@
 #include "../data/swatch.h"
 #include "../data/symbol.h"
 #include "../data/symbol_instance.h"
+#include "../data/video_instance.h"
 #include "../data/symbol_list.h"
 #include "../data/timeline.h"
 
@@ -791,9 +792,31 @@ fla::Element* readKind(const Reader& kind, fla::DOMElement* parent, Context& con
                 r.keep(raw->phxUnknown);
         }
         finish(r, context);
-        // A placed video: where it sits, to draw it by.
-        describeVideoInstance(*raw);
+        // A placed video, which older files kept as the XML it was read as.
+        if (fla::VideoInstance* video = videoInstanceFromXml(raw->xml, parent))
+        {
+            video->phxUnknown = raw->phxUnknown;
+            delete raw;
+            return video;
+        }
         return raw;
+    }
+    case s::Element::VideoInstance:
+    {
+        auto* video = new fla::VideoInstance(parent);
+        Reader r = kind.message();
+        while (r.next())
+        {
+            switch (r.field())
+            {
+            case s::VideoInstance::LibraryItemName: video->libraryItemName = r.string(); break;
+            case s::VideoInstance::FrameRight: video->frameRight = r.int32(); break;
+            case s::VideoInstance::FrameBottom: video->frameBottom = r.int32(); break;
+            default: r.keep(video->phxUnknown); break;
+            }
+        }
+        finish(r, context);
+        return video;
     }
     default:
         return nullptr;

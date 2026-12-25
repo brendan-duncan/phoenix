@@ -4,6 +4,10 @@ What changed in each release of Phoenix, newest first.
 
 ## 0.34.1 (Unreleased)
 
+- [Import Video](https://phoenixanimate.com/video.html) brings a video in as one library item that plays with the timeline. Move and scale it as a single object, drag it from the library to place it again, and keep it as reference or as part of the movie
+- A video on an ordinary layer is drawn in exported movies, image sequences and GIFs
+- Videos in FLA files from other apps can be selected, moved and resized, and keep those changes when saved
+- Scripts bring in a video with `document.importFile`
 - Groups in the Behaviors panel have a heading you can fold, rename, mute or turn off. Drag a heading to move the whole group, or drag behaviors in and out of it
 - [Sound Markers](https://phoenixanimate.com/sound.html#sound-markers) replaces Detect Beats. Mark hits, beats, bars or spoken lines on a waveform, pick the instrument by layer and frequency, fix the tempo by tapping, and hear a tick at each marker
 - Mute or solo a sound layer from the speaker beside its name, and right-click the layer to set its volume. Exports use the volume and mute

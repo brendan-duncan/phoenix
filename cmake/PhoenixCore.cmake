@@ -90,6 +90,7 @@ set(PHOENIX_CORE_SOURCES
     edit/layer_effects.cpp
     edit/library_commands.cpp
     edit/library_media.cpp
+    edit/video_item.cpp
     edit/library_transfer.cpp
     edit/linked_assets.cpp
     edit/lip_sync.cpp

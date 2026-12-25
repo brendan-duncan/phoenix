@@ -1,6 +1,7 @@
 #include "movie_explorer.h"
 
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
 #include "../data/document.h"
 #include "../data/frame.h"
 #include "../data/group.h"
@@ -149,6 +150,11 @@ void MovieExplorer::addElement(QTreeWidgetItem* parent, fla::Element* element, f
     case fla::Element::Type::BitmapInstance:
         name = QString::fromStdString(static_cast<fla::BitmapInstance*>(element)->libraryItemName);
         kind = "Bitmap";
+        shown = _shown.media;
+        break;
+    case fla::Element::Type::Video:
+        name = QString::fromStdString(static_cast<fla::VideoInstance*>(element)->libraryItemName);
+        kind = "Video";
         shown = _shown.media;
         break;
     case fla::Element::Type::Group:

@@ -11,6 +11,7 @@
 #include "tween_ease.h"
 
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
 #include "../data/filter.h"
 #include "../data/frame.h"
 #include "../data/group.h"
@@ -447,6 +448,9 @@ bool sameElement(const Element* earlier, const Element* later, int since)
     case Element::Type::BitmapInstance:
         return static_cast<const BitmapInstance*>(earlier)->libraryItemName ==
             static_cast<const BitmapInstance*>(later)->libraryItemName;
+    case Element::Type::Video:
+        return static_cast<const VideoInstance*>(earlier)->libraryItemName ==
+            static_cast<const VideoInstance*>(later)->libraryItemName;
     default:
         return false;
     }

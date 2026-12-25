@@ -104,6 +104,7 @@ const std::vector<Feature>& all()
         {"vector-feather", "Feathered fills and strokes", "fills and strokes with hard edges", {"phoenixFeather"}},
         {"slice-guides", "More slice guides", "9-slice scaling by the first and last guide each way",
             {"phoenixSlicesX", "phoenixSlicesY"}},
+        {"video", "Video", "each video as an empty frame, without its pictures", {"phoenixVideo"}},
         {"interactive-states", "Interactive states",
             "the scripts the states were turned into, which play the same, but no States panel to change them in",
             {"phoenixStates"}},
@@ -278,6 +279,10 @@ std::vector<Use> used(const Document& document)
         note({{"phoenixDrawingGuides", std::string()}}, "the document");
     if (!document.symmetry.empty())
         note({{"phoenixSymmetry", std::string()}}, "the document");
+    // A video Phoenix plays is a library item with a file of its own.
+    for (const Document::VideoInfo& video : document.videos)
+        if (!video.dataPath.empty())
+            note({{"phoenixVideo", std::string()}}, video.name);
     for (const Timeline* scene : document.timelines)
         timeline(scene, scene ? scene->name : std::string());
     if (document.symbolList)

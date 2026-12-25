@@ -8,7 +8,8 @@
 #include "../data/frame.h"
 #include "../data/group.h"
 #include "../data/layer.h"
-#include "../data/raw_element.h"
+#include "video_item.h"
+#include "../data/video_instance.h"
 #include "../data/symbol.h"
 #include "../data/symbol_list.h"
 #include "../data/timeline.h"
@@ -170,8 +171,8 @@ std::vector<CommandPtr> removeUses(Document& document, const std::string& item)
                 }
                 for (Element* element : frame->elements)
                 {
-                    auto* video = dynamic_cast<RawElement*>(element);
-                    if (video && video->videoItem == item)
+                    auto* video = dynamic_cast<VideoInstance*>(element);
+                    if (video && video->libraryItemName == item)
                         commands.push_back(CommandPtr(new RemoveElementCommand(frame, video, "Delete Video")));
                 }
             }
@@ -360,9 +361,12 @@ void RemoveMediaCommand::redo()
         if ((xml.rfind("<DOMSoundItem", 0) != 0 && xml.rfind("<DOMVideoItem", 0) != 0) ||
             tagAttribute(xml, "name") != media::escaped(_itemName))
             continue;
-        const std::string video = tagAttribute(xml, "videoDataHRef");
-        if (!video.empty())
-            dataPath = "bin/" + video;
+        // A video's data: its own stream, or the file Phoenix plays.
+        std::string data = tagAttribute(xml, video::kDataAttribute);
+        if (data.empty())
+            data = tagAttribute(xml, "videoDataHRef");
+        if (!data.empty())
+            dataPath = "bin/" + data;
         _taken.xmlTaken = true;
         _taken.xmlIndex = i;
         _taken.xml = xml;

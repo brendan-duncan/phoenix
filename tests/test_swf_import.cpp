@@ -970,7 +970,7 @@ TEST(swf_import_brings_back_a_video_as_an_item_of_its_size)
     CHECK(!layer->visible);
     CHECK(layer->frames.size() == 1 && layer->frames[0]->duration == 3);
     CHECK(layer->frames[0]->elements.size() == 1 &&
-          layer->frames[0]->elements[0]->elementType() == fla::Element::Type::Raw);
+          layer->frames[0]->elements[0]->elementType() == fla::Element::Type::Video);
 }
 
 TEST(swf_import_reads_the_movie_a_library_preloader_starts)

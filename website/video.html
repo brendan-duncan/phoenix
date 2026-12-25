@@ -30,11 +30,11 @@
 
 <p class="eyebrow">Animation</p>
 <h1>Video</h1>
-<p class="lead">Bring in footage or an animatic to animate over, and turn your animation into video files. Phoenix reads and writes video with the copy of ffmpeg that comes with it, so nothing else needs to be installed.</p>
+<p class="lead">Bring in footage or an animatic, to animate over or as part of your movie, and turn your animation into video files. Phoenix reads and writes video with the copy of ffmpeg that comes with it, so nothing else needs to be installed.</p>
 
-<h2 id="import-video">Import reference video</h2>
+<h2 id="import-video">Import video</h2>
 
-<p>Use reference video to trace live action, match a performance, or time your animation to an animatic.</p>
+<p>A video comes in as one item in the library and one object on the stage. Use it as reference, to trace live action, match a performance or time your animation to an animatic, or keep it in the finished movie.</p>
 
 <div class="split">
   <figure style="margin:0"><img src="assets/shots/menu-file-import.webp" alt="File, Import submenu: Import to Stage, Import to Library, Open External Library, Import Animatic and Import Video" width="240" height="126"></figure>
@@ -46,47 +46,60 @@
 </div>
 
 <dl class="defs">
-  <dt>Shrink to the stage width</dt><dd>On by default. A video wider than the stage is scaled down to the stage's width, keeping its shape, so the frames are lighter to store and draw. A smaller video is never scaled up. Turn it off to keep the video's full size.</dd>
-  <dt>Import its sound, as a stream</dt><dd>On by default. The video's sound comes in as a library sound named after the video, set to <a href="sound.html#sync">Stream</a> on the layer's first keyframe, so it plays in step as you scrub and play. A video with no sound simply brings none.</dd>
+  <dt>For reference only</dt><dd>On to begin with, and Phoenix remembers your choice. The video goes on a locked <a href="masks-guides.html#guide-layers">guide layer</a>, so it shows while you work but is never exported or published, and you can't move it by accident. Turn it off to put the video on an ordinary layer, as part of the movie.</dd>
+  <dt>Shrink to the stage width</dt><dd>On by default. A video wider than the stage is scaled down to the stage's width, keeping its shape, so it is lighter to store and play. A smaller video is never scaled up. Turn it off to keep the video's full size.</dd>
+  <dt>Import its sound, as a stream</dt><dd>On by default. The video's sound comes in as a library sound named after the video, set to <a href="sound.html#sync">Stream</a> on the layer's keyframe, so it plays in step as you scrub and play. A video with no sound simply brings none.</dd>
+  <dt>As separate bitmaps</dt><dd>Off by default. Instead of one video, every frame becomes a library bitmap on a keyframe of its own, in a library folder named after the video. Choose it when you want to move, trace or replace single frames. The document grows by a picture for every frame.</dd>
 </dl>
 
 <h3>What you get</h3>
 
 <ul>
-  <li>A new layer at the bottom of the timeline, named after the video. It is a <a href="masks-guides.html#guide-layers">guide layer</a> and starts locked, so you can't move or select the footage by accident while you draw above it.</li>
-  <li>One keyframe per frame of the document, each showing a still of the video at that moment. Phoenix samples the video at the document's frame rate, so a 30 fps video in a 24 fps document comes in as 24 stills a second, and the timing matches.</li>
-  <li>The stills, as JPEG bitmaps, in a library folder named after the video with <em>frames</em> on the end.</li>
+  <li>A video in the library, named after the file. Phoenix stores it inside the document as one compressed video at the document's frame rate, so a 30 fps video in a 24 fps document plays at the right speed, a frame of video for each frame of the timeline.</li>
+  <li>A new layer at the bottom of the timeline, named after the video, with one keyframe as long as the video.</li>
+  <li>The video on that keyframe, as a single object.</li>
   <li>The sound, if you asked for it.</li>
 </ul>
 
-<p>Because it is a guide layer, the video shows while you work but is never exported or published. The whole import is one step to undo.</p>
+<p>The whole import is one step to undo.</p>
 
-<h3>Working with the reference</h3>
+<h3>Working with a video</h3>
 
 <ul>
-  <li>Hide the layer to see your drawing alone, and show it again to compare. Remember that sounds on hidden layers are silent, so hiding the video layer silences its sound too.</li>
-  <li>Unlock the layer to move or scale a still, for example to line footage up with your stage. Each keyframe holds its own still, so a change to one leaves the others where they were.</li>
+  <li><strong>It plays with the timeline.</strong> Scrub or play and the video shows the frame the playhead has reached. Past its last frame it holds that frame; shorten or lengthen the keyframe's span to show less or hold longer.</li>
+  <li><strong>Move, scale and turn it as one object</strong> with the Selection and Free Transform tools, or type its position and size in the Properties panel. Unlock the layer first if it came in as reference.</li>
+  <li><strong>Adding a keyframe does not start it again.</strong> Keyframes that follow one another on the layer play the video straight through, so you can add one part way to move or resize the video from there. After a blank keyframe, the video starts from its first frame.</li>
+  <li><strong>Place it again</strong> by dragging the video from the library onto the stage. It plays from its first frame wherever its keyframe begins, inside symbols too.</li>
+  <li><strong>Reference or movie</strong> is the layer's choice: right-click the layer and choose <strong>Guide</strong> to switch. A video on an ordinary layer is drawn in <a href="export.html#export-movie">Export Movie</a>, image sequences and GIFs like any other artwork.</li>
+  <li>Hide the layer to see your drawing alone. Sounds on hidden layers are silent, so hiding the video layer silences its sound too.</li>
   <li>Use <span class="menu-path">Modify &rsaquo; Timeline &rsaquo; Split Audio</span> on the sound to slip part of the track; see <a href="sound.html#split-audio">Split Audio</a>.</li>
-  <li>When you are done with it, delete the layer, then the library folder of stills, to keep the file small. A long video at full size adds a lot of pictures to the document.</li>
+  <li>Delete the video from the library to take it, and every place it is used, out of the document.</li>
 </ul>
+
+<div class="note">
+  <p>SWF movies and HTML5 pages leave videos out. To put footage in one of those, import the video <strong>As separate bitmaps</strong>. The web editor shows a video as an empty frame, as a browser has no ffmpeg to decode it with.</p>
+</div>
 
 <h3>Video formats</h3>
 
-<p>Import Video lists MP4, MOV, M4V, AVI, MKV, WebM, FLV, WMV, MPG and MPEG files. Anything ffmpeg can decode in those containers works. If a file can't be read, Phoenix shows the message ffmpeg gave.</p>
+<p>Import Video lists MP4, MOV, M4V, AVI, MKV, WebM, FLV, WMV, MPG and MPEG files. Anything ffmpeg can decode in those containers works. If a file can't be read, Phoenix shows the message ffmpeg gave. Transparency in a video is not kept.</p>
 
 <p>For an animatic cut as an edit list rather than one video, see <a href="pipeline.html#start-from-the-animatic">Start from the animatic</a>.</p>
 
-<h2 id="video-in-fla-files">Video in FLA files</h2>
+<h3>In FLA files</h3>
 
-<p>An FLA file made elsewhere may hold video items of its own, embedded in the file or linked to a video beside it, placed on the stage. Phoenix keeps them and their placements as they are, and saves them back unchanged, so the file still works in the app that made it. It does not play them:</p>
+<p>Phoenix documents keep a video whole. An FLA or XFL file keeps it too, as a library video with the video file beside it, which Phoenix reads back; another FLA editor shows the item and an empty frame where it is placed.</p>
+
+<h2 id="video-in-fla-files">Video from other apps</h2>
+
+<p>An FLA file made elsewhere may hold video items of its own, embedded in the file or linked to a video beside it, placed on the stage. Phoenix keeps them and saves them back, so the file still works in the app that made it, and you can move and resize each placement. It does not play them, as their pictures are stored in a way Phoenix does not read:</p>
 
 <ul>
   <li>The library lists each video item. Double-click one to see whether it is embedded or linked, its size in pixels, its frame rate and the file it was imported from.</li>
   <li>On the stage, each placement draws as a dark frame with film-strip holes down its sides and the video's name in the middle, at the size the video was placed.</li>
-  <li>HTML5 pages leave placed videos out.</li>
 </ul>
 
-<p>To animate over such footage, get the original video file and bring it in with Import Video.</p>
+<p>To play such footage, get the original video file and bring it in with Import Video.</p>
 
 <h2 id="make-video">Make video files</h2>
 

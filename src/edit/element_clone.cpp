@@ -10,6 +10,7 @@
 #include "../data/group.h"
 #include "../data/oval_primitive.h"
 #include "../data/raw_element.h"
+#include "../data/video_instance.h"
 #include "../data/rectangle_primitive.h"
 #include "../data/shape.h"
 #include "../data/static_text.h"
@@ -132,6 +133,16 @@ Element* cloneElement(const Element& element, DOMElement* parent)
         RawElement* copy = new RawElement(parent);
         copyElementFields(raw, *copy);
         copy->xml = raw.xml;
+        return copy;
+    }
+    case Element::Type::Video:
+    {
+        const VideoInstance& video = static_cast<const VideoInstance&>(element);
+        VideoInstance* copy = new VideoInstance(parent);
+        copyElementFields(video, *copy);
+        copy->libraryItemName = video.libraryItemName;
+        copy->frameRight = video.frameRight;
+        copy->frameBottom = video.frameBottom;
         return copy;
     }
     case Element::Type::Oval:
@@ -265,6 +276,7 @@ void applyColorTransform(Element& element, const ColorTransform& transform)
     case Element::Type::SymbolInstance:
     case Element::Type::BitmapInstance:
     case Element::Type::Raw:
+    case Element::Type::Video:
         break;
     }
 }

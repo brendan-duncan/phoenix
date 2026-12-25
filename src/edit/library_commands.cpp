@@ -13,6 +13,7 @@
 #include "../data/group.h"
 #include "../data/layer.h"
 #include "../data/raw_element.h"
+#include "../data/video_instance.h"
 #include "../data/symbol.h"
 #include "../data/symbol_instance.h"
 #include "../data/symbol_list.h"
@@ -236,8 +237,8 @@ void usesOf(Element* element, const std::function<void(const std::string&)>& use
         for (Element* member : static_cast<Group*>(element)->members)
             usesOf(member, use);
         break;
-    case Element::Type::Raw:
-        use(static_cast<RawElement*>(element)->videoItem);
+    case Element::Type::Video:
+        use(static_cast<VideoInstance*>(element)->libraryItemName);
         break;
     default:
         break;
@@ -508,17 +509,9 @@ void applyRenames(Document& document, const Renames& renames)
             {
                 renamed(static_cast<BitmapInstance*>(element)->libraryItemName);
             }
-            else if (element->elementType() == Element::Type::Raw)
+            else if (element->elementType() == Element::Type::Video)
             {
-                // A video on the stage, kept as the XML it is written back as.
-                RawElement* raw = static_cast<RawElement*>(element);
-                if (raw->videoItem.empty() || !renamed(raw->videoItem))
-                    return;
-                const std::string key = "libraryItemName=\"";
-                const size_t at = raw->xml.find(key);
-                const size_t end = at == std::string::npos ? at : raw->xml.find('"', at + key.size());
-                if (end != std::string::npos)
-                    raw->xml.replace(at + key.size(), end - at - key.size(), xmlEscaped(raw->videoItem));
+                renamed(static_cast<VideoInstance*>(element)->libraryItemName);
             }
             else if (element->elementType() == Element::Type::Shape)
             {

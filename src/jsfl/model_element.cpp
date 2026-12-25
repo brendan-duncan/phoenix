@@ -6,6 +6,7 @@
 #include "model.h"
 
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
 #include "../data/document.h"
 #include "../data/fla_document.h"
 #include "../data/frame.h"
@@ -577,6 +578,7 @@ void describeElement(ClassDef<Element>& def)
         {
         case fla::Element::Type::SymbolInstance:
         case fla::Element::Type::BitmapInstance:
+        case fla::Element::Type::Video:
             return Value("instance");
         case fla::Element::Type::StaticText:
             return Value("text");
@@ -810,7 +812,9 @@ void describeElement(ClassDef<Element>& def)
 void describeInstance(ClassDef<Element>& def)
 {
     def.get("instanceType", [](Element& e) {
-        return Value(e.get().elementType() == fla::Element::Type::BitmapInstance ? "bitmap" : "symbol");
+        const fla::Element::Type type = e.get().elementType();
+        return Value(type == fla::Element::Type::BitmapInstance ? "bitmap"
+                     : type == fla::Element::Type::Video ? "embedded video" : "symbol");
     });
     def.get("libraryItem", [](Element& e) {
         fla::Element& element = e.get();
@@ -818,6 +822,8 @@ void describeInstance(ClassDef<Element>& def)
             return Value(findItem(e.session, e.document, instance->libraryItemName));
         if (auto* bitmap = dynamic_cast<fla::BitmapInstance*>(&element))
             return Value(findItem(e.session, e.document, bitmap->libraryItemName));
+        if (auto* video = dynamic_cast<fla::VideoInstance*>(&element))
+            return Value(findItem(e.session, e.document, video->libraryItemName));
         return Value::null();
     });
 }
@@ -1111,6 +1117,7 @@ const ClassInfo& classOf(const fla::Element* element)
     case fla::Element::Type::SymbolInstance:
         return classes.symbolInstance;
     case fla::Element::Type::BitmapInstance:
+    case fla::Element::Type::Video:
         return classes.bitmapInstance;
     case fla::Element::Type::StaticText:
         return classes.text;

@@ -124,6 +124,12 @@ public:
         /// Whether the video's frames are in the file (embedded) rather
         /// than linked.
         bool embedded = false;
+        /// For a video Phoenix plays (one it imported): where under the
+        /// package its video file is (its bytes are among extraFiles), and
+        /// how many frames it has at fps. Empty and 0 for a video another
+        /// app put in the file, which is kept but not played.
+        std::string dataPath;
+        int frames = 0;
     };
     std::vector<VideoInfo> videos;
 

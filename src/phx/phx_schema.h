@@ -112,6 +112,8 @@ namespace Filter { enum : uint32_t {
 
 namespace BitmapInstance { enum : uint32_t { LibraryItemName = 1 }; }
 
+namespace VideoInstance { enum : uint32_t { LibraryItemName = 1, FrameRight = 2, FrameBottom = 3 }; }
+
 namespace Text { enum : uint32_t {
     Left = 1, Top = 2, Width = 3, Height = 4, AutoExpand = 5, TextType = 6, InstanceName = 7, LineType = 8, Runs = 9,
 }; }

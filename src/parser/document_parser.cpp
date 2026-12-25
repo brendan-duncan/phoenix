@@ -17,6 +17,8 @@
 #include "../data/swatch.h"
 #include "../data/symbol.h"
 #include "../data/symbol_instance.h"
+#include "../data/video_instance.h"
+#include "../edit/video_item.h"
 #include "../third_party/tinyxml2/tinyxml2.h"
 #include <cstdint>
 #include "../edit/shape_tween.h"
@@ -30,8 +32,6 @@
 #include <cstring>
 
 namespace {
-
-void describeVideo(fla::RawElement& raw);
 
 std::string _currentFile;
 
@@ -1001,6 +1001,25 @@ bool parseSymbolInstance(const tinyxml2::XMLElement* element, fla::SymbolInstanc
     return true;
 }
 
+/// A video on the stage: the library video it plays and its frame, the box
+/// the picture fills.
+void parseVideoInstance(const tinyxml2::XMLElement* element, fla::VideoInstance* instance)
+{
+    parseElement(element, instance);
+    instance->libraryItemName = getAttribute(element, "libraryItemName");
+    instance->frameRight = getIntAttribute(element, "frameRight", 0);
+    instance->frameBottom = getIntAttribute(element, "frameBottom", 0);
+    instance->localBounds = fla::Rect(fla::Point(0.0, 0.0), fla::Point(instance->width(), instance->height()));
+    instance->bounds = instance->localBounds;
+    keepAttributes(element, {"libraryItemName", "frameRight", "frameBottom", "isSelected", "isFloating", "lockFlag"},
+        instance);
+    for (const tinyxml2::XMLElement* child = element->FirstChildElement(); child; child = child->NextSiblingElement())
+    {
+        if (std::strcmp(child->Name(), "matrix") != 0 && std::strcmp(child->Name(), "transformationPoint") != 0)
+            instance->extraChildren.push_back(elementText(child));
+    }
+}
+
 bool parseBitmapInstance(const tinyxml2::XMLElement* element, fla::BitmapInstance* instance)
 {
     if (!parseElement(element, instance))
@@ -1552,6 +1571,12 @@ fla::Element* parseElementByType(const tinyxml2::XMLElement* element, fla::DOMEl
         }
         return bitmapInstance;
     }
+    else if (std::strcmp(tagName, "DOMVideoInstance") == 0)
+    {
+        fla::VideoInstance* video = new fla::VideoInstance(parent);
+        parseVideoInstance(element, video);
+        return video;
+    }
     else if (std::strcmp(tagName, "DOMRectangleObject") == 0)
     {
         fla::RectanglePrimitive* rectangle = new fla::RectanglePrimitive(parent);
@@ -1582,30 +1607,11 @@ fla::Element* parseElementByType(const tinyxml2::XMLElement* element, fla::DOMEl
         delete text;
     }
 
-    // A kind Phoenix does not model (a component, a video, TLF text it
-    // could not read): kept as read, in its place, and written back.
+    // A kind Phoenix does not model (a component, TLF text it could not
+    // read): kept as read, in its place, and written back.
     fla::RawElement* raw = new fla::RawElement(parent);
     raw->xml = elementText(element);
-    describeVideo(*raw);
     return raw;
-}
-
-void describeVideo(fla::RawElement& raw)
-{
-    if (raw.xml.find("DOMVideoInstance") == std::string::npos)
-        return;
-    tinyxml2::XMLDocument xml;
-    if (xml.Parse(raw.xml.c_str(), raw.xml.size()) != tinyxml2::XML_SUCCESS || !xml.RootElement() ||
-        std::strcmp(xml.RootElement()->Name(), "DOMVideoInstance") != 0)
-        return;
-    const tinyxml2::XMLElement* element = xml.RootElement();
-    // Where it sits and how big its frame is, to draw it by.
-    parseElement(element, &raw);
-    raw.videoItem = getAttribute(element, "libraryItemName");
-    const double right = getDoubleAttribute(element, "frameRight", 0.0) / 20.0;
-    const double bottom = getDoubleAttribute(element, "frameBottom", 0.0) / 20.0;
-    raw.localBounds = fla::Rect(fla::Point(0.0, 0.0), fla::Point(right, bottom));
-    raw.bounds = raw.localBounds;
 }
 
 void collectVideoItems(fla::Document& document)
@@ -1627,6 +1633,14 @@ void collectVideoItems(fla::Document& document)
         video.fps = getDoubleAttribute(item, "fps", 0.0);
         video.source = getAttribute(item, "sourceExternalFilepath");
         video.embedded = !getAttribute(item, "videoDataHRef").empty();
+        // One Phoenix imported, whose file it plays.
+        const std::string data = getAttribute(item, fla::video::kDataAttribute);
+        if (!data.empty())
+        {
+            video.dataPath = "bin/" + data;
+            video.frames = getIntAttribute(item, fla::video::kFramesAttribute, 0);
+            video.embedded = true;
+        }
         document.videos.push_back(video);
     }
 }
@@ -2618,9 +2632,17 @@ bool parseDocument(fla::Document* document, const tinyxml2::XMLElement* element,
 
 } // namespace
 
-void describeVideoInstance(fla::RawElement& raw)
+fla::VideoInstance* videoInstanceFromXml(const std::string& text, fla::DOMElement* parent)
 {
-    describeVideo(raw);
+    if (text.find("DOMVideoInstance") == std::string::npos)
+        return nullptr;
+    tinyxml2::XMLDocument xml;
+    if (xml.Parse(text.c_str(), text.size()) != tinyxml2::XML_SUCCESS || !xml.RootElement() ||
+        std::strcmp(xml.RootElement()->Name(), "DOMVideoInstance") != 0)
+        return nullptr;
+    fla::VideoInstance* video = new fla::VideoInstance(parent);
+    parseVideoInstance(xml.RootElement(), video);
+    return video;
 }
 
 void collectVideos(fla::Document& document)

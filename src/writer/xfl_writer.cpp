@@ -1,5 +1,6 @@
 #include "xfl_writer.h"
 #include "../data/raw_element.h"
+#include "../data/video_instance.h"
 
 #include "edge_writer.h"
 
@@ -1022,6 +1023,21 @@ void XFLWriter::writeBitmapInstance(const BitmapInstance& instance, XMLElement* 
     parent->InsertEndChild(node);
 }
 
+void XFLWriter::writeVideoInstance(const VideoInstance& instance, XMLElement* parent)
+{
+    XMLDocument* doc = parent->GetDocument();
+    XMLElement* node = doc->NewElement("DOMVideoInstance");
+    PresentScope present(node, instance.presentAttributes);
+
+    setString(node, "libraryItemName", instance.libraryItemName);
+    setInt(node, "frameRight", instance.frameRight, 0);
+    setInt(node, "frameBottom", instance.frameBottom, 0);
+    writeElementCommon(instance, node);
+    writeElementKept(instance, node);
+
+    parent->InsertEndChild(node);
+}
+
 void XFLWriter::writeStaticText(const StaticText& text, XMLElement* parent)
 {
     XMLDocument* doc = parent->GetDocument();
@@ -1177,6 +1193,9 @@ void XFLWriter::writeElement(const Element& element, XMLElement* parent)
         break;
     case Element::Type::Raw:
         appendRawXml(static_cast<const RawElement&>(element).xml, parent);
+        break;
+    case Element::Type::Video:
+        writeVideoInstance(static_cast<const VideoInstance&>(element), parent);
         break;
     }
 }

@@ -11,6 +11,7 @@
 #include "../src/data/frame.h"
 #include "../src/data/layer.h"
 #include "../src/data/raw_element.h"
+#include "../src/data/video_instance.h"
 #include "../src/data/timeline.h"
 #include "../src/edit/library_media.h"
 #include "../src/jsfl/flfile.h"
@@ -169,9 +170,10 @@ TEST(jsfl_library_videos_rename_delete)
         data.extraFiles.emplace_back(std::string("bin/") + name + ".dat", std::vector<uint8_t>{1, 2, 3});
     }
     fla::Frame* frame = f.scene().layers[0]->frames[0];
-    auto* raw = new fla::RawElement(frame);
-    raw->videoItem = "clip.flv";
-    raw->xml = "<DOMVideoInstance libraryItemName=\"clip.flv\" frameRight=\"160\" frameBottom=\"160\"/>";
+    auto* raw = new fla::VideoInstance(frame);
+    raw->libraryItemName = "clip.flv";
+    raw->frameRight = 160;
+    raw->frameBottom = 160;
     frame->elements.push_back(raw);
     CHECK(f.run("var lib = fl.getDocumentDOM().library;\n"
                 "lib.items[lib.findItemIndex('clip.flv')].name = 'Intro';\n"
@@ -179,7 +181,7 @@ TEST(jsfl_library_videos_rename_delete)
                 "fl.trace(lib.deleteItem('spare.flv') + ' ' + lib.itemExists('spare.flv'));\n")
               .ok);
     expectOutput(f, "true video\ntrue false\n");
-    CHECK(raw->videoItem == "Intro" && raw->xml.find("libraryItemName=\"Intro\"") != std::string::npos);
+    CHECK(raw->libraryItemName == "Intro");
     CHECK(data.videos.size() == 1 && data.extraMedia.size() == 1 && data.extraFiles.size() == 1);
     CHECK(data.extraMedia[0].find("name=\"Intro\"") != std::string::npos);
     // Deleted while on the stage: its instance goes with it.
@@ -192,7 +194,7 @@ TEST(jsfl_library_videos_rename_delete)
     f.host.history(f.document).undo();
     CHECK(data.videos.size() == 1 && frame->elements.size() == 1 && frame->elements[0] == raw);
     f.host.history(f.document).undo();
-    CHECK(raw->videoItem == "clip.flv" && data.videos.size() == 2 && data.extraFiles.size() == 2);
+    CHECK(raw->libraryItemName == "clip.flv" && data.videos.size() == 2 && data.extraFiles.size() == 2);
 }
 
 TEST(jsfl_document_arrange_selection)

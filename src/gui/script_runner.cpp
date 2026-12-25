@@ -5,6 +5,7 @@
 
 #include "autosave.h"
 #include "media_import.h"
+#include "video_import.h"
 #include "main_window.h"
 #include "output_panel.h"
 #include "phoenix_view.h"
@@ -799,6 +800,21 @@ public:
             return false;
         }
         const QString file = QFileInfo(qtext(path)).absoluteFilePath();
+        // A video goes in the library, and to the stage on a layer of its
+        // own where it plays.
+        if (VideoImport::isVideo(file))
+        {
+            MainWindow::VideoImportOptions options;
+            options.reference = false;
+            options.libraryOnly = toLibrary;
+            QStringList problems;
+            const bool imported = _window.importVideoFile(file, options, &problems);
+            for (const QString& problem : problems)
+                trace(text(problem));
+            if (!imported)
+                error = problems.isEmpty() ? text(QFileInfo(file).fileName()) + " could not be imported." : std::string();
+            return imported;
+        }
         if (!MediaImport::isImage(file) && !MediaImport::isSound(file) && !MediaImport::isArtwork(file))
         {
             error = text(QFileInfo(file).fileName()) + " is not a file Phoenix imports.";

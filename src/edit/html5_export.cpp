@@ -31,6 +31,7 @@
 #include "../data/frame.h"
 #include "../data/layer.h"
 #include "../data/raw_element.h"
+#include "../data/video_instance.h"
 #include "../data/shape.h"
 #include "../data/static_text.h"
 #include "../data/symbol.h"
@@ -1139,6 +1140,9 @@ private:
                 out += ",\"cp\":" + parametersJson(component->second.parameters);
             return out + masks() + "}";
         }
+        case Element::Type::Video:
+            note("The video " + static_cast<const VideoInstance&>(element).libraryItemName + " is not published.");
+            return std::string();
         default:
             break;
         }

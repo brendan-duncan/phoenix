@@ -38,6 +38,9 @@
 #include "library_panel.h"
 #include "media_import.h"
 #include "video_import.h"
+#include "video_frames.h"
+#include "../data/video_instance.h"
+#include "../edit/video_item.h"
 #include "frame_picker_panel.h"
 #include "color_panel.h"
 #include "color_well.h"
@@ -7377,7 +7380,7 @@ void MainWindow::setupMenus()
     connect(importAnimaticAction, &QAction::triggered, this, &MainWindow::importAnimatic);
     QAction* importVideoAction = new QAction("Import &Video...", this);
     web_page::desktopOnly(importVideoAction);
-    importVideoAction->setStatusTip("Bring in a video to animate over, on a guide layer");
+    importVideoAction->setStatusTip("Bring in a video, to animate over or as part of the movie");
     connect(importVideoAction, &QAction::triggered, this, &MainWindow::importVideo);
     importMenu->addAction(importVideoAction);
     QAction* importPaperAction = importMenu->addAction("Import &Paper Drawings...");
@@ -13154,9 +13157,15 @@ void MainWindow::setupPropertiesPanel()
                 lines << QString("%1 frames a second").arg(video.fps, 0, 'g', 4);
             if (!video.source.empty())
                 lines << QString("Imported from %1").arg(QString::fromStdString(video.source).toHtmlEscaped());
-            lines << QString("Phoenix keeps the video and its placements as they are, and shows each placement as "
-                             "a frame; it does not play the video. To animate over footage, use File &gt; Import &gt; "
-                             "Import Video.");
+            if (video.frames > 0)
+                lines << QString("%1 frames").arg(video.frames);
+            if (video.dataPath.empty())
+                lines << QString("Phoenix keeps this video and its placements as they are, and shows each placement "
+                                 "as an empty frame: its pictures are stored in a way Phoenix does not read. To "
+                                 "play it, bring the original file in with File &gt; Import &gt; Import Video.");
+            else
+                lines << QString("It plays in step with the timeline wherever it is placed. Drag it from the "
+                                 "library to the stage to place it again.");
             modal::information(this, "Video Properties", lines.join("<br>"));
             return;
         }
@@ -13743,6 +13752,13 @@ void MainWindow::placeLibraryItem(const QString& kind, const QString& droppedNam
         bitmap->libraryItemName = itemName;
         element = bitmap;
     }
+    else if (kind == "video")
+    {
+        const fla::Document::VideoInfo* video = fla::video::find(*_flaDocument->document, itemName);
+        if (!video)
+            return;
+        element = fla::video::newInstance(*video, frame);
+    }
     if (!element)
         return;
 
@@ -13847,142 +13863,252 @@ void MainWindow::importVideo()
             if (ffmpeg.isEmpty())
                 return;
 
-            // The video import choices that matter for a reference.
+            // How the video comes in.
             QDialog* options = new QDialog(this);
             options->setWindowTitle("Import Video");
-            QLabel* about = new QLabel(QString("%1 goes on a guide layer of its own, a still for each frame at %2 fps, "
-                "to animate over. Guide layers are left out of what is published and exported.")
+            QLabel* about = new QLabel(QString("%1 goes in the library as a video and on a layer of its own, playing "
+                "in step with the timeline at %2 fps.")
                 .arg(QFileInfo(video).fileName()).arg(_flaDocument->document->frameRate, 0, 'f', 2), options);
             about->setWordWrap(true);
+            QCheckBox* reference = new QCheckBox("For reference only: a locked guide layer, left out of exports", options);
+            reference->setObjectName("importVideoReference");
+            reference->setChecked(QSettings().value("importVideo/reference", true).toBool());
             QCheckBox* fit = new QCheckBox("Shrink to the stage width", options);
             fit->setChecked(true);
             QCheckBox* sound = new QCheckBox("Import its sound, as a stream", options);
             sound->setChecked(true);
+            QCheckBox* stills = new QCheckBox("As separate bitmaps, a still on a keyframe for each frame", options);
+            stills->setObjectName("importVideoStills");
+            stills->setToolTip("Each frame becomes a library bitmap of its own that can be moved, traced or replaced "
+                               "alone. The document grows by a picture for every frame.");
             QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, options);
             connect(buttons, &QDialogButtonBox::accepted, options, &QDialog::accept);
             connect(buttons, &QDialogButtonBox::rejected, options, &QDialog::reject);
             QVBoxLayout* optionsLayout = new QVBoxLayout(options);
             optionsLayout->addWidget(about);
+            optionsLayout->addWidget(reference);
             optionsLayout->addWidget(fit);
             optionsLayout->addWidget(sound);
+            optionsLayout->addWidget(stills);
             optionsLayout->addWidget(buttons);
             options->setMinimumWidth(420);
-            modal::open(options, [this, asked, timeline, video, ffmpeg, fit, sound](int result) {
-                if (result != QDialog::Accepted || _flaDocument != asked)
+            modal::open(options, [this, asked, timeline, video, fit, sound, reference, stills](int result) {
+                if (result != QDialog::Accepted || _flaDocument != asked || editedTimeline() != timeline)
                     return;
-
-                fla::Document* document = _flaDocument->document;
-                QTemporaryDir folder;
-                if (!folder.isValid())
-                {
-                    modal::warning(this, "Import Video", "There is no room for the video's frames in the temporary folder.");
-                    return;
-                }
-                VideoImport::Result extracted;
-                QString error;
-                const double rate = document->frameRate > 0.0 ? document->frameRate : 24.0;
-                if (!VideoImport::extract(ffmpeg, video, folder.path(), rate, fit->isChecked() ? document->width : 0,
-                        sound->isChecked(), this, extracted, error))
-                {
-                    if (!error.isEmpty())
-                        modal::warning(this, "Import Video", error);
-                    return;
-                }
-
-                // The stills go in a library folder of their own.
-                const QString baseName = QFileInfo(video).completeBaseName();
-                const std::string folderName = fla::media::freeName(*document, baseName.toStdString() + " frames");
-                QStringList problems;
-                std::vector<fla::Bitmap*> bitmaps;
-                for (const QString& still : extracted.frames)
-                {
-                    QString stillError;
-                    fla::Bitmap* bitmap = MediaImport::loadImage(*document, still, stillError);
-                    if (!bitmap)
-                    {
-                        problems << stillError;
-                        continue;
-                    }
-                    bitmap->name = folderName + "/" + bitmap->name;
-                    bitmap->href = bitmap->name;
-                    bitmap->sourceExternalFilepath = video.toStdString();
-                    bitmaps.push_back(bitmap);
-                }
-                if (bitmaps.empty())
-                {
-                    modal::warning(this, "Import Video", problems.join("\n"));
-                    return;
-                }
-
-                // A locked guide layer at the bottom, a keyframe per still.
-                fla::Layer* layer = fla::newLayerFor(*timeline, false);
-                for (fla::Frame* frame : layer->frames)
-                    delete frame;
-                layer->frames.clear();
-                layer->name = baseName.toStdString();
-                layer->autoNamed = false;
-                layer->layerType = fla::Layer::Type::Guide;
-                layer->locked = true;
-                for (size_t i = 0; i < bitmaps.size(); ++i)
-                {
-                    fla::Frame* frame = new fla::Frame(layer);
-                    frame->index = static_cast<int>(i);
-                    frame->duration = 1;
-                    frame->keyMode = "9728";
-                    fla::BitmapInstance* instance = new fla::BitmapInstance(frame);
-                    instance->libraryItemName = bitmaps[i]->name;
-                    frame->elements.push_back(instance);
-                    layer->frames.push_back(frame);
-                }
-                layer->firstFrame = 0;
-                layer->lastFrame = static_cast<int>(bitmaps.size());
-
-                fla::CommandStack& stack = _editContext.commandStack();
-                stack.beginMacro("Import Video");
-                stack.push(fla::CommandPtr(new fla::AddFolderCommand(document, folderName)));
-                for (fla::Bitmap* bitmap : bitmaps)
-                    stack.push(fla::CommandPtr(new fla::AddBitmapCommand(document, bitmap, "Import Video")));
-                if (!extracted.audio.isEmpty())
-                {
-                    fla::media::Sound soundData;
-                    QString soundError;
-                    if (MediaImport::loadSound(extracted.audio, soundData, soundError))
-                    {
-                        soundData.name = baseName.toStdString() + ".wav";
-                        soundData.sourcePath = video.toStdString();
-                        auto* addSound = new fla::AddSoundCommand(document, soundData, "Import Video");
-                        const std::string soundName = addSound->soundName();
-                        stack.push(fla::CommandPtr(addSound));
-                        fla::Frame* first = layer->frames.front();
-                        first->extraAttributes.emplace_back("soundName", soundName);
-                        first->extraAttributes.emplace_back("soundSync", "stream");
-                    }
-                    else
-                    {
-                        problems << soundError;
-                    }
-                }
-                stack.push(fla::CommandPtr(new fla::AddLayerCommand(timeline, static_cast<int>(timeline->layers.size()), layer,
-                    "Import Video")));
-                stack.endMacro();
-                stack.breakMergeChain();
-
-                if (_libraryPanel)
-                    _libraryPanel->refreshIfStale();
-                if (_timelineView)
-                {
-                    _timelineView->refresh();
-                    _timelineView->refreshFrames();
-                }
-                onVisibilityChanged();
-                _phoenixView->invalidateBounds();
-                _phoenixView->clearCaches();
-                _phoenixView->update();
-                statusBar()->showMessage(QString("Imported %1 frames of %2.").arg(bitmaps.size()).arg(QFileInfo(video).fileName()), 5000);
-                if (!problems.isEmpty())
-                    modal::warning(this, "Import Video", problems.join("\n"));
+                QSettings().setValue("importVideo/reference", reference->isChecked());
+                VideoImportOptions chosen;
+                chosen.reference = reference->isChecked();
+                chosen.fit = fit->isChecked();
+                chosen.sound = sound->isChecked();
+                chosen.stills = stills->isChecked();
+                importVideoFile(video, chosen);
             });
         });
+}
+
+bool MainWindow::importVideoFile(const QString& video, const VideoImportOptions& options, QStringList* problemsOut)
+{
+    fla::Timeline* timeline = editedTimeline();
+    if (!_phoenixView || !_flaDocument || !_flaDocument->document || !timeline)
+        return false;
+    // What went wrong goes to the caller when it asks, else in a message.
+    const auto fail = [this, problemsOut](const QString& message) {
+        if (problemsOut)
+            *problemsOut << message;
+        else
+            modal::warning(this, "Import Video", message);
+    };
+    const QString ffmpeg = MovieExport::ffmpegPath();
+    if (ffmpeg.isEmpty())
+    {
+        fail(MovieExport::missingFfmpeg());
+        return false;
+    }
+    fla::Document* document = _flaDocument->document;
+    QTemporaryDir folder;
+    if (!folder.isValid())
+    {
+        fail("There is no room for the video in the temporary folder.");
+        return false;
+    }
+    const double rate = document->frameRate > 0.0 ? document->frameRate : 24.0;
+    const QString baseName = QFileInfo(video).completeBaseName();
+    const bool guide = options.reference;
+    // A sound for the layer's first keyframe.
+    const auto addSound = [this, document, video, baseName](const QString& wav, fla::Frame* first,
+                              QStringList& problems) {
+        if (wav.isEmpty())
+            return;
+        fla::media::Sound soundData;
+        QString soundError;
+        if (!MediaImport::loadSound(wav, soundData, soundError))
+        {
+            problems << soundError;
+            return;
+        }
+        soundData.name = baseName.toStdString() + ".wav";
+        soundData.sourcePath = video.toStdString();
+        auto* command = new fla::AddSoundCommand(document, soundData, "Import Video");
+        const std::string soundName = command->soundName();
+        _editContext.commandStack().push(fla::CommandPtr(command));
+        first->extraAttributes.emplace_back("soundName", soundName);
+        first->extraAttributes.emplace_back("soundSync", "stream");
+    };
+    const auto newLayer = [timeline, baseName, guide]() {
+        fla::Layer* layer = fla::newLayerFor(*timeline, false);
+        for (fla::Frame* frame : layer->frames)
+            delete frame;
+        layer->frames.clear();
+        layer->name = baseName.toStdString();
+        layer->autoNamed = false;
+        if (guide)
+        {
+            layer->layerType = fla::Layer::Type::Guide;
+            layer->locked = true;
+        }
+        return layer;
+    };
+    const auto added = [this, &fail](const QString& message, const QStringList& problems) {
+        if (_libraryPanel)
+            _libraryPanel->refreshIfStale();
+        if (_timelineView)
+        {
+            _timelineView->refresh();
+            _timelineView->refreshFrames();
+        }
+        onVisibilityChanged();
+        _phoenixView->invalidateBounds();
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+        statusBar()->showMessage(message, 5000);
+        if (!problems.isEmpty())
+            fail(problems.join("\n"));
+    };
+
+    if (!options.stills)
+    {
+        // One library video, playing along one keyframe's span.
+        VideoImport::Encoded encoded;
+        QString error;
+        if (!VideoImport::encode(ffmpeg, video, folder.path(), rate, options.fit ? document->width : 0,
+                options.sound && !options.libraryOnly, this, encoded, error))
+        {
+            if (!error.isEmpty())
+                fail(error);
+            return false;
+        }
+        QFile file(encoded.path);
+        fla::video::Item item;
+        if (file.open(QIODevice::ReadOnly))
+        {
+            const QByteArray bytes = file.readAll();
+            item.data.assign(bytes.begin(), bytes.end());
+        }
+        if (item.data.empty())
+        {
+            fail("The video could not be read back from the temporary folder.");
+            return false;
+        }
+        item.name = QFileInfo(video).fileName().toStdString();
+        item.sourcePath = video.toStdString();
+        item.width = encoded.width;
+        item.height = encoded.height;
+        item.fps = rate;
+        item.frames = encoded.frames;
+
+        QStringList problems;
+        fla::CommandStack& stack = _editContext.commandStack();
+        stack.beginMacro("Import Video");
+        auto* addVideo = new fla::AddVideoCommand(document, std::move(item), "Import Video");
+        const fla::Document::VideoInfo info = addVideo->video();
+        stack.push(fla::CommandPtr(addVideo));
+        if (options.libraryOnly)
+        {
+            stack.endMacro();
+            stack.breakMergeChain();
+            added(QString("Imported %1 to the library.").arg(QFileInfo(video).fileName()), problems);
+            return true;
+        }
+        fla::Layer* layer = newLayer();
+        fla::Frame* frame = new fla::Frame(layer);
+        frame->index = 0;
+        frame->duration = info.frames;
+        frame->keyMode = "9728";
+        frame->elements.push_back(fla::video::newInstance(info, frame));
+        layer->frames.push_back(frame);
+        layer->firstFrame = 0;
+        layer->lastFrame = info.frames;
+        addSound(encoded.audio, frame, problems);
+        stack.push(fla::CommandPtr(new fla::AddLayerCommand(timeline, static_cast<int>(timeline->layers.size()),
+            layer, "Import Video")));
+        stack.endMacro();
+        stack.breakMergeChain();
+        added(QString("Imported %1 frames of %2.").arg(info.frames).arg(QFileInfo(video).fileName()), problems);
+        return true;
+    }
+
+    VideoImport::Result extracted;
+    QString error;
+    if (!VideoImport::extract(ffmpeg, video, folder.path(), rate, options.fit ? document->width : 0,
+            options.sound, this, extracted, error))
+    {
+        if (!error.isEmpty())
+            fail(error);
+        return false;
+    }
+
+    // The stills go in a library folder of their own.
+    const std::string folderName = fla::media::freeName(*document, baseName.toStdString() + " frames");
+    QStringList problems;
+    std::vector<fla::Bitmap*> bitmaps;
+    for (const QString& still : extracted.frames)
+    {
+        QString stillError;
+        fla::Bitmap* bitmap = MediaImport::loadImage(*document, still, stillError);
+        if (!bitmap)
+        {
+            problems << stillError;
+            continue;
+        }
+        bitmap->name = folderName + "/" + bitmap->name;
+        bitmap->href = bitmap->name;
+        bitmap->sourceExternalFilepath = video.toStdString();
+        bitmaps.push_back(bitmap);
+    }
+    if (bitmaps.empty())
+    {
+        fail(problems.join("\n"));
+        return false;
+    }
+
+    // A layer at the bottom, a keyframe per still.
+    fla::Layer* layer = newLayer();
+    for (size_t i = 0; i < bitmaps.size(); ++i)
+    {
+        fla::Frame* frame = new fla::Frame(layer);
+        frame->index = static_cast<int>(i);
+        frame->duration = 1;
+        frame->keyMode = "9728";
+        fla::BitmapInstance* instance = new fla::BitmapInstance(frame);
+        instance->libraryItemName = bitmaps[i]->name;
+        frame->elements.push_back(instance);
+        layer->frames.push_back(frame);
+    }
+    layer->firstFrame = 0;
+    layer->lastFrame = static_cast<int>(bitmaps.size());
+
+    fla::CommandStack& stack = _editContext.commandStack();
+    stack.beginMacro("Import Video");
+    stack.push(fla::CommandPtr(new fla::AddFolderCommand(document, folderName)));
+    for (fla::Bitmap* bitmap : bitmaps)
+        stack.push(fla::CommandPtr(new fla::AddBitmapCommand(document, bitmap, "Import Video")));
+    addSound(extracted.audio, layer->frames.front(), problems);
+    stack.push(fla::CommandPtr(new fla::AddLayerCommand(timeline, static_cast<int>(timeline->layers.size()), layer,
+        "Import Video")));
+    stack.endMacro();
+    stack.breakMergeChain();
+    added(QString("Imported %1 frames of %2.").arg(bitmaps.size()).arg(QFileInfo(video).fileName()), problems);
+    return true;
 }
 
 void MainWindow::importMedia(const QStringList& paths, bool toStage, const QPointF* at, QStringList* problemsOut)

@@ -5,17 +5,13 @@
 
 namespace fla {
 
-/// An element of a kind Phoenix does not model (TLF text, a component, a
-/// video instance...), kept as the XML it was read as so a save writes it
-/// back in its place among the frame's elements. It is not drawn.
+/// An element of a kind Phoenix does not model (TLF text, a component...),
+/// kept as the XML it was read as so a save writes it back in its place
+/// among the frame's elements. It is not drawn.
 class RawElement : public Element
 {
 public:
     std::string xml;
-
-    /// For a video placed on the stage (DOMVideoInstance), the library video
-    /// it shows; read from the XML, which is what is written back.
-    std::string videoItem;
 
     RawElement(DOMElement* parent)
         : Element(parent)

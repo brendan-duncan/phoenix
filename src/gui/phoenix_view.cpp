@@ -77,6 +77,9 @@
 #include "../data/bitmap_instance.h"
 #include "../data/group.h"
 #include "../data/raw_element.h"
+#include "../data/video_instance.h"
+#include "../edit/video_item.h"
+#include "video_frames.h"
 #include "paint_recorder.h"
 #include "../data/linear_gradient.h"
 #include "../data/oval_primitive.h"
@@ -5843,13 +5846,13 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
             return;
         }
 
-    // Text and bitmaps are color, not line.
-    if (_renderPass == RenderPass::Lines && (element->elementType() == fla::Element::Type::StaticText ||
-                                                element->elementType() == fla::Element::Type::BitmapInstance))
+    // Text, bitmaps and videos are color, not line.
+    const bool picture = element->elementType() == fla::Element::Type::BitmapInstance ||
+                         element->elementType() == fla::Element::Type::Video;
+    if (_renderPass == RenderPass::Lines && (element->elementType() == fla::Element::Type::StaticText || picture))
         return;
-    // In outline view a text or bitmap shows as the box it occupies.
-    if (_outlineColor.isValid() && (element->elementType() == fla::Element::Type::StaticText ||
-                                    element->elementType() == fla::Element::Type::BitmapInstance))
+    // In outline view a text, bitmap or video shows as the box it occupies.
+    if (_outlineColor.isValid() && (element->elementType() == fla::Element::Type::StaticText || picture))
     {
         painter.save();
         painter.setBrush(Qt::NoBrush);
@@ -6867,13 +6870,33 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
         else
             TextLayout::draw(painter, *text);
     }
-    else if (type == fla::Element::Type::Raw && !static_cast<const fla::RawElement*>(element)->videoItem.empty())
+    else if (type == fla::Element::Type::Video)
     {
-        // A video: its frame, a film strip down each side and its name, as
-        // Phoenix does not play its frames.
-        const fla::RawElement* video = static_cast<const fla::RawElement*>(element);
-        const QRectF frame(video->localBounds.topLeft.x, video->localBounds.topLeft.y,
-            std::max(video->localBounds.width(), 32.0), std::max(video->localBounds.height(), 24.0));
+        // A video shows the frame its timeline has reached. One Phoenix has
+        // no pictures for (another app's, or with no ffmpeg to decode it)
+        // shows as its frame, a film strip down each side and its name.
+        const fla::VideoInstance* video = static_cast<const fla::VideoInstance*>(element);
+        const QRectF frame(0.0, 0.0, std::max(video->width(), 32.0), std::max(video->height(), 24.0));
+        QImage picture;
+        // An SWF movie has no place for the pictures, and is left without
+        // the video.
+        if (_capture)
+        {
+            painter.restore();
+            return;
+        }
+        if (_flaDocument && _flaDocument->document)
+        {
+            const fla::Frame* key = video->findAncestorOfType<fla::Frame>();
+            picture = VideoFrames::shown(*_flaDocument->document, *video, (key ? key->index : 0) + _elapsed);
+        }
+        if (!picture.isNull())
+        {
+            painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+            painter.drawImage(QRectF(0.0, 0.0, video->width(), video->height()), picture);
+            painter.restore();
+            return;
+        }
         painter.fillRect(frame, QColor(30, 30, 34));
         const double hole = std::max(2.0, std::min(frame.width(), frame.height()) / 16.0);
         painter.setPen(Qt::NoPen);
@@ -6889,7 +6912,7 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
             painter.setFont(font);
             painter.setPen(QColor(220, 220, 225));
             painter.drawText(frame.adjusted(hole * 2.5, 0, -hole * 2.5, 0), Qt::AlignCenter | Qt::TextWordWrap,
-                QString::fromStdString(video->videoItem));
+                QString::fromStdString(video->libraryItemName));
         }
     }
     else if (type == fla::Element::Type::BitmapInstance)
@@ -12832,7 +12855,7 @@ bool placeable(const QMimeData* data)
     if (!data->hasFormat(LibraryTree::mimeType()))
         return false;
     const QString text = QString::fromUtf8(data->data(LibraryTree::mimeType()));
-    return text.startsWith("symbol:") || text.startsWith("bitmap:");
+    return text.startsWith("symbol:") || text.startsWith("bitmap:") || text.startsWith("video:");
 }
 
 } // namespace
@@ -13339,9 +13362,9 @@ QRectF PhoenixView::calculateElementBounds(const fla::Element* element)
         bounds = transform.mapRect(bounds);
         return bounds;
     }
-    else if (type == fla::Element::Type::BitmapInstance)
+    else if (type == fla::Element::Type::BitmapInstance || type == fla::Element::Type::Video)
     {
-        // The bitmap's own size, placed by the instance.
+        // The bitmap's own size, or the video's frame, placed by the instance.
         QRectF bounds = calculateElementLocalBounds(element);
         QTransform transform(element->transform.m11, element->transform.m12,
                             element->transform.m21, element->transform.m22,
@@ -13802,6 +13825,11 @@ QRectF PhoenixView::calculateElementLocalBounds(const fla::Element* element)
         if (!pixmap.isNull())
             return QRectF(0, 0, pixmap.width(), pixmap.height());
         return QRectF(0, 0, 100, 100);
+    }
+    else if (type == fla::Element::Type::Video)
+    {
+        const fla::VideoInstance* video = static_cast<const fla::VideoInstance*>(element);
+        return QRectF(0, 0, std::max(video->width(), 1.0), std::max(video->height(), 1.0));
     }
     else if (type == fla::Element::Type::StaticText)
     {

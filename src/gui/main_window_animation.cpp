@@ -4,6 +4,8 @@
 #include "../jsfl/behavior_frames.h"
 #include "behavior_library.h"
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
+#include "video_frames.h"
 #include "../data/shape.h"
 #include "../data/symbol.h"
 #include "../data/symbol_instance.h"
@@ -851,6 +853,11 @@ void MainWindow::trackReference()
         auto* frame = fla::timeline::spanAt(*guide, at);
         auto* bitmap = frame && frame->elements.size() == 1 ?
             dynamic_cast<fla::BitmapInstance*>(frame->elements[0]) : nullptr;
+        // A video shows the frame it has reached.
+        auto* video = frame && frame->elements.size() == 1 ?
+            dynamic_cast<fla::VideoInstance*>(frame->elements[0]) : nullptr;
+        if (video && _flaDocument && _flaDocument->document)
+            return VideoFrames::shown(*_flaDocument->document, *video, at).convertToFormat(QImage::Format_Grayscale8);
         if (!bitmap)
             return {};
         return _phoenixView->libraryBitmap(text(bitmap->libraryItemName)).toImage().convertToFormat(QImage::Format_Grayscale8);

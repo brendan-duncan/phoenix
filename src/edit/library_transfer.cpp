@@ -8,6 +8,8 @@
 #include "../data/bitmap.h"
 #include "../data/bitmap_fill.h"
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
+#include "video_item.h"
 #include "../data/document.h"
 #include "../data/folder.h"
 #include "../data/frame.h"
@@ -86,6 +88,16 @@ std::string soundXml(const Document& document, const std::string& name)
     return std::string();
 }
 
+/// The DOMVideoItem text of the video \a name, among the document's media.
+std::string videoXml(const Document& document, const std::string& name)
+{
+    const std::string key = "name=\"" + escaped(name) + "\"";
+    for (const std::string& xml : document.extraMedia)
+        if (xml.find("<DOMVideoItem") != std::string::npos && xml.find(key) != std::string::npos)
+            return xml;
+    return std::string();
+}
+
 std::vector<uint8_t> fileOf(const Document& document, const std::string& path)
 {
     for (const auto& file : document.extraFiles)
@@ -141,6 +153,9 @@ void namesOf(Element& element, std::set<std::string>& names)
     case Element::Type::BitmapInstance:
         names.insert(static_cast<BitmapInstance&>(element).libraryItemName);
         break;
+    case Element::Type::Video:
+        names.insert(static_cast<VideoInstance&>(element).libraryItemName);
+        break;
     case Element::Type::Shape:
         bitmapFills(static_cast<Shape&>(element), [&](std::string& name) { names.insert(name); });
         break;
@@ -156,6 +171,8 @@ void renameIn(Element& element, const std::function<void(std::string&)>& rename)
         rename(static_cast<SymbolInstance&>(element).libraryItemName);
     else if (element.elementType() == Element::Type::BitmapInstance)
         rename(static_cast<BitmapInstance&>(element).libraryItemName);
+    else if (element.elementType() == Element::Type::Video)
+        rename(static_cast<VideoInstance&>(element).libraryItemName);
     else if (element.elementType() == Element::Type::Shape)
         bitmapFills(static_cast<Shape&>(element), rename);
 }
@@ -178,6 +195,9 @@ void uses(const Document& source, const Symbol& symbol, std::set<std::string>& n
             case Element::Type::BitmapInstance:
                 names.insert(static_cast<BitmapInstance&>(element).libraryItemName);
                 break;
+            case Element::Type::Video:
+                names.insert(static_cast<VideoInstance&>(element).libraryItemName);
+                break;
             case Element::Type::Shape:
                 bitmapFills(static_cast<Shape&>(element), [&](std::string& name) { names.insert(name); });
                 break;
@@ -194,7 +214,8 @@ void uses(const Document& source, const Symbol& symbol, std::set<std::string>& n
 
 bool present(const Document& document, const std::string& name)
 {
-    return symbolIn(document, name) || bitmapIn(document, name) || soundIn(document, name);
+    return symbolIn(document, name) || bitmapIn(document, name) || soundIn(document, name) ||
+        video::find(document, name);
 }
 
 /// The copy: what it adds, and what it replaces, both ways.
@@ -234,6 +255,15 @@ public:
         std::vector<uint8_t> data;
     };
     std::vector<Sound> _sounds;
+    struct Video
+    {
+        std::string xml;
+        Document::VideoInfo info;
+        /// Where its data goes under the package; empty with none.
+        std::string dataPath;
+        LazyBytes data;
+    };
+    std::vector<Video> _videos;
     /// A target symbol and a symbol holding the contents it swaps with.
     std::vector<std::pair<Symbol*, Symbol*>> _symbolSwaps;
     std::vector<std::pair<Bitmap*, Bitmap*>> _bitmapSwaps;
@@ -329,6 +359,29 @@ private:
             {
                 _target.resources.erase(std::remove(_target.resources.begin(), _target.resources.end(), bitmap),
                     _target.resources.end());
+            }
+        }
+        for (const Video& video : _videos)
+        {
+            if (add)
+            {
+                _target.extraMedia.push_back(video.xml);
+                _target.videos.push_back(video.info);
+                if (!video.dataPath.empty())
+                    _target.extraFiles.emplace_back(video.dataPath, video.data);
+            }
+            else
+            {
+                auto& media = _target.extraMedia;
+                media.erase(std::remove(media.begin(), media.end(), video.xml), media.end());
+                auto& videos = _target.videos;
+                videos.erase(std::remove_if(videos.begin(), videos.end(),
+                                 [&](const Document::VideoInfo& v) { return v.name == video.info.name; }),
+                    videos.end());
+                auto& files = _target.extraFiles;
+                files.erase(std::remove_if(files.begin(), files.end(),
+                                [&](const auto& file) { return !video.dataPath.empty() && file.first == video.dataPath; }),
+                    files.end());
             }
         }
         for (const Sound& sound : _sounds)
@@ -526,6 +579,54 @@ CommandPtr copyItems(Document& target, const Document& source, const std::vector
             command->_sounds.push_back(entry);
             any = true;
         }
+        else if (const Document::VideoInfo* video = video::find(source, name))
+        {
+            if (clash)
+                continue;
+            TransferCommand::Video entry;
+            entry.info = *video;
+            entry.info.name = to;
+            entry.xml = videoXml(source, name);
+            if (entry.xml.empty())
+                continue;
+            const auto attribute = [&entry](const std::string& key) {
+                const std::string start = " " + key + "=\"";
+                const size_t at = entry.xml.find(start);
+                const size_t end = at == std::string::npos ? at : entry.xml.find('"', at + start.size());
+                return end == std::string::npos ? std::string() : entry.xml.substr(at + start.size(), end - at - start.size());
+            };
+            const auto replaceAttribute = [&entry](const std::string& key, const std::string& value) {
+                const std::string start = " " + key + "=\"";
+                const size_t at = entry.xml.find(start);
+                if (at == std::string::npos)
+                    return;
+                const size_t end = entry.xml.find('"', at + start.size());
+                entry.xml.replace(at + start.size(), end - at - start.size(), value);
+            };
+            // Its data, the file Phoenix plays or another app's stream,
+            // filed under a name the target has not got.
+            const std::string key = !attribute(video::kDataAttribute).empty() ? video::kDataAttribute : "videoDataHRef";
+            const std::string from = attribute(key);
+            for (const auto& file : source.extraFiles)
+            {
+                if (from.empty() || file.first != "bin/" + from)
+                    continue;
+                std::string data = newData();
+                const size_t dot = from.find_last_of('.');
+                if (dot != std::string::npos)
+                    data = data.substr(0, data.size() - 4) + from.substr(dot);
+                entry.dataPath = "bin/" + data;
+                entry.data = file.second;
+                replaceAttribute(key, escaped(data));
+                if (!entry.info.dataPath.empty())
+                    entry.info.dataPath = entry.dataPath;
+                break;
+            }
+            replaceAttribute("name", escaped(to));
+            replaceAttribute("itemID", media::newItemId());
+            command->_videos.push_back(entry);
+            any = true;
+        }
     }
     if (renamedOut)
         *renamedOut = renamed;
@@ -566,6 +667,8 @@ CommandPtr copyItems(Document& target, const Document& source, const std::vector
         addFolders(bitmap->name);
     for (const TransferCommand::Sound& sound : command->_sounds)
         addFolders(sound.info.name);
+    for (const TransferCommand::Video& video : command->_videos)
+        addFolders(video.info.name);
     for (const std::string& path : folders)
     {
         const bool there = std::any_of(target.folders.begin(), target.folders.end(),

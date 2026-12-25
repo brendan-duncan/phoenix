@@ -6,12 +6,13 @@
 #include <string>
 
 namespace fla {
-class RawElement;
+class DOMElement;
+class VideoInstance;
 }
 
-/// For a raw element that is a placed video (DOMVideoInstance): its
-/// placement, frame and video, read from its XML, so it can be drawn.
-void describeVideoInstance(fla::RawElement& raw);
+/// The placed video (DOMVideoInstance) that \a xml is, for \a parent, which
+/// the caller owns; null when it is anything else.
+fla::VideoInstance* videoInstanceFromXml(const std::string& xml, fla::DOMElement* parent);
 
 /// The document's library videos, read from the media items it keeps as
 /// read (extraMedia).

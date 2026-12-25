@@ -32,6 +32,7 @@
 #include "../data/swatch.h"
 #include "../data/symbol.h"
 #include "../data/symbol_instance.h"
+#include "../data/video_instance.h"
 #include "../data/symbol_list.h"
 #include "../data/timeline.h"
 
@@ -519,6 +520,15 @@ Writer encodeKind(const fla::Element& element, uint32_t& field)
         field = s::Element::Raw;
         writeString(w, s::RawXml::Xml, static_cast<const fla::RawElement&>(element).xml);
         return w;
+    case fla::Element::Type::Video:
+    {
+        field = s::Element::VideoInstance;
+        const auto& video = static_cast<const fla::VideoInstance&>(element);
+        writeString(w, s::VideoInstance::LibraryItemName, video.libraryItemName);
+        writeInt(w, s::VideoInstance::FrameRight, video.frameRight, 0);
+        writeInt(w, s::VideoInstance::FrameBottom, video.frameBottom, 0);
+        return w;
+    }
     }
     field = 0;
     return w;

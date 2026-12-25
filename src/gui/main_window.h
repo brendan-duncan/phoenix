@@ -313,8 +313,8 @@ private slots:
     /// Import to Stage, images onto the current frame.
     void importToStage();
     void importToLibrary();
-    /// File > Import > Import Video: a video as a reference to animate
-    /// over, a still per frame on a guide layer with its sound.
+    /// File > Import > Import Video: a video for the library, playing on a
+    /// layer of its own, to animate over or as part of the movie.
     void importVideo();
     /// Shows and edits the scene at index (counting from 0) on its first
     /// frame, leaving any symbol being edited.
@@ -1354,6 +1354,24 @@ private:
     /// there.
     void placeLibraryItem(const QString& kind, const QString& name, const QPointF& position);
 
+    /// How Import Video brings a video in.
+    struct VideoImportOptions
+    {
+        /// On a locked guide layer, which exports leave out.
+        bool reference = true;
+        /// No wider than the stage.
+        bool fit = true;
+        /// Its sound too, as a stream on the layer.
+        bool sound = true;
+        /// A bitmap on a keyframe for each frame, not one video.
+        bool stills = false;
+        /// Into the library only, on no layer.
+        bool libraryOnly = false;
+    };
+    /// Brings the video file \a video into the timeline being edited, at
+    /// its bottom. What goes wrong is shown, or with \a problems given goes
+    /// there. False when nothing came in.
+    bool importVideoFile(const QString& video, const VideoImportOptions& options, QStringList* problems = nullptr);
     /// Brings image and sound files into the library as one undo step,
     /// placing the images on the current frame with \a toStage: their
     /// top-left at the stage's, or centered on \a at when given. Sounds go on

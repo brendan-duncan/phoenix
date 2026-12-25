@@ -256,6 +256,7 @@ set(HEADERS
     src/gui/hint_bubble.h
     src/gui/starter_templates.h
     src/gui/video_import.h
+    src/gui/video_frames.h
     src/gui/swatches_panel.h
     src/gui/media_import.h
     src/gui/timeline_audio.h
@@ -439,6 +440,7 @@ set(HEADERS
     src/edit/library_commands.h
     src/edit/find_replace.h
     src/edit/library_media.h
+    src/edit/video_item.h
     src/edit/frame_sound.h
     src/edit/frame_bake.h
     src/edit/inbetween.h
@@ -608,6 +610,7 @@ set(SOURCES
     src/gui/stage_drawers.cpp
     src/gui/starter_templates.cpp
     src/gui/video_import.cpp
+    src/gui/video_frames.cpp
     src/gui/swatches_panel.cpp
     src/gui/media_import.cpp
     src/gui/timeline_audio.cpp

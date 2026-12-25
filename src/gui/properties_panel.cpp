@@ -27,6 +27,7 @@
 #include "tool.h"
 
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
 #include "../data/document.h"
 #include "../data/filter.h"
 #include "../data/fla_document.h"
@@ -3755,6 +3756,15 @@ void PropertiesPanel::rebuildObjectTab()
         swapBitmap->setToolTip("Show another library bitmap in its place");
         connect(swapBitmap, &QPushButton::clicked, this, &PropertiesPanel::swapBitmapRequested);
         source->addField(0, 1, "", swapBitmap);
+        addPositionAndSize(page, elements);
+        break;
+    }
+    case fla::Element::Type::Video:
+    {
+        fla::VideoInstance* video = static_cast<fla::VideoInstance*>(element);
+        page->addWidget(makeHeader(objectGlyph("bitmap", palette()), "Video"));
+        PropertySection* source = addSection(page, "Video");
+        source->addField(0, 0, "Item", fieldLabel(QString::fromStdString(video->libraryItemName), this));
         addPositionAndSize(page, elements);
         break;
     }

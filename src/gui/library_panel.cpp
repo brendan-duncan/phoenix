@@ -312,8 +312,9 @@ void LibraryTree::startDrag(Qt::DropActions)
     if (!item)
         return;
     const int kind = item->data(0, KindRole).toInt();
-    static const char* const prefixes[] = {"folder:", "symbol:", "bitmap:", "sound:"};
-    if (kind < 0 || kind > 3)
+    // By LibraryPanel::Kind; a font is not dragged.
+    static const char* const prefixes[] = {"folder:", "symbol:", "bitmap:", "sound:", nullptr, "video:"};
+    if (kind < 0 || kind > 5 || !prefixes[kind])
         return;
     const QString name = item->data(0, NameRole).toString();
     QMimeData* data = new QMimeData;

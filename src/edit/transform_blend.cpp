@@ -1,6 +1,7 @@
 #include "transform_blend.h"
 #include "../data/element.h"
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
 #include "../data/symbol_instance.h"
 
 #include <algorithm>
@@ -233,7 +234,8 @@ bool tweenable(const Element* element)
         return false;
     const Element::Type type = element->elementType();
     return type == Element::Type::SymbolInstance || type == Element::Type::Group ||
-           type == Element::Type::StaticText || type == Element::Type::BitmapInstance;
+           type == Element::Type::StaticText || type == Element::Type::BitmapInstance ||
+           type == Element::Type::Video;
 }
 
 std::string identity(const Element* element)
@@ -242,6 +244,8 @@ std::string identity(const Element* element)
         return "symbol:" + instance->libraryItemName;
     if (const auto* bitmap = dynamic_cast<const BitmapInstance*>(element))
         return "bitmap:" + bitmap->libraryItemName;
+    if (const auto* video = dynamic_cast<const VideoInstance*>(element))
+        return "video:" + video->libraryItemName;
     return std::to_string(static_cast<int>(element->elementType()));
 }
 

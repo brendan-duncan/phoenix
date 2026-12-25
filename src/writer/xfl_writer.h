@@ -14,6 +14,7 @@ class XMLDocument;
 namespace fla {
 
 class BitmapInstance;
+class VideoInstance;
 class Document;
 class Element;
 class FillStyle;
@@ -123,6 +124,7 @@ private:
     void writeSymbolInstance(const SymbolInstance& instance, tinyxml2::XMLElement* parent);
     void writeGroup(const Group& group, tinyxml2::XMLElement* parent);
     void writeBitmapInstance(const BitmapInstance& instance, tinyxml2::XMLElement* parent);
+    void writeVideoInstance(const VideoInstance& instance, tinyxml2::XMLElement* parent);
     void writeStaticText(const StaticText& text, tinyxml2::XMLElement* parent);
     void writeRectanglePrimitive(const RectanglePrimitive& rectangle, tinyxml2::XMLElement* parent);
     void writeOvalPrimitive(const OvalPrimitive& oval, tinyxml2::XMLElement* parent);

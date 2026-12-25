@@ -21,7 +21,8 @@ public:
         BitmapInstance,
         Rectangle,
         Oval,
-        Raw
+        Raw,
+        Video
     };
 
     bool isLocked = false;

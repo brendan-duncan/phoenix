@@ -156,6 +156,8 @@ QString elementTypeName(const fla::Element& element)
         return "group";
     case fla::Element::Type::BitmapInstance:
         return "bitmap";
+    case fla::Element::Type::Video:
+        return "video";
     default:
         return "other";
     }

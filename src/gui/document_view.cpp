@@ -3,6 +3,7 @@
 #include <QSignalBlocker>
 #include <QTreeWidgetItemIterator>
 #include "../data/bitmap_instance.h"
+#include "../data/video_instance.h"
 #include "../data/edge.h"
 #include "../data/group.h"
 #include "../data/symbol_instance.h"
@@ -165,6 +166,10 @@ void DocumentView::setItemData(QTreeWidgetItem* item, const fla::DOMElement* ele
         case fla::DOMElement::DOMType::BitmapInstance:
             typeIcon = _bitmapIcon;
             typeTooltip = "Bitmap Instance";
+            break;
+        case fla::DOMElement::DOMType::VideoInstance:
+            typeIcon = _bitmapIcon;
+            typeTooltip = "Video";
             break;
         case fla::DOMElement::DOMType::StaticText:
             typeIcon = _textIcon;
@@ -484,6 +489,10 @@ void DocumentView::buildElementTree(QTreeWidgetItem* parentItem, const fla::Elem
                 const fla::BitmapInstance* instance = static_cast<const fla::BitmapInstance*>(element);
                 elementName = QString("Bitmap: %1").arg(QString::fromStdString(instance->libraryItemName));
             }
+            break;
+        case fla::Element::Type::Video:
+            elementName = QString("Video: %1").arg(QString::fromStdString(
+                static_cast<const fla::VideoInstance*>(element)->libraryItemName));
             break;
         case fla::Element::Type::Rectangle:
             elementName = "Rectangle";

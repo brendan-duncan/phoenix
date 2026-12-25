@@ -140,6 +140,7 @@ if(PHOENIX_TESTS_HAVE_PARSER)
         test_parallel.cpp
         test_lzma.cpp
         test_swf_sound.cpp
+        test_video_item.cpp
         test_swf_import.cpp
         test_postscript_import.cpp
         test_fla_doctor.cpp
