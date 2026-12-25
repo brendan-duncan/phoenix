@@ -4013,7 +4013,9 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
     auto before = std::make_shared<Attributes>();
     // The camera on the keyframe: between keyframes it is tweened, and the
     // Camera tool makes one.
-    const Shot shown = fla::scene3d::shotOf(*frame);
+    // A keyframe may hold only models, with the camera going on over it.
+    const bool holds = fla::scene3d::keyed(*frame);
+    const Shot shown = holds ? fla::scene3d::shotOf(*frame) : fla::scene3d::shotAt(*layer, frame->index);
     const auto field = [&](double value, double minimum, double maximum, int decimals, const QString& suffix,
                            std::function<void(Shot&, double)> set) {
         HotText* hot = makeHotText(minimum, maximum, decimals, suffix);
@@ -4021,7 +4023,7 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
         bindLive(hot,
             [=]() { *before = frame->extraAttributes; },
             [=, this](double to) {
-                Shot shot = fla::scene3d::shotOf(*frame);
+                Shot shot = fla::scene3d::keyed(*frame) ? fla::scene3d::shotOf(*frame) : shown;
                 set(shot, to);
                 fla::scene3d::setShot(frame->extraAttributes, shot);
                 if (_links.view)
@@ -4030,8 +4032,12 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
             },
             [=, this]() {
                 const Attributes after = frame->extraAttributes;
+                const Shot shot = fla::scene3d::shotOf(*frame);
                 frame->extraAttributes = *before;
-                push(std::make_unique<fla::SetPropertyCommand<Attributes>>(frame->extraAttributes, *before, after, "3D Camera"));
+                if (holds)
+                    push(std::make_unique<fla::SetPropertyCommand<Attributes>>(frame->extraAttributes, *before, after, "3D Camera"));
+                else if (_links.editContext && after != *before)
+                    fla::scene3d::key(_links.editContext->commandStack(), *layer, frame->index, shot);
             });
         return hot;
     };
@@ -4160,7 +4166,6 @@ void PropertiesPanel::showModel3D(int item)
 
 void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
 {
-    using Attributes = std::vector<std::pair<std::string, std::string>>;
     using painted3d::Placement;
     fla::Document* doc = document();
     const fla::scene3d::ScenePtr scene = doc ? fla::scene3d::find(*doc, *layer) : nullptr;
@@ -4184,46 +4189,50 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     });
     section->addLong(0, "Model", which);
 
-    const Placement shown = fla::scene3d::placementOf(*layer, *model, item);
-    auto before = std::make_shared<Attributes>();
+    // As it stands at the playhead.
+    const int at = _links.view ? _links.view->playheadFrame() : 0;
+    const Placement shown = fla::scene3d::placementAt(*layer, *model, item, at);
     const auto changed = [this]() {
         if (_links.view)
             _links.view->clearCaches();
         emit documentEdited();
     };
-    const auto live = [=](const std::function<void(Placement&)>& set) {
-        Placement now = fla::scene3d::placementOf(*layer, *model, item);
-        set(now);
-        fla::scene3d::setPlacement(layer->extraAttributes, item, now);
+    // One step, that may put in or take out a keyframe.
+    const auto step = [=, this](const std::function<void(fla::CommandStack&)>& run) {
+        scene->held = {};
+        if (!_links.editContext)
+            return;
+        run(_links.editContext->commandStack());
+        _links.editContext->commandStack().breakMergeChain();
+        changed();
+        refresh();
     };
     const auto field = [&](double value, double minimum, double maximum, int decimals, const QString& suffix,
                            std::function<void(Placement&, double)> set) {
         HotText* hot = makeHotText(minimum, maximum, decimals, suffix);
         hot->setValue(value);
         bindLive(hot,
-            [=]() { *before = layer->extraAttributes; },
+            [=]() {},
             [=](double to) {
-                live([&](Placement& p) { set(p, to); });
+                // Held until the edit is done, as it may need a keyframe.
+                Placement now = shown;
+                set(now, to);
+                scene->held = {layer, item, now};
                 changed();
             },
-            [=, this]() {
-                const Attributes after = layer->extraAttributes;
-                layer->extraAttributes = *before;
-                push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, *before, after, "Place 3D Model"));
+            [=]() {
+                if (scene->held.layer != layer)
+                    return;
+                const Placement to = scene->held.place;
+                step([&](fla::CommandStack& stack) { fla::scene3d::place(stack, *layer, *model, item, at, to); });
             });
         return hot;
     };
     // At one go: a check box or a list.
-    const auto choose = [=, this](const char* name, const std::function<void(Placement&)>& set) {
-        const Attributes was = layer->extraAttributes;
-        live(set);
-        const Attributes after = layer->extraAttributes;
-        layer->extraAttributes = was;
-        if (after == was)
-            return;
-        push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, was, after, name));
-        changed();
-        refresh();
+    const auto choose = [=](const char* name, const std::function<void(Placement&)>& set) {
+        Placement to = shown;
+        set(to);
+        step([&](fla::CommandStack& stack) { fla::scene3d::place(stack, *layer, *model, item, at, to, name); });
     };
     const QString degrees = QString::fromUtf8("\u00b0");
     section->addField(1, 0, "X", field(shown.at.x, -1e6, 1e6, 2, "", [](Placement& p, double v) { p.at.x = v; }));
@@ -4238,6 +4247,71 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     visible->setChecked(shown.shown);
     connect(visible, &QCheckBox::clicked, this, [=](bool on) { choose("Show 3D Model", [on](Placement& p) { p.shown = on; }); });
     section->addField(4, 1, "", visible);
+
+    // Its way over time.
+    const bool keyframed = fla::scene3d::modelKeyed(*layer, item);
+    auto* moving = new QCheckBox("Keyframes", this);
+    moving->setObjectName("scene3DKeyframes");
+    moving->setToolTip("Move the model over time: it is keyframed as it stands on this frame, and placing it on another frame moves it there");
+    moving->setChecked(keyframed);
+    connect(moving, &QCheckBox::clicked, this, [=](bool on) {
+        step([&](fla::CommandStack& stack) {
+            on ? fla::scene3d::keyModel(stack, *layer, *model, item, at) : fla::scene3d::unkeyModelWholly(stack, *layer, *model, item, at);
+        });
+    });
+    section->addField(5, 0, "", moving);
+    if (keyframed)
+    {
+        const fla::Frame* from = fla::scene3d::modelKeyBefore(*layer, item, at);
+        const bool here = from && from->index == at;
+        auto* key = new QPushButton(here ? "Remove Key" : "Add Key", this);
+        key->setObjectName("scene3DKey");
+        key->setToolTip(here ? "Take away the model's keyframe on this frame" : "Keyframe the model as it stands on this frame");
+        connect(key, &QPushButton::clicked, this, [=] {
+            step([&](fla::CommandStack& stack) {
+                here ? fla::scene3d::unkeyModel(stack, *layer, *model, item, at) : fla::scene3d::keyModel(stack, *layer, *model, item, at);
+            });
+        });
+        section->addField(5, 1, "", key);
+        fla::scene3d::ModelKey way;
+        if (from && fla::scene3d::modelKeyOf(*from, item, way))
+        {
+            const int start = from->index;
+            auto* then = new QComboBox(this);
+            then->setObjectName("scene3DThen");
+            then->addItems({"Moves to the next", "Stays until the next"});
+            then->setToolTip(QString("How the model goes on from its keyframe on frame %1").arg(start + 1));
+            then->setCurrentIndex(way.moves ? 0 : 1);
+            connect(then, &QComboBox::activated, this, [=](int index) {
+                step([&](fla::CommandStack& stack) { fla::scene3d::setModelWay(stack, *layer, item, start, index == 0, way.ease); });
+            });
+            section->addField(6, 0, "Then", then);
+            if (way.moves)
+            {
+                HotText* ease = makeHotText(-100.0, 100.0, 0);
+                ease->setValue(way.ease);
+                ease->setToolTip("Below 0 it starts slowly, above 0 it slows down to the next keyframe");
+                auto to = std::make_shared<double>(way.ease);
+                bindLive(ease, [] {}, [=](double value) { *to = value; }, [=] {
+                    step([&](fla::CommandStack& stack) { fla::scene3d::setModelWay(stack, *layer, item, start, true, *to); });
+                });
+                section->addField(6, 1, "Ease", ease);
+            }
+        }
+        auto* facing = new QCheckBox("Faces its way", this);
+        facing->setObjectName("scene3DFacing");
+        facing->setToolTip("Turn the model to face the way it goes; Turn is then added, for a model whose front is another side");
+        facing->setChecked(fla::scene3d::facesItsWay(*layer, item));
+        connect(facing, &QCheckBox::clicked, this, [=](bool on) {
+            step([&](fla::CommandStack& stack) {
+                auto after = layer->extraAttributes;
+                fla::scene3d::setFacesItsWay(after, item, on);
+                stack.push(std::make_unique<fla::SetPropertyCommand<decltype(after)>>(layer->extraAttributes, layer->extraAttributes, after,
+                    "Face Its Way"));
+            });
+        });
+        section->addField(7, 0, "", facing);
+    }
     if (!held.rig || held.rig->clips.empty())
         return;
 
@@ -4253,16 +4327,29 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         const int clip = clips->itemData(index).toInt();
         choose("3D Animation", [clip](Placement& p) { p.clip = clip; });
     });
-    section->addLong(5, "Plays", clips);
+    section->addLong(8, "Plays", clips);
+    const bool switched = std::any_of(layer->frames.begin(), layer->frames.end(),
+        [&](const fla::Frame* frame) { return frame && frame->index == at && fla::scene3d::clipSwitched(*frame, item); });
+    auto* change = new QPushButton(switched ? "Don't Switch Here" : "Switch Here", this);
+    change->setObjectName("scene3DSwitch");
+    change->setToolTip(switched ? "Go on with what the model played before this frame"
+                                : "Choose anew from this frame on, such as standing still at the end of a walk");
+    connect(change, &QPushButton::clicked, this, [=] {
+        step([&](fla::CommandStack& stack) { fla::scene3d::switchClip(stack, *layer, *model, item, at, !switched); });
+    });
     if (shown.clip < 0)
+    {
+        section->addField(9, 1, "", change);
         return;
-    section->addField(6, 0, "From frame", field(shown.start + 1.0, -1e5, 1e6, 0, "", [](Placement& p, double v) { p.start = v - 1.0; }));
-    section->addField(6, 1, "Speed", field(shown.speed * 100.0, -1e4, 1e4, 0, "%", [](Placement& p, double v) { p.speed = v / 100.0; }));
+    }
+    section->addField(9, 0, "From frame", field(shown.start + 1.0, -1e5, 1e6, 0, "", [](Placement& p, double v) { p.start = v - 1.0; }));
+    section->addField(9, 1, "Speed", field(shown.speed * 100.0, -1e4, 1e4, 0, "%", [](Placement& p, double v) { p.speed = v / 100.0; }));
     auto* loop = new QCheckBox("Loop", this);
     loop->setToolTip("Go round again at the end instead of holding the last moment");
     loop->setChecked(shown.loop);
     connect(loop, &QCheckBox::clicked, this, [=](bool on) { choose("3D Animation", [on](Placement& p) { p.loop = on; }); });
-    section->addField(7, 0, "", loop);
+    section->addField(10, 0, "", loop);
+    section->addField(10, 1, "", change);
 }
 
 void PropertiesPanel::addCameraSections(QVBoxLayout* layout, fla::Frame* frame)

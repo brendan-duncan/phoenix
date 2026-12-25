@@ -44,6 +44,16 @@ public:
     const fla::scene3d::ScenePtr& scene() const { return _scene; }
     void setOrbit(const painted3d::Orbit& orbit);
     void setAir(const painted3d::RenderSettings& air);
+    /// The ways keyframed models go, shown while placing: a point for each
+    /// frame, and which of them are keyframes.
+    struct Way
+    {
+        std::vector<painted3d::Vec3> points;
+        std::vector<size_t> keys;
+    };
+    void setWays(std::vector<Way> ways);
+    /// The model last taken hold of.
+    size_t lastPlaced() const { return _carried; }
     /// How the models stand and what moment of their clips it is.
     void setPose(const painted3d::Pose& pose);
     Tool tool() const { return _tool; }
@@ -100,11 +110,13 @@ private:
     /// The stroke in hand, as far as it has come.
     void handOverStroke() { _scene->changed(_scene->painting.strokeStart()); }
     void tell();
+    void drawWays(QPainter& painter) const;
 
     fla::scene3d::ScenePtr _scene;
     painted3d::Orbit _orbit;
     painted3d::RenderSettings _air;
     painted3d::Pose _pose;
+    std::vector<Way> _ways;
 
     /// The model being moved: where it stood and where it was taken hold of.
     size_t _carried = 0;

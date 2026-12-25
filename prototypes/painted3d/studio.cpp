@@ -305,6 +305,8 @@ int main(int argc, char** argv)
             std::printf("%s\n", qPrintable(error));
         return 1;
     }
+    // Checked unseen, where the real pointer can't cross it.
+    studio.setAttribute(Qt::WA_DontShowOnScreen, !tryFolder.isEmpty());
     studio.show();
     if (!tryFolder.isEmpty())
         return tryOut(studio, tryFolder) ? 1 : 0;

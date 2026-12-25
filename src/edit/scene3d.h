@@ -66,12 +66,20 @@ Shot shotOf(const Frame& frame);
 void setShot(Attributes& attributes, const Shot& shot);
 
 /// The camera on \a frame of a scene's layer: along a smooth path through
-/// the keyframes that are tweened, still where they are not.
+/// the keyframes that are tweened, still where they are not. Keyframes that
+/// hold no camera, only where models stand, are passed over.
 Shot shotAt(const Layer& layer, double frame);
 
 /// Puts the camera at \a shot on \a frame, as one step: on the keyframe
 /// there, or on a new one the span before is tweened to.
 void key(CommandStack& commands, Layer& layer, int frame, const Shot& shot);
+/// The keyframe on \a frame, holding the camera as it is there: made, or
+/// given a camera, when it isn't or has none, and then the camera's keyframe
+/// before is tweened to it. Whether it had to be is said in \a made.
+Frame* cameraKeyframe(CommandStack& commands, Layer& layer, int frame, bool& made);
+/// A keyframe just put in at a frame goes on as the camera did there, which
+/// a keyframe that holds only models may stand before.
+void goOnAs(const Layer& layer, Frame& frame);
 
 /// The layer whose camera \a layer is seen through: itself, or another
 /// scene's layer of its timeline that it follows by name, so that several
@@ -103,12 +111,61 @@ enum class ModelLook
 ModelLook lookOf(const Layer& layer);
 void setLook(Attributes& attributes, ModelLook look);
 
-/// Where a model of the scene stands on \a layer, and how it plays: as the
-/// layer says, or as it came in.
+/// Where a model of the scene stands on \a layer, and how it plays, but for
+/// its keyframes: as the layer says, or as it came in.
 painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& model, size_t item);
 void setPlacement(Attributes& attributes, size_t item, const painted3d::Placement& placement);
+/// A model may be keyframed. A keyframe of the layer then holds where it
+/// stands there, whether it moves on from there to its next or stays until
+/// then, and how that is eased (as a tween's, -100 to 100). Its path is its
+/// own: the camera's keyframes and other models' don't touch it.
+struct ModelKey
+{
+    painted3d::Placement place;
+    bool moves = true;
+    double ease = 0.0;
+};
+bool modelKeyed(const Layer& layer, size_t item);
+bool modelKeyOf(const Frame& frame, size_t item, ModelKey& key);
+/// The keyframe \a item goes from on \a frame: its last until then, or null.
+const Frame* modelKeyBefore(const Layer& layer, size_t item, double frame);
+/// Whether \a item begins to play something else on a keyframe.
+bool clipSwitched(const Frame& frame, size_t item);
+/// A keyframed model may turn to face the way it goes, its own turn then
+/// counted from there; a model faces forward along z. How far that turns it
+/// on \a frame, in degrees: 0 for one that doesn't. poseAt() adds it.
+bool facesItsWay(const Layer& layer, size_t item);
+void setFacesItsWay(Attributes& attributes, size_t item, bool on);
+double headingAt(const Layer& layer, size_t item, double frame);
+/// Where a model stands on \a frame, but for facing its way, and what it
+/// plays then.
+painted3d::Placement placementAt(const Layer& layer, const painted3d::Model& model, size_t item, double frame);
+
+/// Each one step to undo. Puts a model at \a to on \a frame: on a keyframe
+/// there when it is keyframed, or else for the whole layer. What it plays
+/// changes from where it last began to play something.
+void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame, const painted3d::Placement& to,
+    const char* name = "Place 3D Model");
+/// Keyframes a model as it stands on \a frame, or takes that away again;
+/// with its last keyframe gone it stands where it was on that.
+void keyModel(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame);
+void unkeyModel(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame);
+/// Takes all of them away: it stands as it did on \a frame.
+void unkeyModelWholly(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame);
+/// How it goes on from its keyframe on \a frame.
+void setModelWay(CommandStack& commands, Layer& layer, size_t item, int frame, bool moves, double ease);
+/// Has what a model plays be chosen anew from \a frame on, or not.
+void switchClip(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame, bool on);
+
+/// A model while a hand or a field moves it, before that is a step.
+struct HeldModel
+{
+    const Layer* layer = nullptr;
+    size_t item = 0;
+    painted3d::Placement place;
+};
 /// How all of them are on \a frame.
-painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate);
+painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate, const HeldModel* held = nullptr);
 
 /// A scene as it is worked on: shared by all that show or paint it. The
 /// model stands as the last to use it posed it, so each poses it first.
@@ -128,6 +185,8 @@ public:
     void changed(size_t first);
     /// Goes up with every change.
     uint64_t revision() const { return _revision; }
+
+    HeldModel held;
 
     /// What draws it, and the first stroke that has not been handed to it.
     std::unique_ptr<painted3d::Painter> painter;

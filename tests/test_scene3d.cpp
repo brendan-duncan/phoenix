@@ -568,3 +568,221 @@ TEST(scene3d_a_model_is_added_and_taken_back)
     CHECK(scene && scene->model->items.size() == 2 && same(scene->painting.strokes(), made.scene->painting.strokes()));
     CHECK(scene && scene3d::placementOf(layer, *scene->model, 1) == place);
 }
+
+namespace {
+
+const fla::Frame* frameOn(const fla::Layer& layer, int index)
+{
+    for (const fla::Frame* frame : layer.frames)
+        if (frame->index == index)
+            return frame;
+    return nullptr;
+}
+
+/// What the camera does over all of a layer.
+std::vector<scene3d::Shot> film(const fla::Layer& layer)
+{
+    std::vector<scene3d::Shot> shots;
+    for (int i = 0; i < 48; ++i)
+        shots.push_back(scene3d::shotAt(layer, i * 0.5));
+    return shots;
+}
+
+} // namespace
+
+TEST(scene3d_models_cross_the_scene)
+{
+    Made made;
+    const Model& model = *made.scene->model;
+    fla::Layer& layer = *made.layer;
+    // The camera eases from its first keyframe to its last, meanwhile.
+    made.key(0, shot(0.0, 10.0, 0.0))->acceleration = -60;
+    made.key(20, shot(5.0, 20.0, 90.0), false);
+    const std::vector<scene3d::Shot> filmed = film(layer);
+    const auto at = [&](double frame) { return scene3d::placementAt(layer, model, 0, frame); };
+    const auto put = [&](int frame, double x, double turn) {
+        Placement to = at(frame);
+        to.at.x = x;
+        to.turn = turn;
+        scene3d::place(made.stack, layer, model, 0, frame, to);
+    };
+    const size_t steps = made.stack.index();
+    // Without a keyframe it is moved for the whole layer.
+    put(6, 1.0, 0.0);
+    CHECK(!scene3d::modelKeyed(layer, 0) && layer.frames.size() == 2);
+    CLOSE(at(0).at.x, 1.0, 1e-9);
+    // With one, placing it elsewhere moves it there, in step.
+    scene3d::keyModel(made.stack, layer, model, 0, 4);
+    put(12, 9.0, 80.0);
+    CHECK(made.stack.index() == steps + 3);
+    CHECK(layer.frames.size() == 4 && !scene3d::keyed(*frameOn(layer, 4)) && !scene3d::keyed(*frameOn(layer, 12)));
+    CLOSE(at(0).at.x, 1.0, 1e-6);
+    CLOSE(at(8).at.x, 5.0, 1e-6);
+    CLOSE(at(8).turn, 40.0, 1e-6);
+    CLOSE(at(23).at.x, 9.0, 1e-6);
+    CLOSE(scene3d::poseAt(layer, model, 6.0, 24.0)[0].place.at.x, 3.0, 1e-6);
+    // The camera has no part in it.
+    CHECK(film(layer) == filmed);
+    // It goes back, turning round without going past.
+    put(18, 3.0, 80.0);
+    for (double frame = 4; frame <= 18; frame += 0.25)
+        CHECK(at(frame).at.x <= 9.0 + 1e-6 && at(frame).at.x >= 1.0 - 1e-6);
+    // Held, eased, and in hand.
+    scene3d::setModelWay(made.stack, layer, 0, 4, false, 0.0);
+    CLOSE(at(11).at.x, 1.0, 1e-9);
+    scene3d::setModelWay(made.stack, layer, 0, 4, true, -100.0);
+    CHECK(at(8).at.x > 1.0 && at(8).at.x < 4.0);
+    scene3d::HeldModel held{&layer, 0, at(8)};
+    held.place.at.x = 77.0;
+    CLOSE(scene3d::poseAt(layer, model, 8.0, 24.0, &held)[0].place.at.x, 77.0, 1e-9);
+
+    // The camera can be keyframed where only the model was, and goes on.
+    bool fresh = false;
+    const scene3d::Shot before = scene3d::shotAt(layer, 12);
+    fla::Frame* both = scene3d::cameraKeyframe(made.stack, layer, 12, fresh);
+    CHECK(fresh && both && scene3d::keyed(*both) && both->tweenType == fla::TweenType::Motion);
+    CLOSE(scene3d::shotOf(*both).turn, before.turn, 1e-3);
+    CLOSE(at(12).at.x, 9.0, 1e-6);
+    scene3d::cameraKeyframe(made.stack, layer, 12, fresh);
+    CHECK(!fresh);
+    made.stack.undo();
+    CHECK(film(layer) == filmed);
+    // A keyframe put in by hand leaves the model on its way.
+    const double there = at(15).at.x;
+    fla::Frame* plain = fla::timeline::insertKeyframe(layer, 14, false);
+    CHECK(scene3d::keyed(*plain) && plain->tweenType == fla::TweenType::Motion);
+    CLOSE(at(15).at.x, there, 1e-9);
+}
+
+TEST(scene3d_models_face_their_way)
+{
+    Made made;
+    const Model& model = *made.scene->model;
+    fla::Layer& layer = *made.layer;
+    const auto put = [&](int frame, double x, double z) {
+        Placement to = scene3d::placementAt(layer, model, 0, frame);
+        to.at = {x, 0.0, z};
+        scene3d::place(made.stack, layer, model, 0, frame, to);
+    };
+    const auto turn = [&](double frame) { return scene3d::poseAt(layer, model, frame, 24.0)[0].place.turn; };
+    scene3d::setFacesItsWay(layer.extraAttributes, 0, true);
+    CLOSE(turn(3), 0.0, 1e-9);
+    scene3d::keyModel(made.stack, layer, model, 0, 4);
+    // Said of the layer as well, what it is told keeps to itself.
+    Placement home = scene3d::placementOf(layer, model, 0);
+    home.speed = 2.0;
+    scene3d::setPlacement(layer.extraAttributes, 0, home);
+    CHECK(scene3d::facesItsWay(layer, 0) && scene3d::placementOf(layer, model, 0) == home);
+    CLOSE(turn(3), 0.0, 1e-9);
+    // Off along x: its front, z, a quarter round. Also before and after.
+    put(10, 6.0, 0.0);
+    for (const double frame : {0.0, 4.0, 7.0, 10.0, 20.0})
+        CLOSE(turn(frame), 90.0, 1e-6);
+    // An ease that starts from rest has it face so all the same.
+    scene3d::setModelWay(made.stack, layer, 0, 4, true, -100.0);
+    CLOSE(turn(4), 90.0, 1e-6);
+    scene3d::setModelWay(made.stack, layer, 0, 4, true, 0.0);
+    // Round a bend by degrees, and to a stand facing as it came.
+    put(16, 6.0, 6.0);
+    CLOSE(turn(20), 0.0, 1.0);
+    for (double frame = 4.0; frame < 16.0; frame += 0.5)
+        CHECK(turn(frame + 0.5) <= turn(frame) + 1e-6);
+    // Its own turn is added, and where it stands is said without.
+    Placement to = scene3d::placementAt(layer, model, 0, 4);
+    CLOSE(to.turn, 0.0, 1e-9);
+    to.turn = 15.0;
+    scene3d::place(made.stack, layer, model, 0, 4, to);
+    CHECK(turn(4) > 100.0);
+    // Without its keyframes it stands turned as it was, until that is undone.
+    const double was = turn(7);
+    scene3d::unkeyModelWholly(made.stack, layer, model, 0, 7);
+    CHECK(!scene3d::facesItsWay(layer, 0) && !scene3d::modelKeyed(layer, 0));
+    CLOSE(turn(7), was, 1e-3);
+    made.stack.undo();
+    CHECK(scene3d::facesItsWay(layer, 0));
+    CLOSE(turn(7), was, 1e-3);
+    scene3d::setFacesItsWay(layer.extraAttributes, 0, false);
+    CLOSE(turn(4), 15.0, 1e-6);
+    CHECK(scene3d::placementOf(layer, model, 0) == home);
+}
+
+TEST(scene3d_model_keys_are_taken_away)
+{
+    Made made;
+    const Model& model = *made.scene->model;
+    fla::Layer& layer = *made.layer;
+    const auto at = [&](double frame) { return scene3d::placementAt(layer, model, 0, frame); };
+    scene3d::keyModel(made.stack, layer, model, 0, 0);
+    Placement to = at(10);
+    to.at.z = 8.0;
+    scene3d::place(made.stack, layer, model, 0, 10, to);
+    // Another model's keyframes are its own.
+    scene3d::keyModel(made.stack, layer, model, 1, 10);
+    CHECK(scene3d::modelKeyBefore(layer, 1, 9) == nullptr && scene3d::modelKeyBefore(layer, 0, 9)->index == 0);
+    // The timeline shows it goes on, while that can't move the camera.
+    CHECK(frameOn(layer, 0)->tweenType == fla::TweenType::Motion);
+    scene3d::unkeyModel(made.stack, layer, model, 0, 10);
+    CHECK(frameOn(layer, 10) != nullptr);
+    CLOSE(at(10).at.z, 0.0, 1e-9);
+    scene3d::unkeyModel(made.stack, layer, model, 1, 10);
+    CHECK(frameOn(layer, 10) == nullptr && layer.frames.size() == 1);
+    made.stack.undo();
+    made.stack.undo();
+    CLOSE(at(5).at.z, 4.0, 1e-6);
+    // All at once, it stands as it did there.
+    scene3d::unkeyModelWholly(made.stack, layer, model, 0, 5);
+    CHECK(!scene3d::modelKeyed(layer, 0) && scene3d::modelKeyed(layer, 1));
+    CLOSE(at(20).at.z, 4.0, 1e-6);
+    made.stack.undo();
+    CLOSE(at(10).at.z, 8.0, 1e-6);
+    // Moved in the timeline, its keyframe goes along; and it is all saved.
+    CHECK(fla::timeline::moveKeyframe(layer, 10, 20));
+    CLOSE(at(10).at.z, 4.0, 1e-6);
+    const std::string path = (folder() / "keys.phx").string();
+    std::string error, warning;
+    bool readOnly = false;
+    CHECK(phx::save(*made.document, path, {}, error));
+    std::unique_ptr<fla::FLADocument> opened(phx::load(path, error, warning, readOnly));
+    CHECK(opened && opened->document);
+    if (opened && opened->document)
+        CHECK(scene3d::placementAt(*opened->document->timelines[0]->layers[0], model, 0, 7) == at(7));
+    // Nonsense is no keyframe.
+    fla::Frame odd(nullptr);
+    scene3d::ModelKey key;
+    for (const char* text : {"0 m", "0 m 1 2", "0 m nan 0 0 0 0 0 1 1 1 0", "0 m 0 0 0 0 0 0 0 1 1 0", ";;0 c x", "0"})
+    {
+        odd.extraAttributes = {{"phoenixScene3DItems", text}};
+        CHECK(!scene3d::modelKeyOf(odd, 0, key) && !scene3d::clipSwitched(odd, 0));
+    }
+}
+
+TEST(scene3d_models_switch_what_they_play)
+{
+    Made made;
+    Model model = boxes();
+    auto rig = std::make_shared<Rig>();
+    rig->clips.push_back({"walk", 1.0, {}});
+    rig->clips.push_back({"stand", 4.0, {}});
+    model.items[0].rig = rig;
+    model.items[0].home.clip = 0;
+    fla::Layer& layer = *made.layer;
+    const auto at = [&](double frame) { return scene3d::poseAt(layer, model, frame, 10.0)[0]; };
+    scene3d::switchClip(made.stack, layer, model, 0, 15, true);
+    Placement to = scene3d::placementAt(layer, model, 0, 18);
+    to.clip = 1;
+    scene3d::place(made.stack, layer, model, 0, 18, to);
+    CHECK(at(14).place.clip == 0 && at(15).place.clip == 1 && at(20).place.clip == 1);
+    CLOSE(at(14).time, 0.4, 1e-9);
+    CLOSE(at(20).time, 0.5, 1e-9);
+    // One before it is changed for itself, and the later begins with its
+    // keyframe wherever that goes.
+    to = scene3d::placementAt(layer, model, 0, 3);
+    to.speed = 2.0;
+    scene3d::place(made.stack, layer, model, 0, 3, to);
+    CLOSE(at(4).time, 0.8, 1e-9);
+    CLOSE(at(20).time, 0.5, 1e-9);
+    CHECK(fla::timeline::moveKeyframe(layer, 15, 18));
+    CLOSE(at(20).time, 0.2, 1e-9);
+    scene3d::switchClip(made.stack, layer, model, 0, 18, false);
+    CHECK(at(20).place.clip == 0 && layer.frames.size() == 1);
+}

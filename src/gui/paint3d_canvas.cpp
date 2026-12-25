@@ -5,6 +5,7 @@
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QTabletEvent>
 #include <QWheelEvent>
 
@@ -85,6 +86,57 @@ void Paint3DCanvas::focusOn(const QPointF& at)
         return;
     _orbit.target = camera.eye + ray * hit.distance;
     update();
+}
+
+void Paint3DCanvas::setWays(std::vector<Way> ways)
+{
+    _ways = std::move(ways);
+    update();
+}
+
+void Paint3DCanvas::drawWays(QPainter& painter) const
+{
+    const Camera camera = view();
+    const CameraAxes axes = cameraAxes(camera);
+    const double focal = camera.height * 0.5 / std::tan(camera.fov * 3.14159265358979 / 360.0);
+    const auto seen = [&](const Vec3& p, QPointF& at) {
+        const Vec3 d = p - camera.eye;
+        const double depth = dot(d, axes.forward);
+        if (depth < camera.nearest)
+            return false;
+        at = QPointF(camera.width * 0.5 + dot(d, axes.right) * focal / depth, camera.height * 0.5 + dot(d, axes.down) * focal / depth)
+            / devicePixelRatioF();
+        return true;
+    };
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    for (const Way& way : _ways)
+    {
+        QPainterPath path;
+        bool on = false;
+        for (const Vec3& p : way.points)
+        {
+            QPointF at;
+            const bool shows = seen(p, at);
+            if (shows)
+                on ? path.lineTo(at) : path.moveTo(at);
+            on = shows;
+        }
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(QColor(255, 255, 255, 200), 4.0));
+        painter.drawPath(path);
+        painter.setPen(QPen(QColor(40, 110, 220), 2.0));
+        painter.drawPath(path);
+        painter.setPen(QPen(Qt::white, 1.5));
+        painter.setBrush(QColor(40, 110, 220));
+        for (const size_t key : way.keys)
+        {
+            QPointF at;
+            if (key < way.points.size() && seen(way.points[key], at))
+                painter.drawEllipse(at, 5.0, 5.0);
+        }
+    }
+    painter.restore();
 }
 
 Vec3 Paint3DCanvas::rayAt(const QPointF& at) const
@@ -193,6 +245,8 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     if (say)
         say(QString("Strokes: %1, %2 ms a frame").arg(_scene->painting.strokes().size())
                 .arg(stats.prepareMs + stats.drawMs + stats.readMs, 0, 'f', 1));
+    if (_tool == Tool::Place)
+        drawWays(painter);
     // What is outside the stage, dimmed: a camera sees as far up and
     // down as the window does.
     const double side = aspect > 0.0 ? (width() - height() * aspect) * 0.5 : 0.0;

@@ -124,6 +124,12 @@ void Paint3DWindow::undo()
     _canvas->update();
 }
 
+void Paint3DWindow::whilePlacing(QAction* action)
+{
+    _placing.push_back(action);
+    refresh();
+}
+
 void Paint3DWindow::setMaterials(bool on)
 {
     // Not through the box when it is so already: the guide may be hidden.
@@ -149,6 +155,8 @@ void Paint3DWindow::refresh()
             : "Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color");
     _place->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Place);
     _place->setVisible(static_cast<bool>(_canvas->placed));
+    for (QAction* action : _placing)
+        action->setVisible(_canvas->tool() == Paint3DCanvas::Tool::Place && _canvas->placed);
     _erase->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Erase);
     const painted3d::Color& c = _canvas->brush.color;
     QPixmap swatch(28, 16);

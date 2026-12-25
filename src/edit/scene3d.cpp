@@ -14,9 +14,11 @@
 #include "../data/timeline.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <set>
 #include <string_view>
 
@@ -75,12 +77,259 @@ double through(double before, double after)
     return before * after <= 0.0 ? 0.0 : 2.0 * before * after / (before + after);
 }
 
+/// A value \a t of the way from one key to the next, \a span frames on. How
+/// fast it goes before the first and after the second counts when it comes
+/// from a key there or goes on to one.
+double between(double before, double a, double b, double after, bool comes, bool goes, double span, double t)
+{
+    // An ease that swings past the end goes on straight.
+    if (t < 0.0 || t > 1.0)
+        return a + (b - a) * t;
+    const double speed = (b - a) / span;
+    const double start = comes ? through(before, speed) : speed;
+    const double end = goes ? through(speed, after) : speed;
+    const double t2 = t * t;
+    const double t3 = t2 * t;
+    return a * (2.0 * t3 - 3.0 * t2 + 1.0) + b * (3.0 * t2 - 2.0 * t3) + start * span * (t3 - 2.0 * t2 + t) + end * span * (t3 - t2);
+}
+
 std::pair<std::string, LazyBytes>* fileOf(Document& document, const std::string& path)
 {
     for (auto& file : document.extraFiles)
         if (file.first == path)
             return &file;
     return nullptr;
+}
+
+Frame* keyframeOn(const Layer& layer, int index)
+{
+    for (Frame* each : layer.frames)
+        if (each && each->index == index)
+            return each;
+    return nullptr;
+}
+
+/// The camera's last keyframe before a frame.
+Frame* cameraBefore(const Layer& layer, int index)
+{
+    Frame* last = nullptr;
+    for (Frame* each : layer.frames)
+        if (each && each->index < index && keyed(*each) && (!last || each->index > last->index))
+            last = each;
+    return last;
+}
+
+// What keyframes hold of models is a list with a semicolon between, each
+// with the model's number and a letter: "m" for where it stands, "c" for
+// what it plays from there on, begun so many frames after the keyframe.
+
+std::string recordOf(size_t item, char kind)
+{
+    return std::to_string(item) + ' ' + kind + ' ';
+}
+
+const char* recordIn(const Attributes& attributes, size_t item, char kind)
+{
+    const std::string* held = attribute(attributes, kItems);
+    const std::string start = recordOf(item, kind);
+    for (size_t at = 0; held && at < held->size();)
+    {
+        if (held->compare(at, start.size(), start) == 0)
+            return held->c_str() + at + start.size();
+        const size_t end = held->find(';', at);
+        at = end == std::string::npos ? held->size() : end + 1;
+    }
+    return nullptr;
+}
+
+/// Puts a record in the place of the one there is, or with none given takes
+/// that away.
+void setRecord(Attributes& attributes, size_t item, char kind, const std::string& record)
+{
+    const std::string* held = attribute(attributes, kItems);
+    const std::string start = recordOf(item, kind);
+    std::string all;
+    for (size_t at = 0; held && at < held->size();)
+    {
+        const size_t end = std::min(held->find(';', at), held->size());
+        if (end > at && held->compare(at, start.size(), start) != 0)
+            all += (all.empty() ? "" : ";") + held->substr(at, end - at);
+        at = end + 1;
+    }
+    if (!record.empty())
+        all += (all.empty() ? "" : ";") + start + record;
+    if (!all.empty())
+        put(attributes, kItems, all);
+    else
+        attributes.erase(std::remove_if(attributes.begin(), attributes.end(), [](const auto& entry) { return entry.first == kItems; }),
+            attributes.end());
+}
+
+void setKey(Attributes& attributes, size_t item, const ModelKey& key)
+{
+    const painted3d::Placement& p = key.place;
+    char buffer[300];
+    std::snprintf(buffer, sizeof(buffer), "%.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.5g", p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean,
+        p.scale, p.shown ? 1 : 0, key.moves ? 1 : 0, key.ease);
+    setRecord(attributes, item, 'm', buffer);
+}
+
+void setClip(Attributes& attributes, size_t item, const painted3d::Placement& p, int frame)
+{
+    char buffer[120];
+    std::snprintf(buffer, sizeof(buffer), "%d %.7g %.7g %d", p.clip, p.start - frame, p.speed, p.loop ? 1 : 0);
+    setRecord(attributes, item, 'c', buffer);
+}
+
+bool clipOf(const Frame& frame, size_t item, painted3d::Placement& out)
+{
+    const char* held = recordIn(frame.extraAttributes, item, 'c');
+    int clip = -1;
+    double start = 0.0;
+    double speed = 1.0;
+    int loop = 1;
+    if (!held || std::sscanf(held, "%d %lf %lf %d", &clip, &start, &speed, &loop) != 4 || !(std::fabs(start) < 1e9)
+        || !(std::fabs(speed) < 1e9))
+        return false;
+    out.clip = clip;
+    out.start = start + frame.index;
+    out.speed = speed;
+    out.loop = loop != 0;
+    return true;
+}
+
+/// Whether two stand alike, whatever they play, and the other way about.
+bool standAlike(const painted3d::Placement& a, const painted3d::Placement& b)
+{
+    return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale && a.shown == b.shown;
+}
+bool playAlike(const painted3d::Placement& a, const painted3d::Placement& b)
+{
+    return a.clip == b.clip && a.start == b.start && a.speed == b.speed && a.loop == b.loop;
+}
+
+painted3d::Placement standing(const painted3d::Placement& where, const painted3d::Placement& playing)
+{
+    painted3d::Placement both = where;
+    both.clip = playing.clip;
+    both.start = playing.start;
+    both.speed = playing.speed;
+    both.loop = playing.loop;
+    return both;
+}
+
+/// A model's keyframes in order, with their frames.
+using Keys = std::vector<std::pair<int, ModelKey>>;
+Keys keysOf(const Layer& layer, size_t item)
+{
+    Keys keys;
+    ModelKey key;
+    for (const Frame* each : layer.frames)
+        if (each && modelKeyOf(*each, item, key))
+            keys.emplace_back(each->index, key);
+    std::sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return keys;
+}
+
+/// The one it is at or past on a frame, or the first.
+size_t keyAt(const Keys& keys, double frame)
+{
+    size_t k = 0;
+    while (k + 1 < keys.size() && keys[k + 1].first <= frame)
+        ++k;
+    return k;
+}
+
+/// Where a model is on its way from a keyframe to the next.
+painted3d::Placement along(const Keys& keys, size_t k, double frame)
+{
+    constexpr size_t kMoved = 7;
+    const auto valuesOf = [&](size_t i, double (&out)[kMoved]) {
+        const painted3d::Placement& p = keys[i].second.place;
+        const double all[kMoved] = {p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean, std::log(p.scale)};
+        std::copy(std::begin(all), std::end(all), out);
+    };
+    double before[kMoved] = {};
+    double a[kMoved];
+    double b[kMoved];
+    double after[kMoved] = {};
+    valuesOf(k, a);
+    valuesOf(k + 1, b);
+    const bool comes = k > 0 && keys[k - 1].second.moves;
+    const bool goes = k + 2 < keys.size() && keys[k + 1].second.moves;
+    if (comes)
+        valuesOf(k - 1, before);
+    if (goes)
+        valuesOf(k + 2, after);
+    const double span = keys[k + 1].first - keys[k].first;
+    const double t = easeProgress((frame - keys[k].first) / span, static_cast<int>(std::lround(keys[k].second.ease)), {});
+    double at[kMoved];
+    for (size_t i = 0; i < kMoved; ++i)
+        at[i] = between(comes ? (a[i] - before[i]) / (keys[k].first - keys[k - 1].first) : 0.0, a[i], b[i],
+            goes ? (after[i] - b[i]) / (keys[k + 2].first - keys[k + 1].first) : 0.0, comes, goes, span, t);
+    painted3d::Placement place = keys[k].second.place;
+    place.at = {at[0], at[1], at[2]};
+    place.turn = at[3];
+    place.tilt = at[4];
+    place.lean = at[5];
+    place.scale = std::exp(at[6]);
+    return place;
+}
+
+void setLayer(CommandStack& commands, Layer& layer, size_t item, const painted3d::Placement& to, const char* name)
+{
+    Attributes after = layer.extraAttributes;
+    setPlacement(after, item, to);
+    if (after != layer.extraAttributes)
+        commands.push(CommandPtr(new SetPropertyCommand<Attributes>(layer.extraAttributes, layer.extraAttributes, after, name)));
+}
+
+/// Changes what the keyframe on a frame holds of models. One made for that
+/// has no camera, so the camera goes on over it as it did. With \a moving,
+/// the timeline shows an arrow to it, unless that would move the camera.
+void edit(CommandStack& commands, Layer& layer, int frame, const char* name, const std::function<void(Attributes&)>& change,
+    bool moving = false)
+{
+    if (Frame* at = keyframeOn(layer, frame))
+    {
+        Attributes after = at->extraAttributes;
+        change(after);
+        if (after != at->extraAttributes)
+            commands.push(CommandPtr(new SetPropertyCommand<Attributes>(at->extraAttributes, at->extraAttributes, after, name)));
+        return;
+    }
+    commands.push(CommandPtr(new EditFramesCommand({&layer}, name, [&layer, frame, change, moving](std::vector<Frame*>&) {
+        Frame* span = timeline::spanAt(layer, frame);
+        Frame* key = timeline::insertKeyframe(layer, frame, false);
+        if (!key)
+            return;
+        const bool filmed = std::any_of(layer.frames.begin(), layer.frames.end(),
+            [&](const Frame* each) { return each && each != key && each->index > frame && keyed(*each); });
+        if (moving && span && span->index < frame && (!filmed || !keyed(*span)))
+            span->tweenType = TweenType::Motion;
+        Attributes& held = key->extraAttributes;
+        held.erase(std::remove_if(held.begin(), held.end(), [](const auto& entry) { return entry.first == kCamera; }), held.end());
+        change(held);
+    })));
+}
+
+/// Takes away the keyframes that held models and now hold nothing.
+void tidy(CommandStack& commands, Layer& layer, const std::vector<int>& frames, const char* name)
+{
+    std::vector<int> bare;
+    for (const int index : frames)
+    {
+        const Frame* at = keyframeOn(layer, index);
+        if (at && index > 0 && at->elements.empty() && at->name.empty() && at->extraChildren.empty()
+            && std::all_of(at->extraAttributes.begin(), at->extraAttributes.end(),
+                [](const auto& entry) { return entry.first == "parentLayerIndex"; }))
+            bare.push_back(index);
+    }
+    if (!bare.empty())
+        commands.push(CommandPtr(new EditFramesCommand({&layer}, name, [&layer, bare](std::vector<Frame*>& removed) {
+            for (const int index : bare)
+                timeline::clearKeyframe(layer, index, removed);
+        })));
 }
 
 LazyBytes paintBytes(const Scene& scene)
@@ -255,23 +504,8 @@ Shot shotAt(const Layer& layer, double frame)
     double at[kValues];
     for (size_t i = 0; i < kValues; ++i)
     {
-        const double speed = (b[i] - a[i]) / span;
-        double start = speed;
-        double end = speed;
-        if (comes)
-            start = through((a[i] - before[i]) / (from.index - keys[k - 1]->index), speed);
-        if (goes)
-            end = through(speed, (after[i] - b[i]) / (keys[k + 2]->index - keys[k + 1]->index));
-        // An ease that swings past the end goes on straight.
-        if (t < 0.0 || t > 1.0)
-        {
-            at[i] = a[i] + (b[i] - a[i]) * t;
-            continue;
-        }
-        const double t2 = t * t;
-        const double t3 = t2 * t;
-        at[i] = a[i] * (2.0 * t3 - 3.0 * t2 + 1.0) + b[i] * (3.0 * t2 - 2.0 * t3) + start * span * (t3 - 2.0 * t2 + t)
-            + end * span * (t3 - t2);
+        at[i] = between(comes ? (a[i] - before[i]) / (from.index - keys[k - 1]->index) : 0.0, a[i], b[i],
+            goes ? (after[i] - b[i]) / (keys[k + 2]->index - keys[k + 1]->index) : 0.0, comes, goes, span, t);
     }
     Shot shot;
     shot.target = {at[0], at[1], at[2]};
@@ -296,23 +530,48 @@ Shot shotAt(const Layer& layer, double frame)
     return shot;
 }
 
+void goOnAs(const Layer& layer, Frame& frame)
+{
+    const Frame* last = cameraBefore(layer, frame.index);
+    if (!last || last->index + std::max(last->duration, 1) == frame.index)
+        return;
+    frame.tweenType = last->tweenType;
+    frame.acceleration = last->acceleration;
+    frame.hasCustomEase = last->hasCustomEase;
+    frame.customEase = last->customEase;
+    frame.hasEase = last->hasEase;
+    frame.easeMethod = last->easeMethod;
+}
+
+Frame* cameraKeyframe(CommandStack& commands, Layer& layer, int frame, bool& made)
+{
+    Frame* at = keyframeOn(layer, frame);
+    made = !at || !keyed(*at);
+    if (!made)
+        return at;
+    commands.push(CommandPtr(new EditFramesCommand({&layer}, "3D Camera", [&layer, frame](std::vector<Frame*>&) {
+        const Shot shot = shotAt(layer, frame);
+        Frame* key = timeline::insertKeyframe(layer, frame, false);
+        Frame* last = cameraBefore(layer, frame);
+        if (!key)
+            return;
+        if (!keyed(*key))
+        {
+            if (last)
+                key->tweenType = last->tweenType;
+            setShot(key->extraAttributes, shot);
+        }
+        if (last)
+            last->tweenType = TweenType::Motion;
+    })));
+    return keyframeOn(layer, frame);
+}
+
 void key(CommandStack& commands, Layer& layer, int frame, const Shot& shot)
 {
-    const auto keyframe = [&]() -> Frame* {
-        for (Frame* each : layer.frames)
-            if (each && each->index == frame)
-                return each;
-        return nullptr;
-    };
     commands.beginMacro("3D Camera");
-    if (!keyframe())
-        commands.push(CommandPtr(new EditFramesCommand({&layer}, "3D Camera", [&layer, frame](std::vector<Frame*>&) {
-            Frame* span = timeline::spanAt(layer, frame);
-            timeline::insertKeyframe(layer, frame, false);
-            if (span && span->index < frame)
-                span->tweenType = TweenType::Motion;
-        })));
-    if (Frame* at = keyframe())
+    bool made = false;
+    if (Frame* at = cameraKeyframe(commands, layer, frame, made))
     {
         Attributes after = at->extraAttributes;
         setShot(after, shot);
@@ -449,19 +708,249 @@ void setPlacement(Attributes& attributes, size_t item, const painted3d::Placemen
     for (size_t at = 0; held && at < held->size();)
     {
         const size_t end = std::min(held->find(';', at), held->size());
-        if (held->compare(at, start.size(), start) != 0)
+        // Not what else is said of it, which has a letter there.
+        if (held->compare(at, start.size(), start) != 0 || std::isalpha(static_cast<unsigned char>((*held)[std::min(at + start.size(), held->size() - 1)])))
             all += held->substr(at, end - at) + ";";
         at = end + 1;
     }
     put(attributes, kItems, all + buffer);
 }
 
-painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate)
+bool modelKeyOf(const Frame& frame, size_t item, ModelKey& key)
+{
+    const char* held = recordIn(frame.extraAttributes, item, 'm');
+    ModelKey given;
+    painted3d::Placement& p = given.place;
+    int shown = 1;
+    int moves = 1;
+    if (!held || std::sscanf(held, "%lf %lf %lf %lf %lf %lf %lf %d %d %lf", &p.at.x, &p.at.y, &p.at.z, &p.turn, &p.tilt, &p.lean, &p.scale,
+                    &shown, &moves, &given.ease) != 10 || !(p.scale > 0.0))
+        return false;
+    for (const double v : {p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean, p.scale, given.ease})
+        if (!(std::fabs(v) < 1e9))
+            return false;
+    p.shown = shown != 0;
+    given.moves = moves != 0;
+    given.ease = std::clamp(given.ease, -100.0, 100.0);
+    key = given;
+    return true;
+}
+
+bool modelKeyed(const Layer& layer, size_t item)
+{
+    ModelKey key;
+    return std::any_of(layer.frames.begin(), layer.frames.end(), [&](const Frame* each) { return each && modelKeyOf(*each, item, key); });
+}
+
+const Frame* modelKeyBefore(const Layer& layer, size_t item, double frame)
+{
+    const Frame* last = nullptr;
+    ModelKey key;
+    for (const Frame* each : layer.frames)
+        if (each && each->index <= frame && (!last || each->index > last->index) && modelKeyOf(*each, item, key))
+            last = each;
+    return last;
+}
+
+bool clipSwitched(const Frame& frame, size_t item)
+{
+    painted3d::Placement playing;
+    return clipOf(frame, item, playing);
+}
+
+bool facesItsWay(const Layer& layer, size_t item)
+{
+    return recordIn(layer.extraAttributes, item, 'f') != nullptr;
+}
+
+void setFacesItsWay(Attributes& attributes, size_t item, bool on)
+{
+    setRecord(attributes, item, 'f', on ? "1" : "");
+}
+
+double headingAt(const Layer& layer, size_t item, double frame)
+{
+    if (!facesItsWay(layer, item))
+        return 0.0;
+    const Keys keys = keysOf(layer, item);
+    if (keys.empty())
+        return 0.0;
+    const auto way = [&](size_t k, double at, double& heading) {
+        if (k + 1 >= keys.size() || !keys[k].second.moves)
+            return false;
+        // Closely round the moment, and more widely where it hardly moves.
+        for (double by = 0.25; by < 1e6; by *= 4.0)
+        {
+            const double from = std::clamp(at - by, static_cast<double>(keys[k].first), static_cast<double>(keys[k + 1].first));
+            const double to = std::clamp(at + by, static_cast<double>(keys[k].first), static_cast<double>(keys[k + 1].first));
+            const painted3d::Vec3 went = along(keys, k, to).at - along(keys, k, from).at;
+            if (std::hypot(went.x, went.z) > 1e-6)
+            {
+                heading = std::atan2(went.x, went.z) * 180.0 / 3.14159265358979323846;
+                return true;
+            }
+            if (from == keys[k].first && to == keys[k + 1].first)
+                return false;
+        }
+        return false;
+    };
+    // Where it stands it faces as it came, or before that as it will go.
+    const size_t now = keyAt(keys, frame);
+    double heading = 0.0;
+    for (size_t k = now + 1; k-- > 0;)
+        if (way(k, std::min(frame, static_cast<double>(k + 1 < keys.size() ? keys[k + 1].first : keys[k].first)), heading))
+            return heading;
+    for (size_t k = now + 1; k < keys.size(); ++k)
+        if (way(k, keys[k].first, heading))
+            return heading;
+    return 0.0;
+}
+
+painted3d::Placement placementAt(const Layer& layer, const painted3d::Model& model, size_t item, double frame)
+{
+    painted3d::Placement playing = placementOf(layer, model, item);
+    int since = -1;
+    for (const Frame* each : layer.frames)
+        if (each && each->index <= frame && each->index > since && clipOf(*each, item, playing))
+            since = each->index;
+    const Keys keys = keysOf(layer, item);
+    if (keys.empty())
+        return playing;
+    const size_t k = keyAt(keys, frame);
+    const bool moves = k + 1 < keys.size() && keys[k].second.moves && frame > keys[k].first;
+    return standing(moves ? along(keys, k, frame) : keys[k].second.place, playing);
+}
+
+void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame, const painted3d::Placement& to,
+    const char* name)
+{
+    const painted3d::Placement now = placementAt(layer, model, item, frame);
+    commands.beginMacro(name);
+    const bool keyframed = modelKeyed(layer, item);
+    if (!standAlike(now, to) && keyframed)
+    {
+        ModelKey key;
+        const Frame* before = modelKeyBefore(layer, item, frame);
+        if (before)
+            modelKeyOf(*before, item, key);
+        if (!before || before->index != frame)
+            key.ease = 0.0;
+        key.place = to;
+        edit(commands, layer, frame, name, [item, key](Attributes& held) { setKey(held, item, key); }, before && key.moves);
+    }
+    const Frame* since = nullptr;
+    for (const Frame* each : layer.frames)
+        if (each && each->index <= frame && (!since || each->index > since->index) && clipSwitched(*each, item))
+            since = each;
+    const bool plays = !playAlike(now, to);
+    if (plays && since)
+        edit(commands, layer, since->index, name, [item, to, at = since->index](Attributes& held) { setClip(held, item, to, at); });
+    // What the layer itself says of it.
+    painted3d::Placement whole = placementOf(layer, model, item);
+    if (!keyframed)
+        whole = standing(to, whole);
+    if (plays && !since)
+        whole = standing(whole, to);
+    if (whole != placementOf(layer, model, item))
+        setLayer(commands, layer, item, whole, name);
+    commands.endMacro();
+}
+
+void keyModel(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame)
+{
+    ModelKey key;
+    if (const Frame* before = modelKeyBefore(layer, item, frame))
+    {
+        modelKeyOf(*before, item, key);
+        if (before->index == frame)
+            return;
+        key.ease = 0.0;
+    }
+    key.place = placementAt(layer, model, item, frame);
+    commands.beginMacro("Key 3D Model");
+    const bool moving = modelKeyBefore(layer, item, frame) && key.moves;
+    edit(commands, layer, frame, "Key 3D Model", [item, key](Attributes& held) { setKey(held, item, key); }, moving);
+    commands.endMacro();
+}
+
+void unkeyModel(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame)
+{
+    const Frame* at = keyframeOn(layer, frame);
+    ModelKey key;
+    if (!at || !modelKeyOf(*at, item, key))
+        return;
+    commands.beginMacro("Remove 3D Model Key");
+    edit(commands, layer, frame, "Remove 3D Model Key", [item](Attributes& held) { setRecord(held, item, 'm', {}); });
+    if (!modelKeyed(layer, item))
+        setLayer(commands, layer, item, standing(key.place, placementOf(layer, model, item)), "Remove 3D Model Key");
+    tidy(commands, layer, {frame}, "Remove 3D Model Key");
+    commands.endMacro();
+}
+
+void unkeyModelWholly(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame)
+{
+    painted3d::Placement here = placementAt(layer, model, item, frame);
+    here.turn += headingAt(layer, item, frame);
+    std::vector<int> frames;
+    ModelKey key;
+    for (const Frame* each : layer.frames)
+        if (each && modelKeyOf(*each, item, key))
+            frames.push_back(each->index);
+    if (frames.empty())
+        return;
+    commands.beginMacro("Remove 3D Model Keys");
+    for (const int each : frames)
+        edit(commands, layer, each, "Remove 3D Model Keys", [item](Attributes& held) { setRecord(held, item, 'm', {}); });
+    // With no way to face, it keeps the turn it had from that.
+    if (facesItsWay(layer, item))
+    {
+        Attributes after = layer.extraAttributes;
+        setFacesItsWay(after, item, false);
+        commands.push(std::make_unique<SetPropertyCommand<Attributes>>(layer.extraAttributes, layer.extraAttributes, after, "Remove 3D Model Keys"));
+    }
+    setLayer(commands, layer, item, standing(here, placementOf(layer, model, item)), "Remove 3D Model Keys");
+    tidy(commands, layer, frames, "Remove 3D Model Keys");
+    commands.endMacro();
+}
+
+void setModelWay(CommandStack& commands, Layer& layer, size_t item, int frame, bool moves, double ease)
+{
+    const Frame* at = keyframeOn(layer, frame);
+    ModelKey key;
+    if (!at || !modelKeyOf(*at, item, key))
+        return;
+    key.moves = moves;
+    key.ease = ease;
+    edit(commands, layer, frame, "Move 3D Model", [item, key](Attributes& held) { setKey(held, item, key); });
+}
+
+void switchClip(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame, bool on)
+{
+    const Frame* at = keyframeOn(layer, frame);
+    if ((at && clipSwitched(*at, item)) == on)
+        return;
+    painted3d::Placement playing = placementAt(layer, model, item, frame);
+    playing.start = frame;
+    commands.beginMacro("3D Animation");
+    edit(commands, layer, frame, "3D Animation", [item, frame, playing, on](Attributes& held) {
+        if (on)
+            setClip(held, item, playing, frame);
+        else
+            setRecord(held, item, 'c', {});
+    });
+    if (!on)
+        tidy(commands, layer, {frame}, "3D Animation");
+    commands.endMacro();
+}
+
+painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate, const HeldModel* held)
 {
     painted3d::Pose pose;
     for (size_t i = 0; i < model.items.size(); ++i)
     {
-        painted3d::ItemPose now{placementOf(layer, model, i), 0.0};
+        const bool inHand = held && held->layer == &layer && held->item == i;
+        painted3d::ItemPose now{inHand ? held->place : placementAt(layer, model, i, frame), 0.0};
+        now.place.turn += headingAt(layer, i, frame);
         const painted3d::Rig* rig = model.items[i].rig.get();
         if (rig && now.place.clip >= 0 && now.place.clip < static_cast<int>(rig->clips.size()))
         {

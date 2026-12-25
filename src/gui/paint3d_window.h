@@ -39,6 +39,8 @@ public:
 
     void undo();
     void redo();
+    /// Shows \a action only while models are placed.
+    void whilePlacing(QAction* action);
     /// Brings the bar in line with the canvas and the history.
     void refresh();
 
@@ -53,6 +55,7 @@ private:
     QAction* _paint = nullptr;
     QAction* _erase = nullptr;
     QAction* _place = nullptr;
+    std::vector<QAction*> _placing;
     class QLabel* _hint = nullptr;
     QAction* _undo = nullptr;
     QAction* _redo = nullptr;

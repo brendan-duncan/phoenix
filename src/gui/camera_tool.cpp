@@ -73,7 +73,7 @@ bool CameraTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF
         const fla::scene3d::ScenePtr scene = fla::scene3d::find(*document, *layer);
         _pace = 1.5 * (scene ? _startShot.orbit().pace(*scene->model) : _startShot.distance);
         _commands.beginMacro("3D Camera");
-        _frame = keyframe(view, layer);
+        _frame = fla::scene3d::cameraKeyframe(_commands, *layer, view.playheadFrame(), _madeKey);
         if (!_frame)
         {
             _commands.endMacro();

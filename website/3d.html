@@ -158,7 +158,25 @@
 
 <p>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Add Model to Scene...</span>, or drop a glTF file on the window while the scene's layer is current. The model lands on whatever is in the middle of the camera's view. If it would be far too large or too small to see there, it is resized to fit. Models in one scene hide each other properly and share its camera, which scenes on separate layers can't do.</p>
 
-<p>To move a model, press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window and drag it along the ground. <kbd>Shift</kbd>-drag moves it up and down, and <kbd>Ctrl</kbd>-drag turns it. Its paint goes with it. The <strong>3D Models</strong> section on the Frame tab has the exact numbers for the model picked there, and <strong>Shown</strong> leaves a model and its paint out of the picture. A model stands in one place for the whole layer.</p>
+<p>To move a model, press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window and drag it along the ground. <kbd>Shift</kbd>-drag moves it up and down, and <kbd>Ctrl</kbd>-drag turns it. Its paint goes with it. The <strong>3D Models</strong> section on the Frame tab has the exact numbers for the model picked there, and <strong>Shown</strong> leaves a model and its paint out of the picture. Without keyframes of its own, a model stands in one place for the whole layer.</p>
+
+<h3 id="moving-models">Moving a model through the scene</h3>
+
+<ol>
+  <li>Go to the frame where the model sets off. In the Paint window, press <strong>Place</strong> and click the model, then press <strong>Key Model</strong> (<kbd>Shift</kbd>+<kbd>K</kbd>).</li>
+  <li>Go to a later frame and drag the model to where it should be by then. That makes a keyframe there.</li>
+  <li>Do the same on more frames to lead it round a bend. While Place is on, the Paint window draws its path, with a dot at each keyframe.</li>
+</ol>
+
+<p>The keyframes are on the scene's layer, but the camera and each model have their own. Moving a model leaves the camera's move as it is, and the other way round. In the <strong>3D Models</strong> section of the Frame tab:</p>
+
+<dl class="defs">
+  <dt>Keyframes</dt><dd>On for a model that has keyframes. Turn it off to take them all away and have the model stay where it is on this frame.</dd>
+  <dt>Add Key, Remove Key</dt><dd>Adds a keyframe for this model on the current frame, or takes it away.</dd>
+  <dt>Then</dt><dd>Whether the model moves to its next keyframe, or stays until then and jumps there. To have it wait on the way, give it two keyframes in the same place.</dd>
+  <dt>Ease</dt><dd>Below 0 it starts slowly, and above 0 it comes to a stop slowly.</dd>
+  <dt>Faces its way</dt><dd>Turns the model to face where it is going. <strong>Turn</strong> is added to that, so set it to 180 for a model that walks backward, or 90 for one that goes sideways.</dd>
+</dl>
 
 <h3 id="animated-models">Animated models</h3>
 
@@ -169,7 +187,10 @@
   <dt>From frame</dt><dd>The frame it begins on.</dd>
   <dt>Speed</dt><dd>100% is as it was made. Below 0 it plays backward.</dd>
   <dt>Loop</dt><dd>Begins again at the end instead of holding the last pose.</dd>
+  <dt>Switch Here</dt><dd>Plays something else from the current frame on, such as a walk that ends in a stand. Press it, then choose under <strong>Plays</strong>. The change is made at once, with no blend between the two.</dd>
 </dl>
+
+<p>A walk is usually made on the spot. To keep the feet from sliding, set <strong>Speed</strong> to match how fast the model crosses the ground.</p>
 
 <h3>What to know</h3>
 

@@ -447,6 +447,9 @@ private slots:
     void sync3DPainting();
     /// Shows the models there as they stand on the current frame.
     void pose3DPainting();
+    /// Shows that a model was placed or keyframed.
+    void after3DPlacing(size_t item);
+    void key3DModelHere();
     void close3DPainting();
 
     /// The Bone tool's bone: a new armature of the two instances on a pose

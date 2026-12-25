@@ -5609,7 +5609,7 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     const painted3d::RenderSettings air = fla::scene3d::airOf(layer);
     const double at = state.frame->index + state.offset + _subframe;
     const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), at);
-    const painted3d::Pose pose = fla::scene3d::poseAt(layer, *scene->model, at, document->frameRate);
+    const painted3d::Pose pose = fla::scene3d::poseAt(layer, *scene->model, at, document->frameRate, &scene->held);
     const QString how = QString("%1 %2 %3 %4 %5 %6").arg(static_cast<int>(options.guide)).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
                             .arg(air.haze.g).arg(air.haze.b);
 

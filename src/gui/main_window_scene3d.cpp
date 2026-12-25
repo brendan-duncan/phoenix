@@ -142,8 +142,75 @@ void MainWindow::pose3DPainting()
     const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
     if (!document || !_paint3D || !_paint3DLayer || !_paint3D->canvas()->scene())
         return;
-    _paint3D->canvas()->setPose(fla::scene3d::poseAt(*_paint3DLayer, *_paint3D->canvas()->scene()->model,
-        _phoenixView ? _phoenixView->playheadFrame() : 0, document->frameRate));
+    const fla::scene3d::ScenePtr& scene = _paint3D->canvas()->scene();
+    _paint3D->canvas()->setPose(fla::scene3d::poseAt(*_paint3DLayer, *scene->model,
+        _phoenixView ? _phoenixView->playheadFrame() : 0, document->frameRate, &scene->held));
+    std::vector<Paint3DCanvas::Way> ways;
+    for (size_t item = 0; item < scene->model->items.size(); ++item)
+    {
+        std::vector<int> keys;
+        fla::scene3d::ModelKey key;
+        for (const fla::Frame* frame : _paint3DLayer->frames)
+            if (frame && fla::scene3d::modelKeyOf(*frame, item, key))
+                keys.push_back(frame->index);
+        if (keys.empty())
+            continue;
+        std::sort(keys.begin(), keys.end());
+        Paint3DCanvas::Way way;
+        // Enough of them to look smooth, however long it is.
+        const int step = std::max(1, (keys.back() - keys.front()) / 400);
+        size_t next = 0;
+        for (int at = keys.front(); at <= keys.back(); at += step)
+        {
+            for (; next < keys.size() && keys[next] <= at; ++next)
+            {
+                way.keys.push_back(way.points.size());
+                way.points.push_back(fla::scene3d::placementAt(*_paint3DLayer, *scene->model, item, keys[next]).at);
+            }
+            way.points.push_back(fla::scene3d::placementAt(*_paint3DLayer, *scene->model, item, at).at);
+        }
+        for (; next < keys.size(); ++next)
+        {
+            way.keys.push_back(way.points.size());
+            way.points.push_back(fla::scene3d::placementAt(*_paint3DLayer, *scene->model, item, keys[next]).at);
+        }
+        ways.push_back(std::move(way));
+    }
+    _paint3D->canvas()->setWays(std::move(ways));
+}
+
+void MainWindow::after3DPlacing(size_t item)
+{
+    _editContext.commandStack().breakMergeChain();
+    if (_timelineView)
+        _timelineView->refresh();
+    if (_phoenixView)
+    {
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+    }
+    if (_propertiesPanel)
+        _propertiesPanel->showModel3D(static_cast<int>(item));
+    pose3DPainting();
+}
+
+void MainWindow::key3DModelHere()
+{
+    if (!_paint3D || !_paint3DLayer || !_phoenixView || !_paint3D->canvas()->scene())
+        return;
+    if (_paint3DLayer->isLocked())
+    {
+        _paint3D->statusBar()->showMessage("The layer is locked.", 3000);
+        return;
+    }
+    const painted3d::Model& model = *_paint3D->canvas()->scene()->model;
+    const size_t item = std::min(_paint3D->canvas()->lastPlaced(), model.items.size() - 1);
+    const int at = _phoenixView->playheadFrame();
+    fla::scene3d::keyModel(_editContext.commandStack(), *_paint3DLayer, model, item, at);
+    after3DPlacing(item);
+    const std::string& name = model.items[item].name;
+    _paint3D->statusBar()->showMessage(QString("%1 has a keyframe on frame %2. Go to another frame and place it there to have it move.")
+                                           .arg(name.empty() ? QString("The model") : QString::fromStdString(name)).arg(at + 1), 8000);
 }
 
 bool MainWindow::import3DScene(const QString& path, QString& error)
@@ -267,20 +334,20 @@ void MainWindow::paint3DScene()
                 pose3DPainting();
                 return;
             }
-            using Attributes = std::vector<std::pair<std::string, std::string>>;
-            Attributes after = _paint3DLayer->extraAttributes;
-            fla::scene3d::setPlacement(after, item, placement);
-            _editContext.commandStack().push(fla::CommandPtr(new fla::SetPropertyCommand<Attributes>(
-                _paint3DLayer->extraAttributes, _paint3DLayer->extraAttributes, after, "Place 3D Model")));
-            _editContext.commandStack().breakMergeChain();
-            if (_phoenixView)
-            {
-                _phoenixView->clearCaches();
-                _phoenixView->update();
-            }
-            if (_propertiesPanel)
-                _propertiesPanel->showModel3D(static_cast<int>(item));
+            const int at = _phoenixView ? _phoenixView->playheadFrame() : 0;
+            // It stands there with the turn that faces it its way.
+            painted3d::Placement to = placement;
+            to.turn -= fla::scene3d::headingAt(*_paint3DLayer, item, at);
+            fla::scene3d::place(_editContext.commandStack(), *_paint3DLayer, *_paint3D->canvas()->scene()->model, item, at, to);
+            after3DPlacing(item);
+            if (fla::scene3d::modelKeyed(*_paint3DLayer, item))
+                _paint3D->statusBar()->showMessage(QString("The model is here on frame %1.").arg(at + 1), 3000);
         };
+        QAction* keyModel = window->act("Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
+            "Give the model last placed a keyframe where it is on this frame. From then on, placing it on another frame moves it there over time",
+            [this] { key3DModelHere(); });
+        window->toolBar()->widgetForAction(keyModel)->setObjectName("paint3DKeyModel");
+        window->whilePlacing(keyModel);
         connect(_player, &Player::currentFrameChanged, window, [this] { pose3DPainting(); });
     }
     _paint3DLayer = layer;

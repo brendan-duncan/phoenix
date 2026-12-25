@@ -548,7 +548,10 @@ Frame* insertKeyframe(Layer& layer, int index, bool blank)
         }
     }
     if (filmed)
+    {
         scene3d::setShot(frame->extraAttributes, shot);
+        scene3d::goOnAs(layer, *frame);
+    }
     layer.frames.push_back(frame);
     sortFrames(layer);
     updateExtent(layer);
