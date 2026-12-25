@@ -17,6 +17,8 @@ This writes the 18-second fly-through of the village as 433 PNG pictures. Useful
 - `--svg` writes each frame's shapes as SVG. The files are large.
 - `--turntable` circles the village.
 - `--pick X,Y` says which stroke shows at a pixel.
+- `--gpu` draws with the graphics card through WebGPU, and `--fine` then smooths the edges further. The whole film takes seconds rather than minutes.
+- `--compare` draws both ways and says how far apart the pictures are. `--time` saves no pictures, for timing alone.
 
 The tests are `phoenix_tests painted3d`. Set `PHOENIX_PAINTED3D_OUT` to a folder to keep the ten pictures the fly-through test checks.
 
@@ -24,9 +26,11 @@ The tests are `phoenix_tests painted3d`. Set `PHOENIX_PAINTED3D_OUT` to a folder
 
 - [painted3d.h](painted3d.h) reads the glTF model, paints on it and draws it. `paint()` takes a pen gesture in a view, runs it through the app's own brush (`src/edit/brush_stroke.h`), and casts each dab onto the surface. A dab is kept as a triangle, a place on it, and a size and turn in the model's units.
 - `render()` projects the dabs for a camera, hides those behind the model with a depth buffer, and sweeps each stroke into filled polygons with the app's own code. The result is vector shapes.
+- A stroke is painted once and stays on its surface: every frame draws the same strokes. Objects are drawn from the farthest to the nearest, except that two that touch always keep the same order, so their paint never restacks.
+- [gpu_painter.h](gpu_painter.h) does the work of `render()` in shaders. The strokes go to the graphics card once, and each frame sends only the camera and the order of the objects. It never makes outlines, so SVG comes from `render()` alone. A change to how strokes are projected or hidden belongs in both.
 - [village.h](village.h) is a stand-in for an artist. It turns the view square to each surface and draws gestures over it, choosing brush and color by the material's name and the sun.
 - [make_village.py](make_village.py) builds the guide model.
 
 ## What it leaves out
 
-There is no interface: nobody can paint by hand with it yet. Models are static. The visible strokes are worked out on the processor, not the graphics card. Each frame holds tens of thousands of shapes, so a baked SWF or FLA would be very large.
+There is no interface: nobody can paint by hand with it yet. Models are static. Each frame holds tens of thousands of shapes, so baking it into SWF or FLA is not planned. The WebGPU code has not been tried in a browser.

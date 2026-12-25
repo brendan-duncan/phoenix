@@ -13,11 +13,13 @@ Built in [prototypes/painted3d](../prototypes/painted3d/README.md), with a fly-t
 - [x] Project the dabs through the camera on each frame, scale their width by distance, and draw them with the existing sweep code (`src/edit/brush_stroke.h`).
 - [x] Hide strokes behind the model with a depth buffer.
 - [x] Measure the time per frame. The village is 306,000 strokes in 117 MB. A 1280 by 720 frame shows 18,000 to 87,000 of them and takes about 0.24 seconds on average with 32 threads, or 2 to 5 seconds with one. Nearly all of that is projecting and sweeping strokes.
+- [x] Draw on the graphics card through WebGPU. The same village at 1920 by 1080 typically takes about 5 ms a frame on an RTX 4080 and 365 MB of its memory; 3840 by 2160 takes about 22 ms. Now and then a frame takes far longer (290 ms at worst), which is not explained yet. The pictures differ from the processor's by over 40 of 255 in about 0.3% of pixels or fewer, mostly at edges.
 - [ ] **Decision** Do the strokes look painted in motion, or like a texture stuck to a model? Do they hold steady from frame to frame? Stop here if not.
 
 What it showed:
 
 - Hiding has to be gradual. Testing each dab as simply seen or hidden made strokes pop; many soft samples a dab fixed most of it.
+- The order of objects has to hold still. Sorted by distance alone, the ground and the water changed places once and 2% of the picture jumped. Two objects that touch now keep a fixed order.
 - Painting needs masks. Without keeping a stroke to one object and material, paint for a wall lands on the roof in front of it.
 - Coverage needs planning. A broad base coat and evenly spread strokes left under 1% of the picture bare. Strokes left to chance did not.
 - A dab lying flat on its surface looks like a texture at a slant, so dabs keep at least a third of their width.
@@ -42,9 +44,12 @@ What it showed:
 
 ## 4. Output
 
-- [ ] Bake each frame to ordinary shapes for SWF and FLA.
+Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them.
+
+- [ ] Say so when a document with a painted scene is saved as FLA or published as SWF, and what is left out.
+- [ ] Draw the scene on the stage with WebGPU, between the 2D layers.
 - [ ] Export image sequences and video through the normal movie export.
-- [ ] Bake for HTML5 first, then consider projecting strokes live in the player.
+- [ ] Consider drawing strokes live with WebGPU in published HTML5.
 - [ ] Cache projected strokes while the camera and scene are still.
 
 ## 5. Stylization
@@ -63,6 +68,7 @@ What it showed:
 
 ## Open questions
 
-- How large is a baked frame allowed to be? The village has 35,000 to 134,000 shapes in a 1280 by 720 frame, too many to bake into SWF or FLA as they are. Merging small far strokes would be the first thing to try.
-- Can the web editor handle a useful number of strokes? The prototype spreads the work over every processor core.
+- What should draw a painted scene where there is no WebGPU? The processor takes 2 to 5 seconds a frame on one thread, which is too slow for playback.
+- Can the web editor handle a useful number of strokes? The WebGPU drawing should carry over, but browsers may allow less memory: the village needs about 115 MB in one buffer.
+- How should memory be cut for larger scenes? Leaving out parts that are out of view, and lighter paint far away, are the first things to try.
 - Is a third the right least width for a slanted dab, and should the artist set it for each brush?

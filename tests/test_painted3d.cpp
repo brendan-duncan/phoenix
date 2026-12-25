@@ -244,6 +244,36 @@ TEST(painted3d_paint_follows_the_model)
     CHECK(std::fabs(after[0].left - before[0].left - pixels) < 0.5);
 }
 
+TEST(painted3d_objects_never_restack_in_sight)
+{
+    // Two walls apart: the nearer goes last, from either side.
+    const Model apart = walls({{0.0, 1.0}, {-2.0, 3.0}});
+    CHECK((objectOrder(apart, {0.0, 0.0, 5.0}) == std::vector<uint32_t>{1, 0}));
+    CHECK((objectOrder(apart, {0.0, 0.0, -5.0}) == std::vector<uint32_t>{0, 1}));
+
+    // The village's ground and water run into each other, so whichever goes
+    // first has to go first all the way. By their farthest points they
+    // changed places in the fourth second and a strip of the picture jumped.
+    const Model& model = village();
+    const auto named = [&](const std::string& name) {
+        return static_cast<uint32_t>(std::find_if(model.parts.begin(), model.parts.end(),
+                                         [&](const Part& part) { return part.name == name; })
+            - model.parts.begin());
+    };
+    const uint32_t ground = named("ground");
+    const uint32_t water = named("water");
+    CHECK(ground < model.parts.size() && water < model.parts.size());
+    int groundFirst = 0;
+    const int stops = 200;
+    for (int i = 0; i <= stops; ++i)
+    {
+        const std::vector<uint32_t> order = objectOrder(model, cameraAt(villageFlight(), villageFlightLength() * i / stops, 320, 180).eye);
+        CHECK(order.size() == model.parts.size());
+        groundFirst += std::find(order.begin(), order.end(), ground) < std::find(order.begin(), order.end(), water);
+    }
+    CHECK(groundFirst == 0 || groundFirst == stops + 1);
+}
+
 TEST(painted3d_masks_and_edges)
 {
     // Off the edge of a wall 0.4 either side: the stroke ends there, or runs

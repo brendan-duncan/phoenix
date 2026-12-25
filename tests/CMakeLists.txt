@@ -190,6 +190,12 @@ target_compile_definitions(phoenix_tests PRIVATE PHOENIX_PAINTED3D_DATA="${CMAKE
 add_executable(painted3d EXCLUDE_FROM_ALL ../prototypes/painted3d/main.cpp
     ../prototypes/painted3d/painted3d.cpp ../prototypes/painted3d/village.cpp)
 target_link_libraries(painted3d PRIVATE ${TEST_CORE})
+# With the app's WebGPU, it can draw on the graphics card too (--gpu).
+if(TARGET phoenix_webgpu)
+    target_sources(painted3d PRIVATE ../prototypes/painted3d/gpu_painter.cpp)
+    target_link_libraries(painted3d PRIVATE phoenix_webgpu)
+    target_compile_definitions(painted3d PRIVATE PHOENIX_GPU)
+endif()
 if(MSVC)
     target_compile_definitions(painted3d PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()

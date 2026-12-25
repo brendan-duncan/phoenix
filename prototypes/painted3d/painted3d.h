@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// The painted 3D prototype (TODO/painted-3d.md): brush strokes painted on
@@ -66,6 +67,11 @@ struct Part
     uint32_t firstTriangle = 0;
     uint32_t triangleCount = 0;
     Bounds bounds;
+    /// The least and the most of it along each of a fixed set of directions,
+    /// to tell whether it runs into another object.
+    std::vector<std::pair<double, double>> reach;
+    /// The smaller objects it runs into, whose paint always goes over its.
+    std::vector<uint32_t> under;
 };
 
 struct Triangle
@@ -139,6 +145,15 @@ struct Camera
     int width = 1280;
     int height = 720;
 };
+
+/// Which ways right, down and ahead in a camera's picture are.
+struct CameraAxes
+{
+    Vec3 right;
+    Vec3 down;
+    Vec3 forward;
+};
+CameraAxes cameraAxes(const Camera& camera);
 
 struct CameraKey
 {
@@ -251,8 +266,15 @@ struct RenderStats
 /// where there is nothing.
 std::vector<float> depthBuffer(const Model& model, const Camera& camera);
 
+/// The model's objects in the order to draw their paint for an eye at
+/// \a eye: by their farthest points, the farthest first, but two that run
+/// into each other always the larger first. By distance alone the ground and
+/// the water in it would change places as the eye moves, and their paint
+/// would be seen to restack.
+std::vector<uint32_t> objectOrder(const Model& model, const Vec3& eye);
+
 /// The strokes as \a camera sees them, in the order to draw them: objects
-/// from the farthest to the nearest, and each object's strokes as painted.
+/// in objectOrder(), and each object's strokes as painted.
 std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera,
     const RenderSettings& settings, RenderStats* stats = nullptr);
 

@@ -1,0 +1,351 @@
+#pragma once
+
+namespace painted3d {
+
+/// What both of the shaders below begin with.
+constexpr const char* kSharedShader = R"wgsl(
+struct Frame {
+    eye: vec4f,
+    right: vec4f,
+    down: vec4f,
+    forward: vec4f,
+    // Focal length and middle of the picture, in pixels, and the near limit.
+    focal: f32, cx: f32, cy: f32, near: f32,
+    width: f32, height: f32, depthScale: f32, hazeHalf: f32,
+    haze: vec4f,
+    strokeCount: u32, dabCount: u32, bristleRanks: u32, occlusion: u32,
+}
+struct Dab {
+    at: vec3f, stroke: u32,
+    normal: u32, along: u32, size: u32, lift: f32,
+}
+struct Stroke {
+    color: vec3f, opacity: f32,
+    first: u32, count: u32, part: u32, seed: u32,
+    grain: f32, haze: f32, facing: f32, traits: u32, // bristles, and 256 when standing
+}
+// A dab as the camera sees it: nothing of it shows when show is 0.
+struct Seen {
+    at: vec2f, size: vec2f,
+    angle: f32, show: f32, color: u32,
+    // Its depth, and once gathered how much the bristles show.
+    depth: f32,
+}
+const kPi = 3.14159265;
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var<storage, read> dabs: array<Dab>;
+@group(0) @binding(2) var<storage, read> strokes: array<Stroke>;
+
+fn noise(seed: u32, k: u32) -> f32 {
+    var h = seed * 0x9E3779B1u + k * 0x85EBCA77u;
+    h ^= h >> 15u;
+    h *= 0x2C1B3C6Du;
+    h ^= h >> 12u;
+    h *= 0x297A2D39u;
+    h ^= h >> 15u;
+    return f32(h) / 4294967296.0;
+}
+fn inBristle(stroke: Stroke, k: u32, dab: u32) -> bool {
+    if (stroke.count <= 3u) { return true; }
+    let start = 0.35 * noise(stroke.seed, k * 4u + 2u);
+    let share = f32(dab - stroke.first) / f32(stroke.count - 1u);
+    return share >= start && share <= 1.0 - start * 0.6;
+}
+)wgsl";
+
+/// The frame's work on the graphics card. project() and gather() follow
+/// StrokeProjector in painted3d.cpp: a change to one belongs in both.
+constexpr const char* kPainterShader = R"wgsl(
+struct Draws {
+    wideVertices: u32, wide: atomic<u32>, a: u32, b: u32,
+    thinVertices: u32, thin: atomic<u32>, c: u32, d: u32,
+    dropped: atomic<u32>,
+}
+
+@group(0) @binding(3) var<storage, read_write> seen: array<Seen>;
+@group(0) @binding(4) var<storage, read_write> draws: Draws;
+@group(0) @binding(5) var<storage, read_write> wideOut: array<vec2u>;
+@group(0) @binding(6) var<storage, read_write> thinOut: array<vec2u>;
+@group(0) @binding(7) var depths: texture_depth_2d;
+
+fn unpackDirection(bits: u32) -> vec3f {
+    let e = unpack2x16snorm(bits);
+    var n = vec3f(e, 1.0 - abs(e.x) - abs(e.y));
+    let t = max(-n.z, 0.0);
+    n.x -= select(-t, t, n.x >= 0.0);
+    n.y -= select(-t, t, n.y >= 0.0);
+    return normalize(n);
+}
+fn turned(d: vec3f) -> vec3f {
+    return vec3f(dot(d, frame.right.xyz), dot(d, frame.down.xyz), dot(d, frame.forward.xyz));
+}
+fn turn(y: f32, x: f32) -> f32 {
+    // atan2 of nothing is not settled.
+    if (abs(x) + abs(y) < 1e-12) { return 0.0; }
+    return atan2(y, x);
+}
+
+// The model's depths, 1 / depth, that the strokes are hidden by.
+@vertex fn depthVertex(@location(0) position: vec3f) -> @builtin(position) vec4f {
+    let p = turned(position - frame.eye.xyz);
+    return vec4f(p.x * frame.focal / frame.cx, -p.y * frame.focal / frame.cy, frame.near, p.z);
+}
+
+fn visible(standing: bool, size: vec2f, plane: f32, normal: vec3f, own: f32, at: vec2f, radius: f32) -> f32 {
+    let slack = 0.02 + 0.0015 * own + 0.12 * min(size.x, size.y);
+    let spread = min(radius * 0.7, 24.0);
+    let count = i32(clamp(spread * 6.0, 24.0, 96.0));
+    var open = 0.0;
+    var within = 0.0;
+    for (var k = 0; k < count; k++) {
+        let out = spread * sqrt((f32(k) + 0.5) / f32(count));
+        let around = f32(k) * 2.399963;
+        let p = at + out * vec2f(cos(around), sin(around));
+        if (p.x < 0.0 || p.y < 0.0 || p.x >= frame.width || p.y >= frame.height) { continue; }
+        within += 1.0;
+        let stored = textureLoad(depths, vec2i(p * frame.depthScale), 0);
+        if (stored <= 0.0) {
+            open += 1.0;
+            continue;
+        }
+        var expected = own;
+        if (!standing) {
+            let ray = frame.forward.xyz + frame.right.xyz * ((p.x - frame.cx) / frame.focal)
+                + frame.down.xyz * ((p.y - frame.cy) / frame.focal);
+            let slope = dot(normal, ray);
+            if (abs(slope) > 1e-7 && plane / slope > 0.0) { expected = clamp(plane / slope, own * 0.5, own * 2.0); }
+        }
+        open += clamp((frame.near / stored - expected + 1.5 * slack) / slack, 0.0, 1.0);
+    }
+    return select(1.0, open / max(within, 1.0), within > 0.0);
+}
+
+fn projected(dab: Dab) -> Seen {
+    var none: Seen;
+    let stroke = strokes[dab.stroke];
+    let standing = (stroke.traits & 256u) != 0u;
+    let size = unpack2x16float(dab.size);
+    let ground = dab.at - frame.eye.xyz;
+    let rough = turned(ground);
+    let reach = max(size.x, size.y) + abs(dab.lift);
+    if (rough.z - reach < frame.near) { return none; }
+    let most = 2.5 * reach * frame.focal / (rough.z - reach) + 2.0;
+    let middle = vec2f(frame.cx, frame.cy) + rough.xy * frame.focal / rough.z;
+    if (any(middle + most < vec2f(0.0)) || any(middle - most > vec2f(frame.width, frame.height))) { return none; }
+
+    let normal = unpackDirection(dab.normal);
+    let along = unpackDirection(dab.along);
+    let at = turned(ground + normal * dab.lift);
+    var show = smoothstep(0.0, 0.6 * reach, rough.z - reach - frame.near);
+    if (!standing) { show *= smoothstep(0.0, 0.14, dot(normal, -normalize(ground))); }
+    if (show <= 0.02) { return none; }
+    let w = 1.0 / at.z;
+    let scale = frame.focal * w;
+    let place = vec2f(frame.cx, frame.cy) + at.xy * scale;
+
+    // The tip lies on the surface; seen from the camera it is an ellipse.
+    let u = turned(along * (size.x * 0.5));
+    let v = turned(cross(normal, along) * (size.y * 0.5));
+    let m0 = (u.xy - at.xy * w * u.z) * scale;
+    let m1 = (v.xy - at.xy * w * v.z) * scale;
+    let e = (m0.x + m1.y) * 0.5;
+    let f = (m0.x - m1.y) * 0.5;
+    let g = (m0.y + m1.x) * 0.5;
+    let h = (m0.y - m1.x) * 0.5;
+    let q = length(vec2f(e, h));
+    let r = length(vec2f(f, g));
+    let half = vec2f(min(q + r, 0.75 * max(size.x, size.y) * scale),
+        max(abs(q - r), stroke.facing * 0.5 * min(size.x, size.y) * scale));
+    if (frame.occlusion != 0u) {
+        show *= smoothstep(0.0, 0.55,
+            visible(standing, size, dot(normal, ground), normal, at.z, place, max(half.y, 2.0)));
+        if (show <= 0.02) { return none; }
+    }
+    return Seen(place, max(2.0 * half * show, vec2f(0.05)), (turn(h, e) + turn(g, f)) * 0.5, show, 0u, at.z);
+}
+
+@compute @workgroup_size(256) fn project(@builtin(global_invocation_id) id: vec3u) {
+    if (id.x < frame.dabCount) { seen[id.x] = projected(dabs[id.x]); }
+}
+
+fn addWide(piece: vec2u) {
+    let at = atomicAdd(&draws.wide, 1u);
+    if (at < arrayLength(&wideOut)) { wideOut[at] = piece; }
+}
+fn addThin(piece: vec2u) {
+    let at = atomicAdd(&draws.thin, 1u);
+    if (at < arrayLength(&thinOut)) { thinOut[at] = piece; }
+}
+fn inPicture(a: Seen, b: Seen) -> bool {
+    let reach = max(max(a.size.x, a.size.y), max(b.size.x, b.size.y)) * 0.5;
+    return all(max(a.at, b.at) + reach > vec2f(0.0)) && all(min(a.at, b.at) - reach < vec2f(frame.width, frame.height));
+}
+
+// One run of a stroke's dabs that all show, from and up to but not with to.
+fn finish(index: u32, stroke: Stroke, begin: u32, end: u32) {
+    var shown = 0.0;
+    var depth = 0.0;
+    for (var i = begin; i < end; i++) {
+        shown += seen[i].show;
+        depth += seen[i].depth;
+    }
+    let whole = min(1.0, shown / min(4.0, f32(stroke.count) * 0.75));
+    var widest = 0.0;
+    var last = seen[begin].angle;
+    for (var i = begin; i < end; i++) {
+        let size = seen[i].size * whole;
+        seen[i].size = size;
+        widest = max(widest, max(size.x, size.y));
+        // An ellipse is the same turned half round: keep the turn nearest
+        // the dab before.
+        last = seen[i].angle + kPi * round((last - seen[i].angle) / kPi);
+        seen[i].angle = last;
+    }
+    var color = stroke.color;
+    if (frame.hazeHalf > 0.0) {
+        let far = 1.0 - pow(0.5, depth / f32(end - begin) / frame.hazeHalf);
+        color = mix(color, frame.haze.rgb, stroke.haze * far);
+    }
+    let bits = pack4x8unorm(vec4f(color, stroke.opacity));
+    let bristles = stroke.traits & 255u;
+    var streaks = smoothstep(7.0, 18.0, widest);
+    if (bristles == 0u || streaks <= 0.02 || end - begin < 2u) { streaks = 0.0; }
+    for (var i = begin; i < end; i++) {
+        seen[i].color = bits;
+        seen[i].depth = streaks;
+    }
+    // Strokes that let what is under them through are drawn from a list of
+    // their own, in order.
+    if (stroke.opacity < 1.0) { return; }
+    for (var i = begin; i < max(end - 1u, begin + 1u); i++) {
+        let next = min(i + 1u, end - 1u);
+        if (!inPicture(seen[i], seen[next])) { continue; }
+        let piece = vec2u(i, 0u);
+        if (widest > 5.0) { addWide(piece); } else { addThin(piece); }
+        if (streaks > 0.0) {
+            for (var k = 0u; k < bristles; k++) {
+                if (inBristle(stroke, k, i) && inBristle(stroke, k, next)) { addThin(vec2u(i, k + 1u)); }
+            }
+        }
+    }
+}
+@compute @workgroup_size(64) fn gather(@builtin(global_invocation_id) id: vec3u) {
+    if (id.x >= frame.strokeCount) { return; }
+    let stroke = strokes[id.x];
+    let end = stroke.first + stroke.count;
+    var begin = stroke.first;
+    for (var i = stroke.first; i < end; i++) {
+        if (seen[i].show <= 0.0) {
+            if (i > begin) { finish(id.x, stroke, begin, i); }
+            begin = i + 1u;
+        }
+    }
+    if (end > begin) { finish(id.x, stroke, begin, end); }
+}
+
+@compute @workgroup_size(1) fn settle() {
+    let wide = atomicLoad(&draws.wide);
+    let thin = atomicLoad(&draws.thin);
+    atomicStore(&draws.wide, min(wide, arrayLength(&wideOut)));
+    atomicStore(&draws.thin, min(thin, arrayLength(&thinOut)));
+    atomicStore(&draws.dropped, max(wide, arrayLength(&wideOut)) - arrayLength(&wideOut)
+        + max(thin, arrayLength(&thinOut)) - arrayLength(&thinOut));
+}
+)wgsl";
+
+/// Drawing the pieces: each the hull of two neighboring dabs. Which paint is
+/// over which is kept in the depth buffer as its place in the painting, so
+/// the pieces can come in any order.
+constexpr const char* kPieceShader = R"wgsl(
+@group(0) @binding(3) var<storage, read> seen: array<Seen>;
+@group(0) @binding(4) var<storage, read> places: array<u32>;
+@group(1) @binding(0) var<storage, read> pieces: array<vec2u>;
+
+override kSides: u32 = 16u;
+
+struct Corner {
+    @builtin(position) position: vec4f,
+    @location(0) @interpolate(flat) color: vec4f,
+}
+
+// The farthest point of a dab in direction d.
+fn support(dab: Seen, d: vec2f) -> vec2f {
+    let c = cos(dab.angle);
+    let s = sin(dab.angle);
+    let local = vec2f(d.x * c + d.y * s, d.y * c - d.x * s) * dab.size * 0.5;
+    let p = local / max(length(local), 1e-9) * dab.size * 0.5;
+    return dab.at + vec2f(p.x * c - p.y * s, p.x * s + p.y * c);
+}
+fn shows(stroke: Stroke, i: u32) -> bool {
+    return i >= stroke.first && i < stroke.first + stroke.count && seen[i].show > 0.0;
+}
+fn hair(stroke: Stroke, i: u32, k: u32) -> Seen {
+    var dab = seen[i];
+    var last = dab.at;
+    var next = dab.at;
+    if (i > stroke.first && shows(stroke, i - 1u)) { last = seen[i - 1u].at; }
+    if (shows(stroke, i + 1u)) { next = seen[i + 1u].at; }
+    let way = next - last;
+    let heading = select(vec2f(1.0, 0.0), way / max(length(way), 1e-9), length(way) > 1e-6);
+    let across = vec2f(-heading.y, heading.x);
+    let c = cos(dab.angle);
+    let s = sin(dab.angle);
+    let half = 0.5 * length(vec2f(across.x * c + across.y * s, across.y * c - across.x * s) * dab.size);
+    let bristles = f32(stroke.traits & 255u);
+    let side = (f32(k) + 0.2 + 0.6 * noise(stroke.seed, k * 4u)) / bristles * 1.7 - 0.85;
+    let thick = 0.07 + 0.13 * noise(stroke.seed, k * 4u + 1u);
+    dab.at += across * half * side;
+    dab.size = vec2f(max(0.05, 2.0 * half * thick));
+    dab.angle = 0.0;
+    return dab;
+}
+
+@vertex fn pieceVertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Corner {
+    var out: Corner;
+    out.position = vec4f(0.0, 0.0, 2.0, 1.0);
+    let piece = pieces[instance];
+    let i = piece.x;
+    let index = dabs[i].stroke;
+    let stroke = strokes[index];
+    if (!shows(stroke, i)) { return out; }
+    var a = seen[i];
+    var b = a;
+    var color = unpack4x8unorm(a.color);
+    if (piece.y == 0u) {
+        if (shows(stroke, i + 1u)) { b = seen[i + 1u]; }
+        else if (i > stroke.first && shows(stroke, i - 1u)) { return out; }
+    } else {
+        let k = piece.y - 1u;
+        if (a.depth <= 0.0 || !shows(stroke, i + 1u) || !inBristle(stroke, k, i) || !inBristle(stroke, k, i + 1u)) { return out; }
+        let streaks = a.depth;
+        a = hair(stroke, i, k);
+        b = hair(stroke, i + 1u, k);
+        let tone = 1.0 + stroke.grain * (noise(stroke.seed, k * 4u + 3u) - 0.5);
+        let shaded = clamp(color.rgb * tone, vec3f(0.0), vec3f(1.0));
+        // Over its own stroke, half there is the same as half the color.
+        if (stroke.opacity < 1.0) { color = vec4f(shaded, color.a * streaks); }
+        else { color = vec4f(mix(color.rgb, shaded, streaks), 1.0); }
+    }
+    // Round the outline by turns, as a strip.
+    var k = 0u;
+    if (vertex > 0u) { k = select(kSides - vertex / 2u, (vertex + 1u) / 2u, vertex % 2u == 1u); }
+    let around = (f32(k) + 0.5) * 2.0 * kPi / f32(kSides);
+    let size = max(a.size + b.size, vec2f(1e-4));
+    let angle = (a.angle + b.angle) * 0.5;
+    let local = vec2f(cos(around) / size.x, sin(around) / size.y);
+    let d = normalize(vec2f(local.x * cos(angle) - local.y * sin(angle), local.x * sin(angle) + local.y * cos(angle)));
+    let pa = support(a, d);
+    let pb = support(b, d);
+    let p = select(pb, pa, dot(pa, d) >= dot(pb, d));
+    let place = (places[stroke.part] + index) * frame.bristleRanks + piece.y;
+    out.position = vec4f(p.x / frame.cx - 1.0, 1.0 - p.y / frame.cy, f32(place + 1u) / 16777216.0, 1.0);
+    out.color = color;
+    return out;
+}
+@fragment fn pieceFragment(corner: Corner) -> @location(0) vec4f {
+    return corner.color;
+}
+)wgsl";
+
+} // namespace painted3d

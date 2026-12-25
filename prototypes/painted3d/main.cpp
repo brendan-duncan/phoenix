@@ -1,4 +1,7 @@
 #include "painted3d.h"
+#ifdef PHOENIX_GPU
+#include "gpu_painter.h"
+#endif
 #include "village.h"
 
 #include <algorithm>
@@ -16,11 +19,15 @@
 ///
 ///     painted3d <village.glb> <out folder> [--size 1280x720] [--fps 24]
 ///         [--frame N] [--density 1] [--guide] [--svg] [--turntable]
+///         [--gpu] [--fine] [--compare] [--time]
 ///
 /// --pick X,Y says which stroke shows at a pixel, for finding out why.
 /// --frame draws that frame (from 0) alone, or several given more than once, --guide adds the unpainted model beside
 /// each, and --svg writes each frame's shapes as a vector file too.
 /// --turntable circles the village instead of flying through it.
+/// --gpu draws with the graphics card, and --fine then smooths the edges
+/// further; --compare draws both ways and says how far apart they are.
+/// --time saves no pictures, so that saving them does not slow the drawing.
 int main(int argc, char** argv)
 {
     using namespace painted3d;
@@ -34,6 +41,10 @@ int main(int argc, char** argv)
     bool guide = false;
     bool svg = false;
     bool turntable = false;
+    bool gpu = false;
+    bool fine = false;
+    bool compare = false;
+    bool timing = false;
     std::vector<std::pair<int, int>> picks;
     for (int i = 1; i < argc; ++i)
     {
@@ -60,6 +71,14 @@ int main(int argc, char** argv)
             svg = true;
         else if (arg == "--turntable")
             turntable = true;
+        else if (arg == "--gpu")
+            gpu = true;
+        else if (arg == "--fine")
+            fine = true;
+        else if (arg == "--compare")
+            compare = true;
+        else if (arg == "--time")
+            timing = true;
         else if (modelPath.empty())
             modelPath = arg;
         else
@@ -67,7 +86,7 @@ int main(int argc, char** argv)
     }
     if (folder.empty() || width < 16 || height < 16 || width > 16384 || height > 16384 || !(fps > 0.0) || !(density > 0.0))
     {
-        std::printf("painted3d <model.glb> <out folder> [--size WxH] [--fps N] [--frame N] [--density N] [--guide] [--svg] [--turntable]\n");
+        std::printf("painted3d <model.glb> <out folder> [--size WxH] [--fps N] [--frame N] [--density N] [--guide] [--svg] [--turntable] [--gpu] [--fine] [--compare] [--time]\n");
         return 2;
     }
 
@@ -92,12 +111,35 @@ int main(int argc, char** argv)
         model.triangles.size(), strokes.size(), dabs, (dabs * sizeof(SurfaceDab) + strokes.size() * sizeof(SurfaceStroke)) >> 20,
         ms(since) / 1000.0);
 
+    gpu = gpu || compare;
+#ifdef PHOENIX_GPU
+    std::unique_ptr<GpuPainter> painter;
+    if (gpu)
+    {
+        since = clock();
+        painter = GpuPainter::make(model, strokes, error);
+        if (!painter)
+        {
+            std::printf("%s\n", error.c_str());
+            return 1;
+        }
+        std::printf("%s: %zu MB, ready in %.1f s\n", painter->device().c_str(), painter->megabytes(), ms(since) / 1000.0);
+    }
+#else
+    if (gpu)
+    {
+        std::printf("This was built without WebGPU.\n");
+        return 1;
+    }
+#endif
+
     const std::vector<CameraKey> flight = villageFlight();
     const double seconds = turntable ? 12.0 : villageFlightLength();
     const int frames = static_cast<int>(seconds * fps) + 1;
     const Color paper{0.42f, 0.38f, 0.36f};
     double total = 0.0;
     double worst = 0.0;
+    std::vector<double> times;
     int drawn = 0;
     // Pictures are packed and written while the next ones are drawn.
     std::deque<std::future<bool>> writing;
@@ -118,18 +160,70 @@ int main(int argc, char** argv)
             camera.target = {0.0, 2.0, -4.0};
         }
         RenderStats stats;
-        since = clock();
-        const std::vector<PaintedShape> shapes = render(model, strokes, camera, villageAir(), &stats);
-        const double project = ms(since);
-        since = clock();
-        const Picture picture = rasterize(shapes, width, height, &paper);
-        const double fill = ms(since);
+        std::vector<PaintedShape> shapes;
+        Picture picture;
+        double project = 0.0;
+        double fill = 0.0;
+        if (!gpu || compare || svg || !picks.empty())
+        {
+            since = clock();
+            shapes = render(model, strokes, camera, villageAir(), &stats);
+            project = ms(since);
+            since = clock();
+            picture = rasterize(shapes, width, height, &paper);
+            fill = ms(since);
+        }
+        const bool say = !only.empty() || frame % 24 == 0;
+#ifdef PHOENIX_GPU
+        if (painter)
+        {
+            GpuStats gpuStats;
+            Picture fast = painter->render(camera, villageAir(), paper, fine, error, &gpuStats);
+            if (fast.rgba.empty())
+            {
+                std::printf("%s\n", error.c_str());
+                return 1;
+            }
+            if (gpuStats.dropped > 0)
+                std::printf("frame %d: no room for %u pieces\n", frame + 1, gpuStats.dropped);
+            if (say)
+                std::printf("frame %d, GPU: %u wide pieces, %u thin; prepared in %.1f ms, drawn in %.1f ms, read back in %.1f ms\n",
+                    frame + 1, gpuStats.wide, gpuStats.thin, gpuStats.prepareMs, gpuStats.drawMs, gpuStats.readMs);
+            if (compare)
+            {
+                size_t apart = 0;
+                double sum = 0.0;
+                for (size_t i = 0; i < fast.rgba.size(); i += 4)
+                {
+                    int most = 0;
+                    for (size_t k = 0; k < 3; ++k)
+                        most = std::max(most, std::abs(fast.rgba[i + k] - picture.rgba[i + k]));
+                    sum += most;
+                    apart += most > 40;
+                }
+                const double pixels = static_cast<double>(width) * height;
+                std::printf("frame %d: the two differ by %.2f of 255 on average, and by over 40 in %.2f%% of pixels\n", frame + 1,
+                    sum / pixels, 100.0 * apart / pixels);
+                char slow[64];
+                std::snprintf(slow, sizeof(slow), "/cpu%04d.png", frame + 1);
+                savePng(picture, folder + slow);
+            }
+            else
+            {
+                project = gpuStats.prepareMs + gpuStats.drawMs;
+                fill = 0.0;
+            }
+            picture = std::move(fast);
+        }
+#endif
         total += project + fill;
         worst = std::max(worst, project + fill);
+        times.push_back(project + fill);
         ++drawn;
         char name[64];
         std::snprintf(name, sizeof(name), "/frame%04d.png", frame + 1);
-        writing.push_back(std::async(std::launch::async,
+        if (!timing)
+            writing.push_back(std::async(std::launch::async,
             [picture, path = folder + name] { return savePng(picture, path); }));
         while (writing.size() > 8)
         {
@@ -163,7 +257,7 @@ int main(int argc, char** argv)
             std::snprintf(name, sizeof(name), "/frame%04d.svg", frame + 1);
             std::ofstream(folder + name, std::ios::binary) << toSvg(shapes, width, height);
         }
-        if (!only.empty() || frame % 24 == 0)
+        if (say && !shapes.empty())
             std::printf("frame %d: %zu strokes, %zu shapes, %zu points; depth %.0f ms, strokes %.0f ms, fill %.0f ms\n", frame + 1,
                 stats.strokesDrawn, stats.shapes, stats.points, stats.depthMs, stats.strokesMs, fill);
         std::fflush(stdout);
@@ -176,6 +270,10 @@ int main(int argc, char** argv)
         return 1;
     }
     if (drawn > 0)
-        std::printf("%d frames, %.0f ms each on average, %.0f ms at worst (not counting writing them)\n", drawn, total / drawn, worst);
+    {
+        std::nth_element(times.begin(), times.begin() + times.size() / 2, times.end());
+        std::printf("%d frames, %.1f ms each on average, %.1f ms in the middle, %.1f ms at worst (not counting writing them)\n", drawn,
+            total / drawn, times[times.size() / 2], worst);
+    }
     return 0;
 }

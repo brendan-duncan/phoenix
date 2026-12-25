@@ -93,6 +93,22 @@ double milliseconds(std::chrono::steady_clock::time_point since)
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count();
 }
 
+/// Directions objects are told apart along: level ones all round, since most
+/// things stand beside each other, and some steeper ones.
+const std::vector<Vec3>& sortingDirections()
+{
+    static const std::vector<Vec3> directions = [] {
+        std::vector<Vec3> made{{0.0, 1.0, 0.0}};
+        for (int k = 0; k < 24; ++k)
+            made.push_back({std::cos(k * kPi / 24.0), 0.0, std::sin(k * kPi / 24.0)});
+        for (int k = 0; k < 8; ++k)
+            for (const double rise : {0.5, 1.5})
+                made.push_back(normalized({std::cos(k * kPi / 4.0), rise, std::sin(k * kPi / 4.0)}));
+        return made;
+    }();
+    return directions;
+}
+
 } // namespace
 
 void Bounds::add(const Vec3& p)
@@ -176,8 +192,38 @@ void Model::prepare()
             part.bounds.add(positions[t.b]);
             part.bounds.add(positions[t.c]);
         }
+        part.reach.clear();
+        for (const Vec3& direction : sortingDirections())
+        {
+            std::pair<double, double> reach{1e30, -1e30};
+            for (uint32_t i = 0; i < part.triangleCount; ++i)
+            {
+                const Triangle& t = triangles[part.firstTriangle + i];
+                for (const uint32_t corner : {t.a, t.b, t.c})
+                {
+                    const double at = dot(positions[corner], direction);
+                    reach = {std::min(reach.first, at), std::max(reach.second, at)};
+                }
+            }
+            part.reach.push_back(reach);
+        }
         _roots.push_back(build(part.firstTriangle, part.firstTriangle + part.triangleCount));
     }
+    // Two objects that no plane square to one of the directions parts run
+    // into each other, or near enough.
+    const auto apart = [](const Part& a, const Part& b) {
+        for (size_t k = 0; k < a.reach.size(); ++k)
+            if (a.reach[k].second <= b.reach[k].first || b.reach[k].second <= a.reach[k].first)
+                return true;
+        return false;
+    };
+    const auto size = [](const Part& part) { return length(part.bounds.high - part.bounds.low); };
+    for (Part& part : parts)
+        part.under.clear();
+    for (uint32_t i = 0; i < parts.size(); ++i)
+        for (uint32_t j = i + 1; j < parts.size(); ++j)
+            if (!apart(parts[i], parts[j]))
+                size(parts[i]) >= size(parts[j]) ? parts[i].under.push_back(j) : parts[j].under.push_back(i);
 }
 
 Hit Model::raycast(const Vec3& origin, const Vec3& direction, double least, double most, int only, bool frontOnly) const
@@ -1114,6 +1160,49 @@ std::vector<float> depthBuffer(const Model& model, const Camera& camera)
     return depths;
 }
 
+CameraAxes cameraAxes(const Camera& camera)
+{
+    const Lens lens(camera);
+    return {lens.right, lens.down, lens.forward};
+}
+
+std::vector<uint32_t> objectOrder(const Model& model, const Vec3& eye)
+{
+    const size_t count = model.parts.size();
+    std::vector<int> waiting(count, 0);
+    for (const Part& part : model.parts)
+        for (const uint32_t other : part.under)
+            ++waiting[other];
+    std::vector<double> far(count);
+    for (size_t i = 0; i < count; ++i)
+        far[i] = model.parts[i].bounds.farthest(eye);
+    // The farthest of those with nothing left to go under them. There always
+    // is one: what goes under what is by size, so it never runs in a ring.
+    const auto nearer = [&](uint32_t a, uint32_t b) { return far[a] != far[b] ? far[a] < far[b] : a > b; };
+    std::vector<uint32_t> ready;
+    for (uint32_t i = 0; i < count; ++i)
+        if (waiting[i] == 0)
+            ready.push_back(i);
+    std::make_heap(ready.begin(), ready.end(), nearer);
+    std::vector<uint32_t> order;
+    while (!ready.empty())
+    {
+        std::pop_heap(ready.begin(), ready.end(), nearer);
+        const uint32_t next = ready.back();
+        ready.pop_back();
+        order.push_back(next);
+        for (const uint32_t other : model.parts[next].under)
+        {
+            if (--waiting[other] == 0)
+            {
+                ready.push_back(other);
+                std::push_heap(ready.begin(), ready.end(), nearer);
+            }
+        }
+    }
+    return order;
+}
+
 std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera,
     const RenderSettings& settings, RenderStats* stats)
 {
@@ -1126,18 +1215,14 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
     const double depthMs = milliseconds(started);
     const auto drawing = std::chrono::steady_clock::now();
 
-    // Objects by their farthest point, so what stands on the ground comes
-    // after it, and a barrel by a wall after the house.
-    std::vector<double> far(model.parts.size());
-    for (size_t i = 0; i < far.size(); ++i)
-        far[i] = model.parts[i].bounds.farthest(camera.eye);
+    const std::vector<uint32_t> objects = objectOrder(model, camera.eye);
+    std::vector<uint32_t> place(objects.size());
+    for (size_t i = 0; i < objects.size(); ++i)
+        place[objects[i]] = static_cast<uint32_t>(i);
     std::vector<uint32_t> order(strokes.size());
     std::iota(order.begin(), order.end(), 0u);
-    std::stable_sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
-        const uint32_t pa = strokes[a].part;
-        const uint32_t pb = strokes[b].part;
-        return pa != pb && (far[pa] != far[pb] ? far[pa] > far[pb] : pa < pb);
-    });
+    std::stable_sort(order.begin(), order.end(),
+        [&](uint32_t a, uint32_t b) { return place[strokes[a].part] < place[strokes[b].part]; });
 
     const StrokeProjector projector(model, camera, settings, depths);
     constexpr size_t kChunk = 256;
