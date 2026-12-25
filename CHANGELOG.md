@@ -2,7 +2,7 @@
 
 What changed in each release of Phoenix, newest first.
 
-## 0.33.1 (Unreleased)
+## 0.34.0
 
 - Keep your favorite brushes in the new [My Brushes](https://phoenixanimate.com/drawing-tools.html#my-brushes) panel (Window menu). One click picks the tool and all its settings, and a brush can remember its own color
 - Long brush strokes keep up with the pen, with a texture, tapered ends or symmetry turned on, and land right away when you lift it
