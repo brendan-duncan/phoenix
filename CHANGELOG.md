@@ -2,7 +2,7 @@
 
 What changed in each release of Phoenix, newest first.
 
-## 0.34.1 (Unreleased)
+## 0.35.0
 
 - [Import Video](https://phoenixanimate.com/video.html) brings a video in as one library item that plays with the timeline. Move and scale it as a single object, drag it from the library to place it again, and keep it as reference or as part of the movie
 - A video on an ordinary layer is drawn in exported movies, image sequences and GIFs
