@@ -449,6 +449,9 @@ public:
     /// player plays it as the frame's sound settings say.
     std::function<void(const Frame& frame)> frameSound;
     Clip* hovered() const { return _hovered; }
+    /// The frames played since the pointer came over the button it is over:
+    /// how far a video in the button's over state has played on.
+    int hoveredFrames() const;
     /// The frame a button shows: down, over or up.
     int buttonFrame(const Clip& button) const;
 
@@ -666,6 +669,7 @@ private:
     size_t _nativeStack = 0;
     std::shared_ptr<display::Stage> _stage;
     uint64_t _scriptRuns = 0;
+    uint64_t _hoveredSince = 0;
     bool _hiddenLayers = true;
     /// Whether \a layer of \a timeline plays: not a guide or a folder, nor
     /// a hidden layer of a scene when hidden layers are left out.

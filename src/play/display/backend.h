@@ -56,5 +56,11 @@ void setBackend(Backend* backend);
 uint64_t displayGeneration();
 void markDisplayChanged();
 
+/// The frames the movie has played, counted as it goes (see
+/// MovieRuntime::step): what plays by itself, like a video in a button's
+/// over state, tells how far it has got by it.
+uint64_t frameClock();
+void advanceFrameClock();
+
 } // namespace display
 } // namespace fla

@@ -558,7 +558,7 @@ void TestMovieWindow::showFrame()
     // movie stopped on a frame with nothing moving is not drawn over and
     // over.
     const uint64_t generation = fla::display::displayGeneration();
-    if (generation != _shownGeneration || _movie->scriptRuns() != _shownScriptRuns)
+    if (generation != _shownGeneration || _movie->scriptRuns() != _shownScriptRuns || _view->takeVideoRolled())
     {
         _shownGeneration = generation;
         _shownScriptRuns = _movie->scriptRuns();

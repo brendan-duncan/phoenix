@@ -880,6 +880,16 @@ public:
     /// The document shown, or null.
     const fla::FLADocument* flaDocument() const { return _flaDocument; }
 
+    /// Whether the movie as last drawn showed a video playing by itself (in
+    /// a button the pointer is over), and so draws anew each frame. Asking
+    /// starts the count again.
+    bool takeVideoRolled()
+    {
+        const bool rolled = _videoRolled;
+        _videoRolled = false;
+        return rolled;
+    }
+
     /// Elements of the timeline being edited drawn on their own, on a
     /// transparent image fitted to them at \a scale pixels per pixel: what
     /// Copy offers other applications.
@@ -1567,6 +1577,12 @@ private:
         std::map<const fla::Symbol*, bool> holdsClips;
     };
     Capture* _capture = nullptr;
+    /// While a button's over state is drawn with the pointer over the
+    /// button: the frames since it came over, which a video there has played
+    /// on by; -1 otherwise. And whether the last picture drawn had such a
+    /// video in it, which is another picture on the movie's next frame.
+    int _videoRoll = -1;
+    bool _videoRolled = false;
     /// The art recorded since the mark, as a piece of the element drawn.
     void takeCapturedArt();
     /// For an SVG export: a soft mask (feathered) is written as an SVG

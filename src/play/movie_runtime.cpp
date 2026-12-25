@@ -3068,6 +3068,7 @@ void MovieRuntime::seek(int frame)
 
 void MovieRuntime::step()
 {
+    display::advanceFrameClock();
     // Timers due and loads finished are told of as the frame starts.
     if (_as3)
     {
@@ -3332,6 +3333,7 @@ void MovieRuntime::pointerOver(Clip* button)
         return;
     Clip* left = _hovered;
     _hovered = button;
+    _hoveredSince = display::frameClock();
     if (_as3 && !_stagePointer)
     {
         // The display list's events, to the clips named.
@@ -3534,6 +3536,11 @@ void MovieRuntime::placeMadeClips()
         clip.placement.known = false;
         (holder ? holder->children : _offStage).push_back(std::move(owned));
     }
+}
+
+int MovieRuntime::hoveredFrames() const
+{
+    return static_cast<int>(std::min<uint64_t>(display::frameClock() - _hoveredSince, 1u << 30));
 }
 
 int MovieRuntime::buttonFrame(const Clip& button) const

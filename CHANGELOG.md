@@ -2,6 +2,10 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.35.1 (Unreleased)
+
+- In Test Movie, a video in a button plays while the pointer is over it
+
 ## 0.35.0
 
 - [Import Video](https://phoenixanimate.com/video.html) brings a video in as one library item that plays with the timeline. Move and scale it as a single object, drag it from the library to place it again, and keep it as reference or as part of the movie

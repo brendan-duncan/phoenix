@@ -107,6 +107,20 @@ void markDisplayChanged()
     ++generation;
 }
 
+namespace {
+uint64_t frames = 0;
+}
+
+uint64_t frameClock()
+{
+    return frames;
+}
+
+void advanceFrameClock()
+{
+    ++frames;
+}
+
 DisplayObject::DisplayObject(ObjectKind kind)
     : _kind(kind)
 {}
@@ -935,6 +949,8 @@ void SimpleButton::setState(State state)
     if (_state == state)
         return;
     _state = state;
+    if (state == State::Over)
+        overSince = frameClock();
     invalidate();
 }
 

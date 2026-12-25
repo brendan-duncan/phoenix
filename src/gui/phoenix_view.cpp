@@ -5956,6 +5956,9 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
     // Playing a movie (Test Movie): a movie clip or button shows as its
     // scripts have left it, hidden, moved, scaled or faded.
     fla::play::Clip* movieClip = nullptr;
+    // A button the movie's pointer is over: the frames since it came over,
+    // which a video in its over state has played on by.
+    int buttonRoll = -1;
     if (_movie && !_movieClips.empty() && element->elementType() == fla::Element::Type::SymbolInstance)
     {
         const auto* frame = dynamic_cast<const fla::Frame*>(element->parent);
@@ -5975,10 +5978,12 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
                 movieClip->display->kind() == fla::display::ObjectKind::SimpleButton)
             {
                 const int state = _movie->buttonFrame(*movieClip);
-                static_cast<fla::display::SimpleButton*>(movieClip->display.get())
-                    ->setState(state == 2 ? fla::display::SimpleButton::State::Down
-                            : state == 1  ? fla::display::SimpleButton::State::Over
-                                          : fla::display::SimpleButton::State::Up);
+                auto* button = static_cast<fla::display::SimpleButton*>(movieClip->display.get());
+                button->setState(state == 2 ? fla::display::SimpleButton::State::Down
+                        : state == 1        ? fla::display::SimpleButton::State::Over
+                                            : fla::display::SimpleButton::State::Up);
+                if (state == 1)
+                    buttonRoll = _movie->hoveredFrames();
             }
             // Where the timeline has it now, a tween's in-between, for what
             // reads its place.
@@ -5995,6 +6000,17 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
             transform = movieClip->transform(transform);
         }
     }
+
+    struct RollScope
+    {
+        int& roll;
+        int saved;
+        ~RollScope() { roll = saved; }
+    } rollScope{_videoRoll, _videoRoll};
+    // Only the button's own video plays on: not one in a symbol inside it,
+    // which has a timeline of its own.
+    if (element->elementType() == fla::Element::Type::SymbolInstance)
+        _videoRoll = buttonRoll;
 
     QTransform qTransform(transform.m11, transform.m12,
                        transform.m21, transform.m22,
@@ -6903,7 +6919,19 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
                 painter.restore();
                 return;
             }
-            picture = VideoFrames::shown(*_flaDocument->document, *video, at);
+            // In a button's over state with the pointer over it, the
+            // video plays on from the frame the state shows to its end,
+            // round and round.
+            const fla::Document::VideoInfo* rolling =
+                _videoRoll >= 0 ? fla::video::find(*_flaDocument->document, video->libraryItemName) : nullptr;
+            const int from = rolling ? fla::video::shownFrame(*rolling, *video, at) : -1;
+            if (from >= 0 && from + 1 < rolling->frames)
+            {
+                _videoRolled = true;
+                picture = VideoFrames::frame(*_flaDocument->document, *rolling, from + _videoRoll % (rolling->frames - from));
+            }
+            else
+                picture = VideoFrames::shown(*_flaDocument->document, *video, at);
         }
         // An SWF has no use for the stand-in of a video without pictures.
         if (_capture && picture.isNull())
@@ -10010,7 +10038,19 @@ void PhoenixView::drawDisplayTimeline(QPainter& painter, const fla::display::Dis
         else if (art.frameOf)
         {
             ClipScope scope(_movieClips, art.clip);
+            // A button's over state, while the pointer is over the button:
+            // a video in it plays on, a frame a frame of the movie.
+            const int roll = _videoRoll;
+            const fla::display::DisplayObject* owner = art.clip ? art.clip->display.get() : nullptr;
+            if (owner && owner->kind() == fla::display::ObjectKind::SimpleButton)
+            {
+                const auto* button = static_cast<const fla::display::SimpleButton*>(owner);
+                if (button->overState.get() == &art && button->state() == fla::display::SimpleButton::State::Over)
+                    _videoRoll = static_cast<int>(
+                        std::min<uint64_t>(fla::display::frameClock() - button->overSince, 1u << 30));
+            }
             drawTimeline(painter, art.frameOf, fla::LoopType::SingleFrame, art.frame);
+            _videoRoll = roll;
         }
         return;
     }

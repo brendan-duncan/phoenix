@@ -473,6 +473,10 @@ public:
     bool useHandCursor = true;
     bool trackAsMenu = false;
 
+    /// The frame (frameClock) the pointer last came over it on: a video in
+    /// its over state plays on from then.
+    uint64_t overSince = 0;
+
     /// The state the pointer has it in, and the object shown for it.
     State state() const { return _state; }
     void setState(State state);
