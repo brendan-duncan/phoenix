@@ -138,6 +138,12 @@ bool clipSwitched(const Frame& frame, size_t item);
 /// other is at, whatever its start, and while one goes over into the other
 /// the two keep step, at a pace that goes over as well.
 bool canKeepStep(const Layer& layer, const painted3d::Model& model, size_t item, double frame);
+/// Whether what \a item plays on \a frame can go by the ground the model
+/// covers (Placement::byGround): it is keyframed to move, and plays round
+/// and round something that walks on the spot. Its feet then stay where they
+/// come down, however the way there is eased, and it stands while the model
+/// does. A model is given that with its first keyframe.
+bool canGoByGround(const Layer& layer, const painted3d::Model& model, size_t item, double frame);
 /// The keyframe since which it plays what it does on \a frame, or null when
 /// that is what the layer says.
 const Frame* clipSwitchBefore(const Layer& layer, size_t item, double frame);

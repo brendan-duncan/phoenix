@@ -178,7 +178,8 @@ void setKey(Attributes& attributes, size_t item, const ModelKey& key)
 void setClip(Attributes& attributes, size_t item, const painted3d::Placement& p, int frame)
 {
     char buffer[160];
-    std::snprintf(buffer, sizeof(buffer), "%d %.7g %.7g %d %.7g %d", p.clip, p.start - frame, p.speed, p.loop ? 1 : 0, p.blend, p.inStep ? 1 : 0);
+    std::snprintf(buffer, sizeof(buffer), "%d %.7g %.7g %d %.7g %d %d", p.clip, p.start - frame, p.speed, p.loop ? 1 : 0, p.blend, p.inStep ? 1 : 0,
+        p.byGround ? 1 : 0);
     setRecord(attributes, item, 'c', buffer);
 }
 
@@ -191,7 +192,8 @@ bool clipOf(const Frame& frame, size_t item, painted3d::Placement& out)
     int loop = 1;
     double blend = 0.0;
     int inStep = 0;
-    if (!held || std::sscanf(held, "%d %lf %lf %d %lf %d", &clip, &start, &speed, &loop, &blend, &inStep) < 4 || !(std::fabs(start) < 1e9)
+    int byGround = 0;
+    if (!held || std::sscanf(held, "%d %lf %lf %d %lf %d %d", &clip, &start, &speed, &loop, &blend, &inStep, &byGround) < 4 || !(std::fabs(start) < 1e9)
         || !(std::fabs(speed) < 1e9))
         return false;
     out.clip = clip;
@@ -200,6 +202,7 @@ bool clipOf(const Frame& frame, size_t item, painted3d::Placement& out)
     out.loop = loop != 0;
     out.blend = blend > 0.0 && blend < 1e6 ? blend : 0.0;
     out.inStep = inStep != 0;
+    out.byGround = byGround != 0;
     return true;
 }
 
@@ -211,7 +214,7 @@ bool standAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 bool playAlike(const painted3d::Placement& a, const painted3d::Placement& b)
 {
     return a.clip == b.clip && a.start == b.start && a.speed == b.speed && a.loop == b.loop && a.blend == b.blend
-        && a.inStep == b.inStep;
+        && a.inStep == b.inStep && a.byGround == b.byGround;
 }
 
 painted3d::Placement standing(const painted3d::Placement& where, const painted3d::Placement& playing)
@@ -223,6 +226,7 @@ painted3d::Placement standing(const painted3d::Placement& where, const painted3d
     both.loop = playing.loop;
     both.blend = playing.blend;
     both.inStep = playing.inStep;
+    both.byGround = playing.byGround;
     return both;
 }
 
@@ -712,12 +716,14 @@ painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& mod
         painted3d::Placement given;
         int shown = 1;
         int loop = 1;
-        if (std::sscanf(one.c_str(), "%u %lf %lf %lf %lf %lf %lf %lf %d %d %lf %lf %d", &number, &given.at.x, &given.at.y, &given.at.z,
-                &given.turn, &given.tilt, &given.lean, &given.scale, &shown, &given.clip, &given.start, &given.speed, &loop) != 13
+        int byGround = 0;
+        if (std::sscanf(one.c_str(), "%u %lf %lf %lf %lf %lf %lf %lf %d %d %lf %lf %d %d", &number, &given.at.x, &given.at.y, &given.at.z,
+                &given.turn, &given.tilt, &given.lean, &given.scale, &shown, &given.clip, &given.start, &given.speed, &loop, &byGround) < 13
             || number != item)
             continue;
         given.shown = shown != 0;
         given.loop = loop != 0;
+        given.byGround = byGround != 0;
         bool sound = given.scale > 0.0;
         for (const double v : {given.at.x, given.at.y, given.at.z, given.turn, given.tilt, given.lean, given.scale, given.start, given.speed})
             sound = sound && std::isfinite(v) && std::fabs(v) < 1e9;
@@ -730,9 +736,10 @@ painted3d::Placement placementOf(const Layer& layer, const painted3d::Model& mod
 void setPlacement(Attributes& attributes, size_t item, const painted3d::Placement& placement)
 {
     char buffer[400];
-    std::snprintf(buffer, sizeof(buffer), "%u %.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.7g %.7g %d", static_cast<unsigned>(item),
+    std::snprintf(buffer, sizeof(buffer), "%u %.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.7g %.7g %d%s", static_cast<unsigned>(item),
         placement.at.x, placement.at.y, placement.at.z, placement.turn, placement.tilt, placement.lean, placement.scale,
-        placement.shown ? 1 : 0, placement.clip, placement.start, placement.speed, placement.loop ? 1 : 0);
+        placement.shown ? 1 : 0, placement.clip, placement.start, placement.speed, placement.loop ? 1 : 0,
+        placement.byGround ? " 1" : "");
     const std::string* held = attribute(attributes, kItems);
     std::string all;
     const std::string start = std::to_string(item) + " ";
@@ -908,6 +915,22 @@ void keyModel(CommandStack& commands, Layer& layer, const painted3d::Model& mode
     }
     key.place = placementAt(layer, model, item, frame);
     commands.beginMacro("Key 3D Model");
+    if (!modelKeyed(layer, item) && item < model.items.size() && model.items[item].rig)
+    {
+        // From now on it steps as far as it goes, whatever it plays when.
+        painted3d::Placement whole = placementOf(layer, model, item);
+        whole.byGround = true;
+        setLayer(commands, layer, item, whole, "Key 3D Model");
+        for (const Frame* each : layer.frames)
+        {
+            painted3d::Placement playing;
+            if (!each || !clipOf(*each, item, playing))
+                continue;
+            playing.byGround = true;
+            edit(commands, layer, each->index, "Key 3D Model",
+                [item, playing, at = each->index](Attributes& held) { setClip(held, item, playing, at); });
+        }
+    }
     const bool moving = modelKeyBefore(layer, item, frame) && key.moves;
     edit(commands, layer, frame, "Key 3D Model", [item, key](Attributes& held) { setKey(held, item, key); }, moving);
     commands.endMacro();
@@ -1011,6 +1034,64 @@ Plays playsOf(const Layer& layer, const painted3d::Model& model, size_t item, do
     return plays;
 }
 
+/// How a model goes over the ground, by its keyframes.
+struct Travel
+{
+    Keys keys;
+    bool faces = false;
+    double unit = 1.0;
+    bool moves = false;
+
+    Travel(const Layer& layer, const painted3d::Model& model, size_t item)
+        : keys(keysOf(layer, item)), faces(facesItsWay(layer, item)), unit(model.items[item].unit)
+    {
+        for (size_t k = 0; k + 1 < keys.size() && !moves; ++k)
+        {
+            const painted3d::Vec3 gone = keys[k + 1].second.place.at - keys[k].second.place.at;
+            moves = keys[k].second.moves && (gone.x != 0.0 || gone.z != 0.0);
+        }
+    }
+    /// How many rounds of a clip that goes \a ground in one take it from a
+    /// frame to one soon after, with no keyframe between.
+    double rounds(const painted3d::Vec3& ground, double from, double to) const
+    {
+        const size_t k = keyAt(keys, from);
+        if (k + 1 >= keys.size() || !keys[k].second.moves || to <= keys[k].first)
+            return 0.0;
+        const painted3d::Placement a = along(keys, k, std::max(from, static_cast<double>(keys[k].first)));
+        const painted3d::Placement b = along(keys, k, to);
+        const painted3d::Vec3 gone = b.at - a.at;
+        const double far = std::hypot(gone.x, gone.z);
+        const double each = std::hypot(ground.x, ground.z) * unit * (a.scale + b.scale) * 0.5;
+        if (!(far > 0.0) || !(each > 0.0))
+            return 0.0;
+        // Going the other way from where the feet take it, it walks backward.
+        const double turned = (a.turn + b.turn) * 0.5 * 3.14159265358979323846 / 180.0;
+        const double wanted = std::atan2(ground.x, ground.z) + turned;
+        const double headed = faces ? 0.0 : std::atan2(gone.x, gone.z);
+        return std::cos(wanted - headed) < -0.5 ? -far / each : far / each;
+    }
+};
+
+/// What goes with a model's plays: what moves it, where it goes, and how
+/// many frames there are in a second.
+struct Going
+{
+    const painted3d::Rig& rig;
+    const Travel& travel;
+    double frameRate;
+
+    double lengthOf(const painted3d::Placement& place) const
+    {
+        return place.clip >= 0 && place.clip < static_cast<int>(rig.clips.size()) ? rig.clips[static_cast<size_t>(place.clip)].length : 0.0;
+    }
+    /// How far one round of it goes, or nothing when it goes by the clock.
+    painted3d::Vec3 groundOf(const painted3d::Placement& place) const
+    {
+        return travel.moves && place.byGround && place.loop && lengthOf(place) > 0.0 ? rig.ground(place.clip) : painted3d::Vec3{};
+    }
+};
+
 /// How the steps of a play go with those of the one before, if they can.
 std::optional<painted3d::Rig::Steps> stepsInto(const painted3d::Rig& rig, const Plays& plays, size_t k)
 {
@@ -1032,55 +1113,99 @@ struct Moment
     double time = 0.0;
     double rounds = 0.0;
 };
-double lengthOf(const painted3d::Rig& rig, const painted3d::Placement& place)
+Moment roundsIn(const Going& going, const painted3d::Placement& place, double rounds)
 {
-    return rig.clips[static_cast<size_t>(place.clip)].length;
+    return {(rounds - std::floor(rounds)) * going.lengthOf(place), rounds};
 }
-Moment roundsIn(const painted3d::Rig& rig, const painted3d::Placement& place, double rounds)
+
+/// The sum over the frames from one to another of what \a of says of each
+/// small part of them. The parts are the same whichever the last is, but for
+/// that one, so that nothing jitters, and keyframes lie between them.
+template <typename Of>
+double summed(double from, double to, const Of& of)
 {
-    return {(rounds - std::floor(rounds)) * lengthOf(rig, place), rounds};
+    double sum = 0.0;
+    for (double at = from; at < to;)
+    {
+        const double next = std::min(std::floor(at * 2.0 + 1.0 + 1e-9) * 0.5, to);
+        sum += of(at, next);
+        at = next;
+    }
+    return sum;
 }
 
 /// A play, on a frame before the next begins, or the last on any.
-Moment momentAt(const painted3d::Rig& rig, const Plays& plays, size_t k, double frame, double frameRate)
+Moment momentAt(const Going& going, const Plays& plays, size_t k, double frame)
 {
     const painted3d::Placement& now = plays[k].place;
-    const double rate = frameRate > 0.0 ? frameRate : 24.0;
-    const auto steps = now.inStep ? stepsInto(rig, plays, k) : std::nullopt;
+    const double rate = going.frameRate > 0.0 ? going.frameRate : 24.0;
+    const double length = going.lengthOf(now);
+    const painted3d::Vec3 ground = going.groundOf(now);
+    const bool grounded = ground.x != 0.0 || ground.z != 0.0;
+    const auto steps = now.inStep ? stepsInto(going.rig, plays, k) : std::nullopt;
     if (!steps)
     {
-        const double length = now.clip >= 0 && now.clip < static_cast<int>(rig.clips.size()) ? lengthOf(rig, now) : 0.0;
-        return {momentOf(rig, now, frame, frameRate),
+        if (grounded)
+            // Not from before there is a way to go, however early it starts.
+            return roundsIn(going, now, summed(std::max(now.start, static_cast<double>(going.travel.keys[0].first)), frame,
+                [&](double a, double b) { return going.travel.rounds(ground, a, b) * now.speed; }));
+        return {momentOf(going.rig, now, frame, going.frameRate),
             length > 0.0 ? std::max(frame - now.start, 0.0) / rate * now.speed / length : 0.0};
     }
     // From the step the one before was at, at first at its pace and at its
     // own by the end: the pace goes over just as the poses do, and how far
     // that has come is what lies under that curve.
     const painted3d::Placement& was = plays[k - 1].place;
-    const double from = momentAt(rig, plays, k - 1, plays[k].since, frameRate).rounds * steps->ofFirst + steps->on;
-    const double gone = std::max(frame - plays[k].since, 0.0);
-    double own = gone;
-    if (now.blend > 0.0)
-    {
+    const double since = plays[k].since;
+    const double from = momentAt(going, plays, k - 1, since).rounds * steps->ofFirst + steps->on;
+    const auto ownBy = [&](double gone) {
+        if (!(now.blend > 0.0))
+            return gone;
         const double t = std::min(gone / now.blend, 1.0);
-        own = now.blend * (t * t * t - 0.5 * t * t * t * t) + std::max(gone - now.blend, 0.0);
+        return now.blend * (t * t * t - 0.5 * t * t * t * t) + std::max(gone - now.blend, 0.0);
+    };
+    const painted3d::Vec3 groundBefore = going.groundOf(was);
+    const bool groundedBefore = groundBefore.x != 0.0 || groundBefore.z != 0.0;
+    const double before = was.speed / going.lengthOf(was) / rate;
+    const double after = now.speed / length / rate;
+    double gone = 0.0;
+    if (!grounded && !groundedBefore)
+    {
+        const double own = ownBy(std::max(frame - since, 0.0));
+        gone = (std::max(frame - since, 0.0) - own) * before * steps->ofFirst + own * after * steps->ofSecond;
     }
-    const double before = was.speed / lengthOf(rig, was) * steps->ofFirst;
-    const double after = now.speed / lengthOf(rig, now) * steps->ofSecond;
-    return roundsIn(rig, now, (from + ((gone - own) * before + own * after) / rate) / steps->ofSecond);
+    else
+    {
+        gone = summed(since, frame, [&](double a, double b) {
+            const double own = (ownBy(b - since) - ownBy(a - since)) / (b - a);
+            const double one = own < 1.0 ? groundedBefore ? going.travel.rounds(groundBefore, a, b) * was.speed : before * (b - a) : 0.0;
+            const double two = grounded ? going.travel.rounds(ground, a, b) * now.speed : after * (b - a);
+            return (1.0 - own) * one * steps->ofFirst + own * two * steps->ofSecond;
+        });
+    }
+    return roundsIn(going, now, (from + gone) / steps->ofSecond);
 }
 
 /// The play before one, that is still going over into it: by itself, or in
 /// step with that.
-Moment momentBefore(const painted3d::Rig& rig, const Plays& plays, size_t k, const Moment& next, double frame, double frameRate)
+Moment momentBefore(const Going& going, const Plays& plays, size_t k, const Moment& next, double frame)
 {
-    const auto steps = plays[k].place.inStep ? stepsInto(rig, plays, k) : std::nullopt;
+    const auto steps = plays[k].place.inStep ? stepsInto(going.rig, plays, k) : std::nullopt;
     if (!steps)
-        return momentAt(rig, plays, k - 1, frame, frameRate);
-    return roundsIn(rig, plays[k - 1].place, (next.rounds * steps->ofSecond - steps->on) / steps->ofFirst);
+        return momentAt(going, plays, k - 1, frame);
+    return roundsIn(going, plays[k - 1].place, (next.rounds * steps->ofSecond - steps->on) / steps->ofFirst);
 }
 
 } // namespace
+
+bool canGoByGround(const Layer& layer, const painted3d::Model& model, size_t item, double frame)
+{
+    if (item >= model.items.size() || !model.items[item].rig || !Travel(layer, model, item).moves)
+        return false;
+    const painted3d::Placement now = playsOf(layer, model, item, frame).back().place;
+    const painted3d::Vec3 ground = now.loop ? model.items[item].rig->ground(now.clip) : painted3d::Vec3{};
+    return ground.x != 0.0 || ground.z != 0.0;
+}
 
 bool canKeepStep(const Layer& layer, const painted3d::Model& model, size_t item, double frame)
 {
@@ -1102,15 +1227,17 @@ painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double
         {
             Plays plays = playsOf(layer, model, i, frame);
             plays.back().place = now.place;
+            const Travel travel(layer, model, i);
+            const Going going{*rig, travel, frameRate};
             // Back over what it played before, for as long as that is still
             // going over into the next.
             size_t k = plays.size() - 1;
-            Moment moment = momentAt(*rig, plays, k, frame, frameRate);
+            Moment moment = momentAt(going, plays, k, frame);
             now.time = moment.time;
             now.share = mixed(plays[k].place.blend, frame - plays[k].since);
             for (double share = now.share; k > 0 && share < 1.0; --k)
             {
-                moment = momentBefore(*rig, plays, k, moment, frame, frameRate);
+                moment = momentBefore(going, plays, k, moment, frame);
                 share = k > 1 ? mixed(plays[k - 1].place.blend, frame - plays[k - 1].since) : 1.0;
                 now.before.insert(now.before.begin(), {plays[k - 1].place.clip, moment.time, share});
             }

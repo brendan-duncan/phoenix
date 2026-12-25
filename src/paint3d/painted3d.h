@@ -93,6 +93,9 @@ struct Placement
     double blend = 0.0;
     /// Whether its steps fall in with those of what it played before.
     bool inStep = false;
+    /// Whether it steps as far as it goes along the ground instead of by the
+    /// clock. Its speed is then against that.
+    bool byGround = false;
 
     bool operator==(const Placement& o) const;
     bool operator!=(const Placement& o) const { return !(*this == o); }

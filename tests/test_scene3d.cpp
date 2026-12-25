@@ -891,6 +891,157 @@ TEST(scene3d_a_walk_and_a_run_keep_step)
     CLOSE(at(49).time, 0.5, 1e-9);
 }
 
+TEST(scene3d_steps_go_by_the_ground)
+{
+    // Two legs of one point each, that are drawn back 2 along the ground for
+    // half a round and brought forward through the air for the other half: a
+    // walk of 4 a round, and half that in the second clip. A head above says
+    // how tall it is. The third clip nods.
+    auto rig = std::make_shared<Rig>();
+    rig->nodes.resize(3);
+    rig->points = {0, 0, 0, 0, 0, 0, 0, 5, 0};
+    for (uint32_t i = 0; i < 3; ++i)
+        rig->bodies.push_back({i, 1, i, -1, {}, {}});
+    const auto walk = [&](const char* name, double length, float reach, float ahead) {
+        Rig::Clip made{name, length, {}};
+        const float l = static_cast<float>(length);
+        for (uint32_t foot = 0; foot < 2; ++foot)
+        {
+            Rig::Track track;
+            track.node = foot;
+            track.times = {0, l * 0.25f, l * 0.5f, l * 0.75f, l};
+            const float f = reach * 0.5f;
+            const std::vector<float> down{0, 0, f, 0, 0, 0, 0, 0, -f, 0, 1, 0, 0, 0, f};
+            const std::vector<float> up{0, 0, -f, 0, 1, 0, 0, 0, f, 0, 0, 0, 0, 0, -f};
+            track.values = foot == 0 ? down : up;
+            for (size_t i = 2; i < track.values.size(); i += 3)
+                track.values[i] += ahead;
+            made.tracks.push_back(track);
+        }
+        rig->clips.push_back(made);
+    };
+    walk("walk", 1.0, 2.0f, 0.0f);
+    walk("creep", 2.0, 1.0f, 0.0f);
+    Rig::Track nod;
+    nod.node = 2;
+    nod.times = {0, 1, 2};
+    nod.values = {0, 0, 0, 0, 0.5f, 0, 0, 0, 0};
+    rig->clips.push_back({"nod", 2.0, {nod}});
+    CHECK(rig->sound());
+    CLOSE(rig->ground(0).z, 4.0, 0.02);
+    CLOSE(rig->ground(0).x, 0.0, 1e-6);
+    CLOSE(rig->ground(1).z, 2.0, 0.02);
+    CHECK(rig->ground(2) == Vec3() && rig->ground(-1) == Vec3() && rig->ground(7) == Vec3());
+    // One whose clip carries it along is left as it is.
+    {
+        Rig along = *rig;
+        for (uint32_t i = 0; i < 3; ++i)
+        {
+            along.nodes.push_back(along.nodes[i]);
+            along.nodes[i + 1].parent = 0;
+        }
+        along.nodes.resize(4);
+        for (uint32_t i = 0; i < 3; ++i)
+            along.bodies[i].node = i + 1;
+        for (Rig::Track& track : along.clips[0].tracks)
+            ++track.node;
+        Rig::Track body;
+        body.times = {0, 1};
+        body.values = {0, 0, 0, 0, 0, 4};
+        along.clips[0].tracks.push_back(body);
+        CHECK(along.sound() && along.ground(0) == Vec3());
+    }
+
+    Made made;
+    Model model = boxes();
+    model.items[0].rig = rig;
+    model.items[0].unit = 0.5;
+    model.items[0].home.clip = 0;
+    model.items[0].home.scale = 3.0;
+    fla::Layer& layer = *made.layer;
+    const auto at = [&](double frame) { return scene3d::poseAt(layer, model, frame, 24.0)[0]; };
+    const auto put = [&](int frame, double x, double z) {
+        Placement to = scene3d::placementAt(layer, model, 0, frame);
+        to.at = {x, 0.0, z};
+        scene3d::place(made.stack, layer, model, 0, frame, to);
+    };
+    CLOSE(at(6).time, 0.25, 1e-9);
+    scene3d::keyModel(made.stack, layer, model, 0, 0);
+    CHECK(scene3d::placementAt(layer, model, 0, 0).byGround && !scene3d::canGoByGround(layer, model, 0, 0));
+    // With nowhere to go it steps on the spot by the clock.
+    CLOSE(at(6).time, 0.25, 1e-9);
+    // A round is 4 of its own, 6 in the scene. Where the foot that is down
+    // stands in the scene does not change, however the way is eased.
+    const auto foot = [&](double frame) {
+        const ItemPose now = at(frame);
+        std::vector<Vec3> points(3);
+        rig->pose(now.place.clip, now.time, points.data());
+        const size_t down = points[0].y <= points[1].y ? 0 : 1;
+        const double turned = now.place.turn * 3.14159265358979 / 180.0;
+        const double z = points[down].z * 1.5;
+        return std::pair(down, now.place.at + Vec3{std::sin(turned) * z, 0.0, std::cos(turned) * z});
+    };
+    const auto slides = [&](double from, double to) {
+        double most = 0.0;
+        int held = 0;
+        for (double frame = from; frame + 0.5 <= to; frame += 0.5)
+        {
+            const auto a = foot(frame);
+            const auto b = foot(frame + 0.5);
+            if (a.first == b.first)
+            {
+                most = std::max(most, length(b.second - a.second));
+                ++held;
+            }
+        }
+        CHECK(held > 10);
+        return most;
+    };
+    put(40, 0.0, 18.0);
+    CHECK(scene3d::canGoByGround(layer, model, 0, 5));
+    CHECK(slides(0, 40) < 0.02);
+    CLOSE(at(20).time, 0.5, 0.01);
+    scene3d::setModelWay(made.stack, layer, 0, 0, true, -100.0);
+    CHECK(slides(0, 40) < 0.02);
+    CHECK(at(2).time < 0.02);
+    // It stands with the model.
+    CLOSE(at(45).time, at(60).time, 1e-9);
+    // A slower walk by its speed, and none of it.
+    Placement half = scene3d::placementAt(layer, model, 0, 0);
+    half.speed = 0.5;
+    scene3d::place(made.stack, layer, model, 0, 0, half);
+    CHECK(slides(0, 40) > 0.05);
+    half.speed = 1.0;
+    scene3d::place(made.stack, layer, model, 0, 0, half);
+    // Backward: the feet go the other way round.
+    put(80, 0.0, 6.0);
+    CHECK(at(60).time != at(62).time && slides(41, 80) < 0.05);
+    // Facing its way it turns and walks on ahead.
+    scene3d::setFacesItsWay(layer.extraAttributes, 0, true);
+    CHECK(slides(50, 78) < 0.05);
+    CLOSE(at(70).place.turn, 180.0, 1e-6);
+
+    // From a walk into a creep, in step, each going by the ground: once
+    // that is through the feet hold again.
+    scene3d::switchClip(made.stack, layer, model, 0, 50, true);
+    Placement creep = scene3d::placementAt(layer, model, 0, 50);
+    CHECK(creep.byGround);
+    creep.clip = 1;
+    scene3d::place(made.stack, layer, model, 0, 50, creep);
+    CHECK(scene3d::canKeepStep(layer, model, 0, 50));
+    CHECK(slides(57, 78) < 0.05);
+    // A nod goes by the clock again.
+    creep.clip = 2;
+    scene3d::place(made.stack, layer, model, 0, 50, creep);
+    CHECK(!scene3d::canGoByGround(layer, model, 0, 50));
+    CLOSE(at(62).time, 0.5, 1e-9);
+    // Off, it is the clock's as well.
+    Placement off = scene3d::placementAt(layer, model, 0, 0);
+    off.byGround = false;
+    scene3d::place(made.stack, layer, model, 0, 0, off);
+    CLOSE(at(6).time, 0.25, 1e-9);
+}
+
 TEST(scene3d_models_blend_into_what_they_play_next)
 {
     Made made;

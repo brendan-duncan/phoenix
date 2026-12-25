@@ -192,7 +192,11 @@
   <dt>Keep in step</dt><dd>Lines up the steps of two animations that loop, such as a walk and a run. The new one begins on the step the old one is at, whatever foot its file starts on, and the pace changes smoothly while they blend. <strong>From frame</strong> is then not used. It is on for a new switch, and can't be chosen when the two move too differently, such as a walk and a stand.</dd>
 </dl>
 
-<p>A walk is usually made on the spot. To keep the feet from sliding, set <strong>Speed</strong> to match how fast the model crosses the ground.</p>
+<h4 id="match-steps">Walking without sliding</h4>
+
+<p>A walk is usually made on the spot. When you key a model that plays one, <strong>Match steps to the ground</strong> comes on, and the model steps as far as it moves. Its feet stay where they come down, however you ease the move, and it stops walking when it stops moving. Leave <strong>Speed</strong> at 100% for a perfect match.</p>
+
+<p>When the model comes to a stop, use <strong>Switch Here</strong> to go into a stand, or it holds the middle of a step. The check box can't be used when an animation doesn't walk or loop, or already carries the model forward itself.</p>
 
 <h3>What to know</h3>
 

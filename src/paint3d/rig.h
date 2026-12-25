@@ -116,6 +116,11 @@ struct Rig
     };
     /// Nothing for clips no joint moves in. Remembered once worked out.
     std::optional<Steps> steps(int first, int second) const;
+    /// How far a clip that is walked on the spot would go in one round, in the
+    /// model's own units along the ground, y being up: as far as what is on
+    /// the ground is drawn back under the body. Zero for one that doesn't
+    /// walk, or that carries the body along itself. Remembered as well.
+    Vec3 ground(int clip) const;
     /// Which way round a body is: under 0 when it is mirrored.
     double handedness(const Body& body) const;
     /// Whether every number in it that points at something else does.
@@ -131,6 +136,7 @@ private:
     Stance stance(int clip, double time) const;
     static void mix(Stance& into, const Stance& other, double share);
     static std::vector<Matrix> places(const std::vector<Node>& nodes);
+    Vec3 walked(int clip) const;
     std::optional<Steps> compared(int first, int second) const;
 
     /// A copy, which may be changed, works them out for itself.
@@ -141,10 +147,12 @@ private:
         Known& operator=(const Known&)
         {
             of.clear();
+            grounds.clear();
             return *this;
         }
         std::mutex mutex;
         std::map<std::pair<int, int>, std::optional<Steps>> of;
+        std::map<int, Vec3> grounds;
     };
     mutable Known _known;
 };

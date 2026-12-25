@@ -204,6 +204,129 @@ void Rig::pose(const std::vector<Playing>& playing, Vec3* out) const
     }
 }
 
+Vec3 Rig::ground(int clip) const
+{
+    const std::lock_guard<std::mutex> lock(_known.mutex);
+    const auto found = _known.grounds.find(clip);
+    if (found != _known.grounds.end())
+        return found->second;
+    return _known.grounds[clip] = walked(clip);
+}
+
+Vec3 Rig::walked(int which) const
+{
+    const size_t count = pointCount();
+    if (which < 0 || static_cast<size_t>(which) >= clips.size() || !(clips[static_cast<size_t>(which)].length > 0.0) || count == 0)
+        return {};
+    // Of a large model some of the points say as much.
+    constexpr size_t kEnough = 30000;
+    if (count > kEnough * 2)
+    {
+        const size_t each = count / kEnough;
+        Rig thin;
+        thin.nodes = nodes;
+        thin.skins = skins;
+        thin.clips = {clips[static_cast<size_t>(which)]};
+        for (const Body& body : bodies)
+        {
+            Body some = body;
+            some.first = static_cast<uint32_t>(thin.pointCount());
+            for (std::vector<float>& shape : some.shapes)
+                shape.clear();
+            for (uint32_t i = 0; i < body.count; i += static_cast<uint32_t>(each))
+            {
+                const size_t at = body.first + i;
+                thin.points.insert(thin.points.end(), points.begin() + at * 3, points.begin() + at * 3 + 3);
+                if (!joints.empty())
+                {
+                    thin.joints.insert(thin.joints.end(), joints.begin() + at * 4, joints.begin() + at * 4 + 4);
+                    thin.pulls.insert(thin.pulls.end(), pulls.begin() + at * 4, pulls.begin() + at * 4 + 4);
+                }
+                for (size_t s = 0; s < body.shapes.size(); ++s)
+                    some.shapes[s].insert(some.shapes[s].end(), body.shapes[s].begin() + i * 3, body.shapes[s].begin() + i * 3 + 3);
+            }
+            some.count = static_cast<uint32_t>(thin.pointCount()) - some.first;
+            thin.bodies.push_back(std::move(some));
+        }
+        return thin.walked(0);
+    }
+    // The soles are what is lowest: how the lowest points move from one
+    // moment to the next, when they are as low as anything gets.
+    constexpr size_t kMoments = 64;
+    const double length = clips[static_cast<size_t>(which)].length;
+    std::vector<Vec3> before(count);
+    std::vector<Vec3> now(count);
+    pose(which, 0.0, before.data());
+    const auto lowestOf = [](const std::vector<Vec3>& points) {
+        double low = points[0].y;
+        for (const Vec3& p : points)
+            low = std::min(low, p.y);
+        return low;
+    };
+    double tall = 0.0;
+    for (const Vec3& p : before)
+        tall = std::max(tall, p.y);
+    tall -= lowestOf(before);
+    if (!(tall > 0.0))
+        return {};
+    const std::vector<Vec3> start = before;
+    struct Step
+    {
+        double low = 0.0;
+        Vec3 way;
+    };
+    std::vector<Step> steps;
+    double floor = 1e30;
+    for (size_t k = 1; k <= kMoments; ++k)
+    {
+        // The last moment is the end of the round and not the start again.
+        pose(which, length * k / kMoments, now.data());
+        const double lowBefore = lowestOf(before);
+        const double low = lowestOf(now);
+        Vec3 way;
+        double held = 0.0;
+        for (size_t i = 0; i < count; ++i)
+        {
+            // What is down at both ends of it, the lower the surer.
+            const double off = std::max(before[i].y - lowBefore, now[i].y - low) / (tall * 0.015);
+            if (off >= 1.0)
+                continue;
+            const double sure = (1.0 - off) * (1.0 - off);
+            way = way + (now[i] - before[i]) * sure;
+            held += sure;
+        }
+        if (held > 0.0)
+            steps.push_back({std::max(low, lowBefore), way * (1.0 / held)});
+        floor = std::min(floor, std::min(low, lowBefore));
+        std::swap(before, now);
+    }
+    // One that goes along by itself ends elsewhere than it began.
+    Vec3 gone;
+    for (size_t i = 0; i < count; ++i)
+        gone = gone + (before[i] - start[i]) * (1.0 / count);
+    gone.y = 0.0;
+    if (painted3d::length(gone) > tall * 0.05)
+        return {};
+    // In the middle of all those on the ground, so that a heel that comes
+    // down or a toe that turns doesn't count for much.
+    std::vector<double> x;
+    std::vector<double> z;
+    for (const Step& step : steps)
+        if (step.low < floor + tall * 0.03)
+        {
+            x.push_back(step.way.x);
+            z.push_back(step.way.z);
+        }
+    const auto middle = [](std::vector<double>& values) {
+        std::nth_element(values.begin(), values.begin() + static_cast<ptrdiff_t>(values.size() / 2), values.end());
+        return values[values.size() / 2];
+    };
+    if (x.empty())
+        return {};
+    const Vec3 whole{-middle(x) * kMoments, 0.0, -middle(z) * kMoments};
+    return painted3d::length(whole) > tall * 0.15 ? whole : Vec3{};
+}
+
 std::optional<Rig::Steps> Rig::steps(int first, int second) const
 {
     const std::lock_guard<std::mutex> lock(_known.mutex);

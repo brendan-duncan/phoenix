@@ -193,7 +193,7 @@ bool Placement::operator==(const Placement& o) const
 {
     return at == o.at && turn == o.turn && tilt == o.tilt && lean == o.lean && scale == o.scale && shown == o.shown && clip == o.clip
         && start == o.start && speed == o.speed && loop == o.loop && blend == o.blend
-        && inStep == o.inStep;
+        && inStep == o.inStep && byGround == o.byGround;
 }
 
 bool ItemPose::alike(const ItemPose& o) const
