@@ -583,13 +583,14 @@ def light(share):
     return share / 12.92 if share <= 0.04045 else ((share + 0.055) / 1.055) ** 2.4
 
 
-terrain()
-backdrop()
-village()
-palisade()
-dock()
-longship("longship", 41, 16.5, 0.15)
-longship("longship_far", 62, -26, 0.9)
-props()
-trees()
-write()
+if __name__ == "__main__":
+    terrain()
+    backdrop()
+    village()
+    palisade()
+    dock()
+    longship("longship", 41, 16.5, 0.15)
+    longship("longship_far", 62, -26, 0.9)
+    props()
+    trees()
+    write()

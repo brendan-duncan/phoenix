@@ -39,6 +39,19 @@ It opens the village unpainted; `--village` opens it painted, and a `.glb`, `.gl
 
 A `.paint3d` file holds the strokes and the path of the model, not the model itself. `--try <folder>` drives the window with made-up mouse and pen events, checks the results and saves pictures.
 
+## The samples on the website
+
+```
+cmake --build build --config Release --target Phoenix painted3d_samples
+python tools/build_3d_samples.py
+```
+
+This makes Fjord Morning, Lighthouse and the unpainted Lighthouse, with their movies, in `website/assets/samples/3d`. Name `village`, `lighthouse`, `lighthouse-start` or `film` to make only that.
+
+- [samples.cpp](samples.cpp) paints, poses and films what is 3D. For the lighthouse it works as a person would in the Paint window: from a few views, in rows, with One object on.
+- [build_3d_samples.py](../../tools/build_3d_samples.py) draws what is 2D. It asks `painted3d_samples --where` where places in the scene are on the stage on each frame, and keys the fire, smoke, gulls and fish to them.
+- [make_sample_models.py](make_sample_models.py) builds the villagers and the lighthouse in `models/`.
+
 ## Tests
 
 The tests are `phoenix_tests painted3d`. Set `PHOENIX_PAINTED3D_OUT` to a folder to keep the ten pictures the fly-through test checks.

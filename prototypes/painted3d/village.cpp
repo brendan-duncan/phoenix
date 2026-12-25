@@ -217,6 +217,33 @@ std::map<std::string, Recipe> recipes()
     flame.facing = 0.8;
     add("fire", {flame}, 0.0, true);
 
+    // People, who are small: wool, leather, skin and hair.
+    Coat wool = coat(0.13, 0.34, 3.4, Along::Down, 9, 0.12);
+    wool.bristles = 4;
+    wool.overshoot = 0.015;
+    wool.pressureEnd = 0.85;
+    Coat folds = coat(0.035, 0.26, 0.10, Along::Down, 8, 0.12);
+    folds.brightness = 0.62;
+    folds.bristles = 0;
+    folds.overshoot = 0.0;
+    for (const char* name : {"wool_blue", "wool_red", "wool_green", "wool_cream", "wool_brown", "wool_gold"})
+        add(name, {wool, folds});
+    Coat small = coat(0.10, 0.18, 3.6, Along::Down, 12, 0.08);
+    small.overshoot = 0.0;
+    small.bristles = 2;
+    small.pressureEnd = 0.9;
+    add("leather", {small});
+    add("skin", {small});
+    Coat locks = coat(0.07, 0.22, 4.0, Along::Down, 16, 0.2);
+    locks.overshoot = 0.03;
+    locks.pressureEnd = 0.4;
+    for (const char* name : {"hair_red", "hair_fair", "hair_dark"})
+        add(name, {locks});
+    Coat dot = coat(0.03, 0.03, 2.0, Along::Down, 0, 0.05);
+    dot.bristles = 0;
+    dot.overshoot = 0.0;
+    add("eye", {dot});
+
     // Needles and leaves stand past the shape under them.
     Coat boughs = coat(0.8, 1.5, 3.0, Along::Down, 14, 0.16);
     boughs.overshoot = 0.45;
@@ -630,7 +657,10 @@ private:
         if (area <= 0.0)
             return;
         const double stroke = coat.width * coat.length * 0.8;
-        const double wanted = area * coat.cover * _settings.density / stroke;
+        // With fewer strokes, a coat that covers still has to, and one laid
+        // with a broad brush takes few as it is.
+        const double least = coat.cover < 1.0 ? 0.0 : std::min(coat.cover, coat.width > 2.0 ? coat.cover : 2.0);
+        const double wanted = area * std::max(coat.cover * _settings.density, least) / stroke;
         const Vec3 longest = longestWay(surface);
         // Each face takes its share, and a covering coat puts one at least on
         // every face. Within a face the strokes are spread evenly, not left to

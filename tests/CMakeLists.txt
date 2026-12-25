@@ -196,6 +196,13 @@ if(TARGET phoenix_webgpu)
     target_link_libraries(painted3d PRIVATE phoenix_webgpu)
     target_compile_definitions(painted3d PRIVATE PHOENIX_GPU)
 endif()
+# And what paints the 3D samples on the website: tools/build_3d_samples.py
+add_executable(painted3d_samples EXCLUDE_FROM_ALL ../prototypes/painted3d/samples.cpp
+    ../prototypes/painted3d/village.cpp)
+target_link_libraries(painted3d_samples PRIVATE ${TEST_CORE})
+if(MSVC)
+    target_compile_definitions(painted3d_samples PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
 # And the window to paint in by hand: --target painted3d_studio
 if(TARGET phoenix_webgpu AND TARGET Qt6::Widgets AND NOT EMSCRIPTEN)
     add_executable(painted3d_studio EXCLUDE_FROM_ALL ../prototypes/painted3d/studio.cpp

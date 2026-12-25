@@ -361,6 +361,7 @@ td img { height: auto; }
 /* Figures */
 
 figure { margin: 24px 0 28px; }
+figure > video { display: block; width: 100%; height: auto; border-radius: 8px; }
 figure img {
   display: block;
   width: 100%;

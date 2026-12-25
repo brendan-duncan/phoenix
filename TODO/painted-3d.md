@@ -69,6 +69,7 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 - [x] Export image sequences and video through the normal movie export.
 - [ ] Consider drawing strokes live with WebGPU in published HTML5.
 - [x] Keep the picture while the camera and scene are still.
+- [ ] Leave out dabs that add nothing when a scene is saved. The samples tool drops half of them.
 - [ ] Start a stroke without copying the painting: 65 to 80 ms with 306,000 strokes, too little to notice with a few thousand.
 
 ## 5. Stylization
@@ -82,9 +83,11 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 ## 6. Animated models
 
 - [x] Play glTF node, skin and morph animation, with the paint following the surface.
-- [ ] Blend from one clip to the next.
+- [x] Blend from one clip to the next.
 - [ ] Keep paint attached when a model is replaced with an edited version.
 - [ ] Let 2D characters pass behind and in front of parts of the scene.
+- [ ] Pin a 2D layer to a place in a 3D scene, so that it follows the camera. The Fjord Morning sample does it with hundreds of keyframes made by a script.
+- [x] Make samples: a village with people and 2D animation in it, and a lighthouse small enough to paint by hand.
 
 ## Open questions
 
