@@ -10630,6 +10630,8 @@ void MainWindow::openBrushProperties()
     _brushProperties = new BrushPropertiesDialog(_drawingStyle, list, library, this);
     _brushProperties->setAttribute(Qt::WA_DeleteOnClose);
     connect(_brushProperties, &BrushPropertiesDialog::changed, this, [this]() {
+        // A preset can bring its own color, as the blue and red pencils do.
+        refreshStyleSwatches();
         if (_propertiesPanel)
             _propertiesPanel->refreshToolOptions();
         if (_phoenixView)

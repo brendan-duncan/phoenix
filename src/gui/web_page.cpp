@@ -32,7 +32,10 @@ namespace {
 // lowest: a menu opened after a panel was floated would come up under the
 // panel. Pop-ups are kept on top of everything instead, set so before
 // they are first shown (setting it later hides the window).
-class PopupsOnTop : public QObject
+// Dialogs too: a click on the main window otherwise brought it up over one
+// left open beside it. All of them, or a dialog asked for by another would
+// come up under it; among windows on top, the newest is above.
+class WindowsOnTop : public QObject
 {
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override
@@ -41,7 +44,8 @@ protected:
         {
             QWidget* widget = static_cast<QWidget*>(watched);
             const Qt::WindowType type = widget->windowType();
-            if (widget->isWindow() && !widget->isVisible() && (type == Qt::Popup || type == Qt::ToolTip) &&
+            if (widget->isWindow() && !widget->isVisible() &&
+                (type == Qt::Popup || type == Qt::ToolTip || (qobject_cast<QDialog*>(widget) && widget->parentWidget())) &&
                 !widget->windowFlags().testFlag(Qt::WindowStaysOnTopHint))
                 widget->setWindowFlag(Qt::WindowStaysOnTopHint, true);
         }
@@ -264,8 +268,8 @@ void addWindowStyle()
 
 void install()
 {
-    static PopupsOnTop popups;
-    qApp->installEventFilter(&popups);
+    static WindowsOnTop onTop;
+    qApp->installEventFilter(&onTop);
     static MainWindowsFillPage fill;
     qApp->installEventFilter(&fill);
     static RedrawAfterPanelChanges redraw;

@@ -75,4 +75,6 @@ private:
     /// Each control re-reads its setting.
     std::vector<std::function<void()>> _refreshers;
     bool _refreshing = false;
+    /// Choosing the row applied the preset; the click that chose it need not.
+    bool _presetApplied = false;
 };

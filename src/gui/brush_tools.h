@@ -86,8 +86,6 @@ private:
     QRect area(const std::vector<Piece>& pieces) const;
     /// Fills \a pieces into the image, its rows shared out across cores.
     void fill(const std::vector<Piece>& pieces);
-    /// Lays \a brush over the area painted in \a dirty, into _shown.
-    void texture(const QBrush& brush, const QRect& dirty, bool smooth);
     /// Puts back what the last paint's tail was drawn over.
     void restoreTail();
 
@@ -110,6 +108,39 @@ private:
     /// one, and what the brush was.
     QImage _shown;
     QBrush _shownBrush;
+};
+
+/// A bitmap brush's stroke under way, kept as SweepPreview keeps a vector
+/// one: stamps that have settled are pressed once into an image the size of
+/// the view, and a paint presses only those near the pen.
+class StampPreview
+{
+public:
+    /// The next paint starts the stroke over, and the image goes.
+    void reset();
+
+    /// Paints the stroke's \a dabs and \a copies onto a view \a view big, with
+    /// the painter's opacity and blend. \a paper is the grain it is seen
+    /// through, if any; \a loop and \a reach are as SweepPreview's.
+    void paint(QPainter& painter, const QSizeF& view, const fla::DrawingStyle& style,
+        const std::vector<fla::BrushDab>& dabs, const std::vector<QTransform>& copies, const QPolygonF& loop,
+        const QImage& tip, const QBrush& paper, double reach);
+
+private:
+    QImage _image;
+    QTransform _toPixels;
+    std::vector<QTransform> _copies;
+    qint64 _tip = 0;
+    /// The stamps in the image for good, and those of the last paint.
+    std::vector<fla::BrushDab> _baked;
+    std::vector<fla::BrushDab> _previous;
+    QRect _painted;
+    /// Where the last tail went, and the pixels under it.
+    QRect _tailRect;
+    QImage _tailSaved;
+    /// The image through the paper's grain, and the grain it was.
+    QImage _shown;
+    QBrush _paper;
 };
 
 /// How far behind the pen a stroke's dabs can still change as it goes on,
@@ -196,15 +227,16 @@ private:
     void paintBitmap(PhoenixView& view, Stroke& stroke, const std::vector<fla::BrushDab>& dabs, bool refining,
         QString* error = nullptr);
     void previewBitmap(PhoenixView& view, QPainter& painter, const std::vector<fla::BrushDab>& dabs,
-        const std::vector<QTransform>& copies, double size);
-    QImage bitmapLayer(PhoenixView& view, const std::vector<fla::BrushDab>& dabs,
-        const QPolygonF& loop, const std::vector<QTransform>& copies, const QTransform& toPixels,
-        const QRect& dirty, const QImage& tip) const;
+        const std::vector<QTransform>& copies, const fla::BrushSettings& brush);
+    /// The grain a bitmap stroke is seen through, none without a texture.
+    /// \a dabs include the copies', \a count to each.
+    QBrush bitmapPaper(PhoenixView& view, const std::vector<fla::BrushDab>& dabs, size_t count, bool filled) const;
     static fla::Shape* vectorShape(const Stroke& stroke, const std::vector<fla::BrushDab>& dabs);
 
     std::shared_ptr<Stroke> _lastStroke;
     QImage _previewTip;
     QBrush _previewGrain;
+    StampPreview _stamps;
 
     /// The settings of this brush.
     const fla::BrushSettings& settings() const;

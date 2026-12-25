@@ -58,6 +58,8 @@ public:
 
     bool showsSelectionBounds() const override { return false; }
 
+    bool holdsStageStill() const override { return _drawing; }
+
     void deactivate(PhoenixView& view) override;
 
 private:

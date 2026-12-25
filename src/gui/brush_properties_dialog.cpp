@@ -14,6 +14,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFormLayout>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDialog>
 #include <QLabel>
@@ -479,8 +480,16 @@ BrushPropertiesDialog::BrushPropertiesDialog(fla::DrawingStyle& style, const std
 
     // The presets' actions.
     connect(_presets, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (!_refreshing)
-            applyPreset(row);
+        if (_refreshing)
+            return;
+        applyPreset(row);
+        _presetApplied = QGuiApplication::mouseButtons() != Qt::NoButton;
+    });
+    // The preset already chosen, clicked again: back to how it was kept.
+    connect(_presets, &QListWidget::itemClicked, this, [this](QListWidgetItem*) {
+        if (!_presetApplied)
+            applyPreset(_presets->currentRow());
+        _presetApplied = false;
     });
     connect(_view, &QComboBox::currentIndexChanged, this, [this](int index) {
         QSettings().setValue("brushPresets/view", index);

@@ -6,6 +6,10 @@ What changed in each release of Phoenix, newest first.
 
 - Long brush strokes keep up with the pen, with a texture, tapered ends or symmetry turned on, and land right away when you lift it
 - Straight brush and eraser strokes keep their full width and square corners when you lift the pen
+- The bitmap brush keeps up with the pen on long strokes and with symmetry on, on the desktop and in the web editor
+- Symmetry mirrors bitmap brush tips that aren't the same on both sides
+- Choosing Animation Blue or Animation Red shows the new fill color right away. Click a preset again to go back to its settings
+- In the web editor, dialogs stay in front when you click the main window
 
 ## 0.33.0
 

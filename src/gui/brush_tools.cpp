@@ -840,25 +840,9 @@ QRect SweepPreview::area(const std::vector<Piece>& pieces) const
     return all;
 }
 
-/// \a body for bands of \a rows, each on a view of that part of \a image,
-/// with the band's place in it. No two bands share a pixel.
-static void eachBand(QImage& image, const QRect& rows, const std::function<void(QImage&, const QRect&)>& body)
-{
-    if (rows.isEmpty())
-        return;
-    // Detached here, once, rather than by the threads.
-    uchar* bits = image.bits();
-    const qsizetype stride = image.bytesPerLine();
-    fla::parallelFor(static_cast<size_t>(rows.height()), 24, [&](size_t from, size_t to) {
-        const QRect band(0, rows.top() + static_cast<int>(from), image.width(), static_cast<int>(to - from));
-        QImage view(bits + stride * band.top(), band.width(), band.height(), stride, image.format());
-        body(view, band);
-    });
-}
-
 void SweepPreview::fill(const std::vector<Piece>& pieces)
 {
-    eachBand(_image, area(pieces), [&](QImage& view, const QRect& band) {
+    brushpaint::eachBand(_image, area(pieces), [&](QImage& view, const QRect& band) {
         QPainter painter(&view);
         painter.setRenderHint(QPainter::Antialiasing, true);
         painter.translate(0, -band.top());
@@ -878,23 +862,6 @@ void SweepPreview::fill(const std::vector<Piece>& pieces)
             if (!path.isEmpty())
                 painter.drawPath(path);
         }
-    });
-}
-
-void SweepPreview::texture(const QBrush& brush, const QRect& dirty, bool smooth)
-{
-    const QImage& coverage = _image;
-    eachBand(_shown, dirty, [&](QImage& view, const QRect& band) {
-        const QRect part = dirty & band;
-        QPainter painter(&view);
-        painter.setRenderHint(QPainter::SmoothPixmapTransform, smooth);
-        painter.translate(0, -band.top());
-        painter.setCompositionMode(QPainter::CompositionMode_Source);
-        painter.drawImage(part.topLeft(), coverage, part);
-        painter.setClipRect(part);
-        painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-        painter.setWorldTransform(_transform * painter.worldTransform());
-        painter.fillRect(_transform.inverted().mapRect(QRectF(part)).adjusted(-1, -1, 1, 1), brush);
     });
 }
 
@@ -923,7 +890,10 @@ void SweepPreview::paint(QPainter& painter, const std::vector<fla::BrushDab>& da
     const QColor color = textured ? QColor(Qt::black) : brush.color();
     if (dabs.empty() || (!textured && brush.style() != Qt::SolidPattern) || !prepare(painter, copies, color))
     {
-        QPainterPath path = sweptOutline(dabs, zoom);
+        // Fewer hulls, for the GPU to take in with every move. Its edges are
+        // finer than the raster ones, and a tenth of a pixel shows as a ripple.
+        const double scale = std::sqrt(std::fabs(painter.combinedTransform().determinant()));
+        QPainterPath path = sweptOutline(fla::BrushStroke::reduceDabs(dabs, 0.02 / std::max(scale, 1.0e-6)), zoom);
         if (!loop.isEmpty())
         {
             // Wound as the hulls are, so neither cuts a hole in the other.
@@ -1009,7 +979,8 @@ void SweepPreview::paint(QPainter& painter, const std::vector<fla::BrushDab>& da
         if (!(brush == _shownBrush))
             dirty |= _painted;
         _shownBrush = brush;
-        texture(brush, dirty, painter.testRenderHint(QPainter::SmoothPixmapTransform));
+        brushpaint::layOver(_shown, _image, dirty, _transform, brush, QPainter::CompositionMode_SourceIn,
+            painter.testRenderHint(QPainter::SmoothPixmapTransform));
         shown = &_shown;
     }
     // The painted pixels back onto the device, pixel for pixel: the target
@@ -1026,6 +997,161 @@ void SweepPreview::paint(QPainter& painter, const std::vector<fla::BrushDab>& da
 }
 
 // ---------------------------------------------------------------- brush
+
+void StampPreview::reset()
+{
+    _image = QImage();
+    _tailSaved = QImage();
+    _shown = QImage();
+    _paper = QBrush();
+    _baked.clear();
+    _previous.clear();
+    _painted = QRect();
+    _tailRect = QRect();
+}
+
+void StampPreview::paint(QPainter& painter, const QSizeF& view, const fla::DrawingStyle& style,
+    const std::vector<fla::BrushDab>& dabs, const std::vector<QTransform>& copies, const QPolygonF& loop,
+    const QImage& tip, const QBrush& paper, double reach)
+{
+    if (dabs.empty() || tip.isNull() || view.isEmpty() || !painter.device())
+        return;
+    // The screen's own pixels, or the paint canvas's two to a stage pixel
+    // when zoomed in past them, so the paint looks as it will land.
+    const QTransform world = painter.combinedTransform();
+    const double scale = std::sqrt(std::fabs(world.determinant()));
+    if (!(scale > 0.0) || !std::isfinite(scale))
+        return;
+    const double ratio = painter.device()->devicePixelRatioF();
+    const double shrink = std::min(1.0, 2.0 / scale);
+    const QTransform toPixels = world * QTransform::fromScale(shrink, shrink);
+    const QSize size(static_cast<int>(std::ceil(view.width() * ratio * shrink)) + 1,
+        static_cast<int>(std::ceil(view.height() * ratio * shrink)) + 1);
+    if (_image.size() != size || _toPixels != toPixels || _copies != copies || _tip != tip.cacheKey())
+    {
+        reset();
+        _image = QImage(size, QImage::Format_ARGB32_Premultiplied);
+        if (_image.isNull())
+            return;
+        _image.fill(Qt::transparent);
+        _toPixels = toPixels;
+        _copies = copies;
+        _tip = tip.cacheKey();
+    }
+
+    const std::vector<fla::BrushDab> stamps =
+        fla::material::stamps(dabs.data(), dabs.size(), std::max(0.01, style.bitmapSpacing / 100.0));
+    const auto same = [&stamps](const std::vector<fla::BrushDab>& before) {
+        const size_t most = std::min(before.size(), stamps.size());
+        size_t n = 0;
+        while (n < most && sameDab(before[n], stamps[n]) && before[n].opacity == stamps[n].opacity &&
+            before[n].pressure == stamps[n].pressure)
+            ++n;
+        return n;
+    };
+    const auto press = [&](size_t from, size_t to) {
+        const std::vector<fla::BrushDab> part(stamps.begin() + static_cast<long long>(from),
+            stamps.begin() + static_cast<long long>(to));
+        const std::vector<fla::BrushDab> all = withCopies(part, _copies);
+        std::vector<brushpaint::Imprint> imprints;
+        for (size_t copy = 0; copy <= _copies.size(); ++copy)
+            brushpaint::addImprints(imprints, style,
+                std::vector<fla::BrushDab>(all.begin() + static_cast<long long>(copy * part.size()),
+                    all.begin() + static_cast<long long>((copy + 1) * part.size())),
+                _toPixels, tip.size(), copy > 0 && _copies[copy - 1].determinant() < 0.0);
+        return imprints;
+    };
+    const auto areaOf = [&](const std::vector<brushpaint::Imprint>& imprints) {
+        QRect area;
+        for (const brushpaint::Imprint& imprint : imprints)
+            area |= imprint.box & _image.rect();
+        return area;
+    };
+
+    QRect dirty = _tailRect;
+    if (!_tailRect.isEmpty())
+    {
+        QPainter back(&_image);
+        back.setCompositionMode(QPainter::CompositionMode_Source);
+        back.drawImage(_tailRect.topLeft(), _tailSaved);
+    }
+    _tailRect = QRect();
+    // As SweepPreview: what is kept must still be the stroke's. A closed
+    // loop's inside goes under the stamps, so then all are pressed again.
+    if (same(_baked) < _baked.size() || (!loop.isEmpty() && !_baked.empty()))
+    {
+        dirty |= _painted;
+        _image.fill(Qt::transparent);
+        _baked.clear();
+        _painted = QRect();
+    }
+    const size_t settled = std::isfinite(reach) && loop.isEmpty()
+        ? std::min({same(_previous), dabsBehind(stamps, reach), stamps.size() - 1}) : 0;
+    const bool buildUp = brushpaint::buildsUp(style);
+    if (settled > _baked.size())
+    {
+        const auto part = press(_baked.size(), settled);
+        const QRect touched = areaOf(part);
+        _painted |= touched;
+        dirty |= touched;
+        brushpaint::press(_image, part, tip, buildUp);
+        _baked.assign(stamps.begin(), stamps.begin() + static_cast<long long>(settled));
+    }
+    _previous = stamps;
+
+    const auto tail = press(_baked.size(), stamps.size());
+    _tailRect = areaOf(tail);
+    std::vector<QPolygonF> insides;
+    if (!loop.isEmpty())
+    {
+        insides.push_back(_toPixels.map(loop));
+        for (const QTransform& copy : _copies)
+            insides.push_back((copy * _toPixels).map(loop));
+        for (const QPolygonF& inside : insides)
+            _tailRect |= inside.boundingRect().toAlignedRect().adjusted(-2, -2, 2, 2) & _image.rect();
+    }
+    if (!_tailRect.isEmpty())
+    {
+        _tailSaved = _image.copy(_tailRect);
+        if (!insides.empty())
+        {
+            QPainter fill(&_image);
+            fill.setRenderHint(QPainter::Antialiasing);
+            fill.setPen(Qt::NoPen);
+            fill.setBrush(QColor(style.fillColor[0], style.fillColor[1], style.fillColor[2], style.fillColor[3]));
+            for (const QPolygonF& inside : insides)
+                fill.drawPolygon(inside);
+        }
+        brushpaint::press(_image, tail, tip, buildUp);
+        _painted |= _tailRect;
+        dirty |= _tailRect;
+    }
+    if (_painted.isEmpty())
+        return;
+
+    const QImage* shown = &_image;
+    if (paper.style() != Qt::NoBrush)
+    {
+        if (_shown.size() != _image.size())
+        {
+            _shown = QImage(_image.size(), QImage::Format_ARGB32_Premultiplied);
+            if (_shown.isNull())
+                return;
+            _shown.fill(Qt::transparent);
+        }
+        if (!(paper == _paper))
+            dirty |= _painted;
+        _paper = paper;
+        brushpaint::layOver(_shown, _image, dirty, _toPixels, paper, QPainter::CompositionMode_DestinationIn,
+                            buildUp);
+        shown = &_shown;
+    }
+    painter.save();
+    painter.setWorldTransform(QTransform::fromScale(1.0 / (ratio * shrink), 1.0 / (ratio * shrink)));
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, shrink < 1.0);
+    painter.drawImage(QRectF(_painted), *shown, QRectF(_painted));
+    painter.restore();
+}
 
 QString BrushTool::name() const
 {
@@ -1116,6 +1242,7 @@ bool BrushTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF&
     _preview.reset();
     _previewTip = {};
     _previewGrain = QBrush();
+    _stamps.reset();
     _axis = 0;
     // Snap to Guides: a stroke begun on a ruler guide keeps to it.
     _guideAxis = 0;
@@ -1354,6 +1481,7 @@ void BrushTool::refineLast(PhoenixView& view)
 void BrushTool::finish(PhoenixView& view)
 {
     _preview.reset();
+    _stamps.reset();
     fla::Frame* frame = view.activeFrame();
     if (!frame || _samples.empty())
     {
@@ -1582,53 +1710,46 @@ static QPainter::CompositionMode bitmapBlend(const fla::DrawingStyle& style)
     return mode;
 }
 
-QImage BrushTool::bitmapLayer(PhoenixView& view, const std::vector<fla::BrushDab>& dabs,
-    const QPolygonF& loop, const std::vector<QTransform>& copies, const QTransform& toPixels,
-    const QRect& dirty, const QImage& tip) const
+QBrush BrushTool::bitmapPaper(PhoenixView& view, const std::vector<fla::BrushDab>& dabs, size_t count, bool filled) const
 {
-    QBrush paper;
     const auto spec = textureSpec();
-    if (spec.valid())
-    {
-        if (fla::material::needsProfile(spec, _style.brushTexturePressure))
-            paper = brushpaint::materialBrush(Qt::black, spec,
-                {dabs, dabs.size() / (copies.size() + 1), _style.brushTexturePressure, !loop.isEmpty()},
-                view.textureTile(spec.name));
-        if (paper.style() == Qt::NoBrush)
-            paper = view.texturedBrush(Qt::black, spec);
-    }
-    return brushpaint::bitmapLayer(_style, dabs, loop, copies, toPixels, dirty, tip, paper);
+    if (!spec.valid())
+        return {};
+    QBrush paper;
+    if (fla::material::needsProfile(spec, _style.brushTexturePressure))
+        paper = brushpaint::materialBrush(Qt::black, spec, {dabs, count, _style.brushTexturePressure, filled},
+            view.textureTile(spec.name));
+    return paper.style() == Qt::NoBrush ? view.texturedBrush(Qt::black, spec) : paper;
 }
 
 void BrushTool::previewBitmap(PhoenixView& view, QPainter& painter, const std::vector<fla::BrushDab>& source,
-    const std::vector<QTransform>& copies, double size)
+    const std::vector<QTransform>& copies, const fla::BrushSettings& brush)
 {
     if (source.empty() || _style.bitmapOpacity <= 0)
         return;
-    const auto mirrored = copies.empty() ? std::vector<fla::BrushDab>() : withCopies(source, copies);
-    const auto& dabs = copies.empty() ? source : mirrored;
-    const QRectF visible = painter.worldTransform().inverted().mapRect(QRectF(view.rect()));
-    const QRectF bounds = dabBounds(dabs).intersected(visible);
-    if (bounds.isEmpty())
-        return;
-    // Match the canvas grid for normal strokes. Bound the temporary image
-    // when zoomed far out or when symmetry spans a very large stage.
-    const double density = std::min({2.0, 4096.0 / bounds.width(), 4096.0 / bounds.height(),
-        std::sqrt(4000000.0 / (bounds.width() * bounds.height()))});
-    const QTransform pixels = QTransform::fromScale(density, density);
-    const QRect dirty = pixels.mapRect(bounds).toAlignedRect();
     if (_previewTip.isNull())
     {
         const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
-        _previewTip = bitmapTip(view, color, dabs.front());
+        _previewTip = bitmapTip(view, color, source.front());
     }
-    const QPolygonF loop = closedLoop(source, size, view.zoom(), _style.brushAutoFill);
-    const QImage image = bitmapLayer(view, dabs, loop, copies, pixels, dirty, _previewTip);
+    const QPolygonF loop = closedLoop(source, brush.size, view.zoom(), _style.brushAutoFill);
+    QBrush paper;
+    const auto spec = textureSpec();
+    if (spec.valid() && fla::material::needsProfile(spec, _style.brushTexturePressure))
+        paper = bitmapPaper(view, withCopies(source, copies), source.size(), !loop.isEmpty());
+    else if (spec.valid())
+    {
+        // The same grain for the whole stroke, made once.
+        if (_previewGrain.style() == Qt::NoBrush)
+            _previewGrain = bitmapPaper(view, source, source.size(), false);
+        paper = _previewGrain;
+    }
+    // A fade at the end moves along with the pen.
+    const double reach = settleReach(brush, view.zoom()) + std::max(0.0, brush.fadeEnd);
     painter.save();
-    painter.setRenderHint(QPainter::SmoothPixmapTransform);
     painter.setOpacity(std::clamp(_style.bitmapOpacity / 100.0, 0.0, 1.0));
     painter.setCompositionMode(bitmapBlend(_style));
-    painter.drawImage(pixels.inverted().mapRect(QRectF(dirty)), image);
+    _stamps.paint(painter, view.size(), _style, source, copies, loop, _previewTip, paper, reach);
     painter.restore();
 }
 
@@ -1744,8 +1865,8 @@ void BrushTool::paintBitmap(PhoenixView& view, Stroke& gesture, const std::vecto
 
     const auto loop = closedLoop(source, gesture.brush.size, gesture.zoom, _style.brushAutoFill);
     const QColor color(_style.fillColor[0], _style.fillColor[1], _style.fillColor[2], _style.fillColor[3]);
-    const QImage layer = bitmapLayer(view, dabs, loop, gesture.copies, toPixels, dirty,
-        bitmapTip(view, color, dabs.front()));
+    const QImage layer = brushpaint::bitmapLayer(_style, dabs, loop, gesture.copies, toPixels, dirty,
+        bitmapTip(view, color, dabs.front()), bitmapPaper(view, dabs, source.size(), !loop.isEmpty()));
     if (layer.isNull())
         return reject("There is not enough memory to paint this stroke.");
     const bool shared = canvas && fla::library::useCounts(*document)[bitmap->name] > 1;
@@ -1874,7 +1995,7 @@ void BrushTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
         const auto dabs = fla::BrushStroke::dabs(samples, brush, zoom, false, &_preview.filters);
         const auto copies = drawaids::copiesInScope(view);
         if (_style.bitmapBrush)
-            previewBitmap(view, painter, dabs, copies, brush.size);
+            previewBitmap(view, painter, dabs, copies, brush);
         else if (!_style.brushTexture.empty() && _style.fillKind == fla::DrawingStyle::FillKind::Solid)
         {
             const QColor color = painter.brush().color();
@@ -1927,6 +2048,7 @@ void BrushTool::deactivate(PhoenixView& view)
     _drawing = false;
     _samples.clear();
     _preview.reset();
+    _stamps.reset();
     _hoverValid = false;
     _insideShape = nullptr;
     _insideFace = -1;
