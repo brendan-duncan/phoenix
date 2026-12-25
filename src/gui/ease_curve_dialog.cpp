@@ -58,6 +58,13 @@ bool validCurve(const std::vector<QPointF>& points)
     return points.size() >= 4 && (points.size() - 1) % 3 == 0;
 }
 
+void removeNamed(QJsonArray& presets, const QString& name)
+{
+    for (int i = static_cast<int>(presets.size()) - 1; i >= 0; --i)
+        if (presets.at(i).toObject()["name"].toString() == name)
+            presets.removeAt(i);
+}
+
 } // namespace
 
 // ---------------------------------------------------------------------------
@@ -315,11 +322,7 @@ EaseCurveDialog::EaseCurveDialog(const std::vector<QPointF>& points, QWidget* pa
             if (name.isEmpty())
                 return;
             QJsonArray all = QJsonDocument::fromJson(QSettings().value("easePresets").toByteArray()).array();
-            for (int i = all.size() - 1; i >= 0; --i)
-            {
-                if (all.at(i).toObject()["name"].toString() == name)
-                    all.removeAt(i);
-            }
+            removeNamed(all, name);
             all.append(QJsonObject{{"name", name}, {"points", toJson(_editor->points())}});
             QSettings().setValue("easePresets", QJsonDocument(all).toJson(QJsonDocument::Compact));
             _presetName = name;
@@ -341,26 +344,36 @@ EaseCurveDialog::EaseCurveDialog(const std::vector<QPointF>& points, QWidget* pa
     });
     // Shared as a file: the saved eases, to give to someone else.
     connect(exportButton, &QPushButton::clicked, this, [this]() {
-        file_pick::save(this, "Export Eases", "eases.json", "Eases (*.json)", [](const QString& path) {
+        const QByteArray saved = QSettings().value("easePresets").toByteArray();
+        if (QJsonDocument::fromJson(saved).array().isEmpty())
+            return modal::information(this, "Export Eases", "There are no saved eases yet. Save this one first.");
+        file_pick::save(this, "Export Eases", "eases.json", "Eases (*.json)", [this, saved](const QString& path) {
             QFile file(path);
-            if (file.open(QIODevice::WriteOnly))
-                file.write(QSettings().value("easePresets").toByteArray());
+            if (!file.open(QIODevice::WriteOnly) || file.write(saved) < 0)
+                modal::warning(this, "Export Eases", "The eases could not be written.");
         });
     });
     connect(importButton, &QPushButton::clicked, this, [this]() {
         file_pick::open(this, "Import Eases", QString(), "Eases (*.json)", [this](const QString& path) {
             QFile file(path);
             if (!file.open(QIODevice::ReadOnly))
-                return;
+                return modal::warning(this, "Import Eases", "The file could not be read.");
             const QJsonArray incoming = QJsonDocument::fromJson(file.readAll()).array();
             QJsonArray all = QJsonDocument::fromJson(QSettings().value("easePresets").toByteArray()).array();
+            int added = 0;
             for (const QJsonValue& value : incoming)
             {
                 const QJsonObject preset = value.toObject();
-                if (preset["name"].toString().isEmpty() || !validCurve(fromJson(preset["points"].toArray())))
+                const QString name = preset["name"].toString();
+                if (name.isEmpty() || !validCurve(fromJson(preset["points"].toArray())))
                     continue;
+                // In place of one with its name, as saving one is.
+                removeNamed(all, name);
                 all.append(preset);
+                ++added;
             }
+            if (!added)
+                return modal::information(this, "Import Eases", "That file holds no eases.");
             QSettings().setValue("easePresets", QJsonDocument(all).toJson(QJsonDocument::Compact));
             loadPresets();
         });
