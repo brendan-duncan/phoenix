@@ -5,6 +5,7 @@ What changed in each release of Phoenix, newest first.
 ## 0.35.1 (Unreleased)
 
 - [Painted 3D scenes](https://phoenixanimate.com/3d.html#painted-3d): bring in a 3D model (glTF), paint brush strokes on it from any side, and film the paint with an animated 3D camera that can circle, fly through and look round, or be shared by several scenes. A scene can hold several models, and animated ones play with the paint following them, one animation blending into the next with their steps in time. Models can be keyframed to cross the scene, facing the way they go, with their steps matched to the ground. Strokes can take their color from a model's textures, and the model can stay a hidden guide or be drawn under the paint. Scenes are kept in Phoenix documents (.phx) only
+- [Pin a 2D layer](https://phoenixanimate.com/3d.html#pin-layer) to a place in a 3D scene, such as smoke to a chimney or a hat to a walking villager. It moves, grows and hides with that place, with no keyframes
 - Two [sample 3D scenes](https://phoenixanimate.com/3d.html#painted-3d-samples) to open: a village fly-through with people and 2D animation in it, and a small lighthouse you can paint yourself
 - In Test Movie, a video in a button plays while the pointer is over it
 

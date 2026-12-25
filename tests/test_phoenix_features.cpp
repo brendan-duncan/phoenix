@@ -92,6 +92,7 @@ TEST(every_phoenix_feature_is_found)
     // Kept in Phoenix documents alone, so not in the sample, which goes
     // through XFL.
     document->document->timelines.front()->layers.back()->extraAttributes.emplace_back("phoenixScene3D", "phoenix_scene3d_1");
+    document->document->timelines.front()->layers.front()->extraAttributes.emplace_back("phoenixScene3DPin", "Glow");
     const std::set<std::string> found = idsOf(*document->document);
     for (const fla::features::Feature& feature : fla::features::all())
     {

@@ -363,6 +363,97 @@ void MainWindow::paint3DScene()
     _paint3D->activateWindow();
 }
 
+void MainWindow::pin3DLayer()
+{
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    fla::Layer* layer = nullptr;
+    fla::Timeline* timeline = nullptr;
+    int index = 0;
+    if (document && _timelineView && _timelineView->currentLayer(timeline, index) && timeline && index >= 0 &&
+        index < static_cast<int>(timeline->layers.size()))
+        layer = timeline->layers[static_cast<size_t>(index)];
+    else if (document && _phoenixView)
+        layer = const_cast<fla::Layer*>(_phoenixView->activeLayer());
+    if (!layer || !_phoenixView)
+        return;
+    if (fla::scene3d::pinnable(*layer).empty())
+    {
+        statusBar()->showMessage(fla::scene3d::isScene(*layer) || layer->layerType == fla::Layer::Type::Folder
+                ? "Pick the layer of 2D art to pin first." : "There is no 3D scene on this timeline to pin the layer in.", 5000);
+        return;
+    }
+    if (layer->isLocked())
+    {
+        statusBar()->showMessage("The layer is locked.", 3000);
+        return;
+    }
+    statusBar()->showMessage(QString("Click the place in the 3D scene for %1 to follow. Esc cancels.").arg(QString::fromStdString(layer->name)));
+    _phoenixView->pickPoint([this, layer](const QPointF* clicked) {
+        statusBar()->clearMessage();
+        const fla::Document* now = _flaDocument ? _flaDocument->document : nullptr;
+        if (!clicked || !now || !now->reachable().count(layer))
+            return;
+        const int frame = _phoenixView->playheadFrame();
+        // Where the layer is now is where it stays on this frame.
+        QTransform placed = _phoenixView->placementOf(layer);
+        if (std::fabs(placed.determinant()) < 1e-12)
+        {
+            statusBar()->showMessage("The layer is out of sight on this frame. Go to one it shows on to pin it anew.", 6000);
+            return;
+        }
+        fla::scene3d::Pin pin;
+        fla::scene3d::pinOf(*layer, pin);
+        const std::vector<const fla::Layer*> scenes = fla::scene3d::pinnable(*layer);
+        // The first scene with a model there, or else with only air.
+        const fla::Layer* chosen = nullptr;
+        fla::scene3d::Pin best;
+        for (const fla::Layer* scene : scenes)
+        {
+            if (!scene->isVisible())
+                continue;
+            bool invertible = false;
+            const QTransform toScene = _phoenixView->placementOf(scene).inverted(&invertible);
+            if (!invertible)
+                continue;
+            // Following a peg comes first, and the pin after that.
+            const QTransform rigged = _phoenixView->riggingOf(layer);
+            bool rigInvertible = false;
+            const QTransform undone = rigged.inverted(&rigInvertible);
+            if (!rigInvertible)
+                continue;
+            const QTransform t = undone * placed * toScene;
+            const QPointF at = toScene.map(*clicked);
+            fla::scene3d::Pin here = pin;
+            if (!fla::scene3d::pinTo(*now, *scene, frame, {at.x(), at.y()},
+                    fla::Transform(t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy()), here))
+                continue;
+            if (!chosen || (here.onModel && !best.onModel))
+            {
+                chosen = scene;
+                best = here;
+            }
+        }
+        if (!chosen)
+        {
+            statusBar()->showMessage("There is no 3D scene shown there.", 5000);
+            return;
+        }
+        fla::scene3d::Attributes after = layer->extraAttributes;
+        fla::scene3d::setPin(after, &best);
+        fla::CommandStack& stack = _editContext.commandStack();
+        stack.push(fla::CommandPtr(new fla::SetPropertyCommand<fla::scene3d::Attributes>(
+            layer->extraAttributes, layer->extraAttributes, after, "Pin in 3D")));
+        stack.breakMergeChain();
+        _phoenixView->invalidateBounds();
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+        if (_propertiesPanel)
+            _propertiesPanel->refresh();
+        statusBar()->showMessage(best.onModel ? "The layer follows that place from now on."
+                                              : "There is no model there, so the layer follows a point in the air, as far off as what the camera looks at.", 8000);
+    });
+}
+
 void MainWindow::look3DFromCamera()
 {
     if (_paint3D && _paint3DLayer && _phoenixView)

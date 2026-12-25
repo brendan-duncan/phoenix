@@ -7,8 +7,8 @@ and drawn fire, smoke and gulls in it, and a small lighthouse to paint.
 What is painted on models and filmed is made by painted3d_samples
 (prototypes/painted3d/samples.cpp). The 2D art is drawn here, as an XFL
 folder that Phoenix turns into a .phx for the scene to be put in. Drawings
-that belong to a place in the 3D scene are pinned to where that place is on
-the stage. The documents go to website/assets/samples/3d,
+that belong to a place in the 3D scene are on layers painted3d_samples pins
+there; the gulls, whose places move, are keyed to where those are on the stage. The documents go to website/assets/samples/3d,
 and with "film", or nothing named, movies and pictures of the two do too.
 """
 
@@ -73,9 +73,18 @@ def moving(name, symbol, keys, length, loop="loop", start=0, ease=None):
 
 # --- Pinned to the scene -------------------------------------------------------
 
-def pinned(name, symbol, places, color="#4F80FF", every=4, most=400, margin=250, reach=None):
-    """A layer that keeps a symbol on a place in the 3D scene, at the size a
-    thing there has, and shows it only while the place is in sight."""
+def standing(name, symbol, length, color="#4F80FF", reach=None):
+    """A layer to be pinned to a place in the 3D scene: its symbol in the
+    middle of the stage, on some of the frames or all."""
+    first, last = reach or (0, length)
+    spans = [(0, first, False), (first, last, True), (last, length, False)]
+    return layer(name, [frame(at, end - at, [instance(symbol, 640, 360, first_frame=0)] if shows else [])
+                        for at, end, shows in spans if end > at], color)
+
+
+def keyed_to(name, symbol, places, color="#4F80FF", every=4, most=400, margin=250, reach=None):
+    """A layer that keeps a symbol on a place that moves in the 3D scene, at
+    the size a thing there has, and shows it only while that is in sight."""
     length = len(places)
     first, last = reach or (0, length)
 
@@ -236,13 +245,13 @@ def village(folder, where):
         layer("Title", keyed(fade(0, 0), 91, lambda at, p: instance("Title", **p, first_frame=at)) + [frame(91, length - 91, [])], "#F0A030"),
         layer("Subtitle", keyed(late, 91, lambda at, p: instance("Subtitle", **p)) + [frame(91, length - 91, [])], "#F0A030"),
     ]
-    layers += [pinned("Gull %d" % k, "Gull", where["gull_%d" % k], "#FFFFFF", every=3, most=160) for k in range(1, 6)]
+    layers += [keyed_to("Gull %d" % k, "Gull", where["gull_%d" % k], "#FFFFFF", every=3, most=160) for k in range(1, 6)]
     layers += [
-        pinned("Fish", "Leap", where["fish"], "#66CCFF", reach=(74, 128)),
-        pinned("Fire", "Fire", where["fire"], "#FF6A00"),
-        pinned("Smoke, hall", "Smoke", where["smoke_hall"], "#AAAAAA", margin=500),
-        pinned("Smoke, left house", "Smoke", where["smoke_left"], "#AAAAAA", margin=500, most=60),
-        pinned("Smoke, right house", "Smoke", where["smoke_right"], "#AAAAAA", margin=500, most=90),
+        standing("Fish", "Leap", length, "#66CCFF", (74, 128)),
+        standing("Fire", "Fire", length, "#FF6A00"),
+        standing("Smoke, hall", "Smoke", length, "#AAAAAA"),
+        standing("Smoke, left house", "Smoke", length, "#AAAAAA"),
+        standing("Smoke, right house", "Smoke", length, "#AAAAAA"),
         layer("3D", [frame(0, length, [])], "#30C060"),
     ]
     symbols = sorted(p.stem for p in (File(folder) / "LIBRARY").glob("*.xml"))

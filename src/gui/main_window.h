@@ -432,6 +432,9 @@ private slots:
     /// a window and filmed by the layer's 3D camera (main_window_scene3d.cpp).
     void add3DScene();
     void paint3DScene();
+    /// Pins the current layer of 2D art to the place in a 3D scene that is
+    /// clicked next.
+    void pin3DLayer();
     static bool is3DModel(const QString& path);
     bool import3DScene(const QString& path, QString& error);
     /// Another model into the current layer's scene, or into a scene of its

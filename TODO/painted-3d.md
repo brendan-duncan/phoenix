@@ -86,7 +86,9 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 - [x] Blend from one clip to the next.
 - [ ] Keep paint attached when a model is replaced with an edited version.
 - [ ] Let 2D characters pass behind and in front of parts of the scene.
-- [ ] Pin a 2D layer to a place in a 3D scene, so that it follows the camera. The Fjord Morning sample does it with hundreds of keyframes made by a script.
+- [x] Pin a 2D layer to a place in a 3D scene, so that it follows the camera.
+- [ ] Cut pinned art along the edges of the models in front of it. It fades as a whole now.
+- [ ] Draw new art where the pointer is on a layer that a pin, a peg or a panned camera has moved. It lands offset now, except on the frame the layer was pinned on.
 - [x] Make samples: a village with people and 2D animation in it, and a lighthouse small enough to paint by hand.
 
 ## Open questions

@@ -110,6 +110,7 @@ const std::vector<Feature>& all()
             {"phoenixStates"}},
         {"painted-3d", "Painted 3D scenes", "empty layers: neither the model nor the paint on it is in the file",
             {"phoenixScene3D", "phoenixScene3DAir", "phoenixScene3DFollow", "phoenixScene3DItems", "phoenixScene3DLook", "phoenixScene3DCamera"}, true},
+        {"3d-pins", "Layers pinned in a 3D scene", "the layers as they were drawn, not following the scene", {"phoenixScene3DPin", "phoenixScene3DPinAt"}, true},
     };
     return list;
 }

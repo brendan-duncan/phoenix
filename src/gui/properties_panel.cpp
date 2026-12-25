@@ -4158,6 +4158,70 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
     scene->addWide(2, paint);
 }
 
+void PropertiesPanel::addPin3DSection(QVBoxLayout* layout, fla::Layer* layer, int frame)
+{
+    using fla::scene3d::Attributes;
+    fla::scene3d::Pin pin;
+    const bool pinned = fla::scene3d::pinOf(*layer, pin);
+    if (!pinned && fla::scene3d::pinnable(*layer).empty())
+        return;
+    PropertySection* section = addSection(layout, "Pin in 3D");
+    const auto change = [=, this](const fla::scene3d::Pin* to, const char* name) {
+        Attributes after = layer->extraAttributes;
+        fla::scene3d::setPin(after, to);
+        if (after == layer->extraAttributes)
+            return;
+        push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, layer->extraAttributes, after, name));
+        emit documentEdited();
+        refresh();
+    };
+    int row = 0;
+    if (pinned)
+    {
+        auto* where = new QLabel(QString(fla::scene3d::pinnedIn(*layer) ? "Follows a place in %1." : "Follows a place in %1, which is missing.")
+                                     .arg(QString::fromStdString(pin.layer)), this);
+        where->setWordWrap(true);
+        where->setEnabled(false);
+        section->addWide(row++, where);
+        auto* grows = new QCheckBox("Grows as it comes nearer", this);
+        grows->setObjectName("pin3DGrows");
+        grows->setToolTip("The layer gets larger and smaller with how near the camera is to the place. Off keeps it the size it is now, as for a label");
+        grows->setChecked(pin.grows);
+        connect(grows, &QCheckBox::toggled, this, [=, this](bool on) {
+            const fla::Document* now = document();
+            fla::scene3d::Pin to = pin;
+            if (now)
+                fla::scene3d::setGrows(*now, *layer, _links.view ? _links.view->playheadFrame() : frame, on, to);
+            change(&to, "Pin Size");
+        });
+        section->addWide(row++, grows);
+        auto* hides = new QCheckBox("Hides behind models", this);
+        hides->setObjectName("pin3DHides");
+        hides->setToolTip("The whole layer fades out when a model comes between the place and the camera, and back in after");
+        hides->setChecked(pin.hides);
+        connect(hides, &QCheckBox::toggled, this, [=](bool on) {
+            fla::scene3d::Pin to = pin;
+            to.hides = on;
+            change(&to, "Pin Hiding");
+        });
+        section->addWide(row++, hides);
+    }
+    auto* pick = new QPushButton(pinned ? "Move Pin..." : "Pin Layer...", this);
+    pick->setObjectName("pin3DPick");
+    pick->setToolTip(pinned ? "Click another place in the 3D scene to follow; the art stays where it is on this frame"
+                            : "Click a place in the 3D scene for this layer to follow as the camera moves");
+    connect(pick, &QPushButton::clicked, this, &PropertiesPanel::pin3DRequested);
+    section->addWide(row++, pick);
+    if (pinned)
+    {
+        auto* unpin = new QPushButton("Unpin", this);
+        unpin->setObjectName("pin3DUnpin");
+        unpin->setToolTip("Stop following: the art goes back to where it was drawn");
+        connect(unpin, &QPushButton::clicked, this, [=]() { change(nullptr, "Unpin from 3D"); });
+        section->addWide(row++, unpin);
+    }
+}
+
 void PropertiesPanel::showModel3D(int item)
 {
     _model3D = item;
@@ -4569,6 +4633,9 @@ void PropertiesPanel::rebuildFrameTab()
             });
         depthSection->addField(0, 0, "Depth", depth);
     }
+
+    if (layer && doc && layer->layerType != fla::Layer::Type::Folder)
+        addPin3DSection(page, const_cast<fla::Layer*>(layer), frame->index);
 
     // Edits of a frame's fields: one command per change, named for the Edit
     // menu, and the stage told the frame changed.

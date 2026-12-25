@@ -169,6 +169,8 @@ signals:
 
     /// Paint, on a 3D scene's keyframe.
     void paint3DRequested();
+    /// The current layer is to be pinned to a place clicked on the stage.
+    void pin3DRequested();
 
     /// The Object tab's Edit for a gradient or bitmap fill: the Color panel
     /// takes \a fill to edit and apply back.
@@ -263,6 +265,8 @@ private:
 
     /// The models in a 3D scene: where the one picked stands and what it plays.
     void addModels3DSection(QVBoxLayout* layout, fla::Layer* layer);
+    /// The place in a 3D scene a layer of 2D art follows.
+    void addPin3DSection(QVBoxLayout* layout, fla::Layer* layer, int frame);
     int _model3D = 0;
     /// The camera keyframe \a frame's sections: where it looks, its zoom
     /// and turn, and its color effect over the whole scene.

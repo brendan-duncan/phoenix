@@ -37,12 +37,20 @@ constexpr int kWidth = 1280;
 constexpr int kHeight = 720;
 constexpr double kRate = 24.0;
 
-/// A place in the scene that 2D art is pinned to.
+/// A place in the scene that 2D art goes with: the layer named is pinned to
+/// it, or with none it moves, and the art is keyed to where --where says.
 struct Place
 {
     std::string name;
     std::function<Vec3(double frame)> at;
+    std::string layer;
+    /// How far above where the art stands that is, in meters: a place inside
+    /// a model would be hidden by it.
+    double above = 0.0;
 };
+
+/// Pinned art is drawn about the middle of the stage, this large.
+constexpr double kPixelsToMeter = 100.0;
 
 struct Sample
 {
@@ -132,6 +140,13 @@ std::vector<SurfaceStroke> sparser(const Model& model, std::vector<SurfaceStroke
     }
     std::printf("%zu strokes; %zu dabs of %zu kept\n", strokes.size(), after, before);
     return strokes;
+}
+
+/// What is highest at a place: a roof's ridge, for smoke to rise from.
+Vec3 onRoof(const Model& village, double x, double z)
+{
+    const Hit hit = village.raycast({x, 40.0, z}, {0.0, -1.0, 0.0}, 0.0, 60.0);
+    return {x, hit.found ? 40.0 - hit.distance : 0.0, z};
 }
 
 /// Where a person's feet are at a place: on what is highest there that isn't
@@ -268,12 +283,14 @@ bool village(const std::string& modelPath, const std::string& folder, bool paint
             return middle + Vec3{radius * std::cos(t), bob * std::sin(t * 1.7 + from), radius * std::sin(t)};
         };
     };
+    // The top of the flames of the model, which are not painted.
+    const Vec3 tip = onRoof(model, 1.0, 4.0);
     sample.places = {
-        {"fire", still({1.0, onGround(model, 3.0, 4.0).y + 0.42, 4.0})},
-        {"smoke_hall", still({0.0, 10.7, -46.0})},
-        {"smoke_left", still({-13.5, 7.2, 9.0})},
-        {"smoke_right", still({13.0, 6.8, -6.0})},
-        {"fish", still({57.0, -0.95, 24.0})},
+        {"fire", still(tip), "Fire", tip.y - onGround(model, 3.0, 4.0).y - 0.42},
+        {"smoke_hall", still(onRoof(model, 0.0, -46.0)), "Smoke, hall"},
+        {"smoke_left", still(onRoof(model, -13.5, 9.0)), "Smoke, left house"},
+        {"smoke_right", still(onRoof(model, 13.0, -6.0)), "Smoke, right house"},
+        {"fish", still({57.0, -0.95, 24.0}), "Fish"},
         {"gull_1", circling({47, 10.5, 14}, 7.0, 9.0, 0.4, 0.9)},
         {"gull_2", circling({44, 12.5, 20}, 10.0, -11.0, 2.2, 1.2)},
         {"gull_3", circling({55, 9.0, 8}, 8.0, 10.0, 4.0, 0.8)},
@@ -559,6 +576,18 @@ fla::Layer* put(fla::Document& document, const Sample& sample, std::string& erro
         scene3d::setShot(key->extraAttributes, shot);
         key->tweenType = fla::TweenType::Motion;
     }
+    for (const Place& place : sample.places)
+        for (fla::Layer* art : timeline.layers)
+            if (!place.layer.empty() && art->name == place.layer)
+            {
+                const double unit = scene->model->items[0].unit;
+                scene3d::Pin pin;
+                pin.layer = layer->name;
+                pin.at = place.at(0.0) * unit;
+                pin.from = {kWidth * 0.5, kHeight * 0.5 - place.above * kPixelsToMeter};
+                pin.size = kPixelsToMeter / unit;
+                scene3d::setPin(art->extraAttributes, &pin);
+            }
     if (sample.act)
     {
         fla::CommandStack stack;

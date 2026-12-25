@@ -7853,6 +7853,9 @@ void MainWindow::setupMenus()
     QAction* paint3DAction = scene3DMenu->addAction("&Paint...");
     paint3DAction->setStatusTip("Turn the current layer's 3D model and paint brush strokes on it");
     connect(paint3DAction, &QAction::triggered, this, &MainWindow::paint3DScene);
+    QAction* pin3DAction = scene3DMenu->addAction("P&in Layer...");
+    pin3DAction->setStatusTip("Click a place in the 3D scene for the current layer's 2D art to follow as the camera moves");
+    connect(pin3DAction, &QAction::triggered, this, &MainWindow::pin3DLayer);
     QAction* separateAction = insertMenu->addAction("Color &Art Layer");
     separateAction->setStatusTip("Move the current layer's fills to a color art layer under it; the bucket there paints within its lines");
     connect(separateAction, &QAction::triggered, this, &MainWindow::separateLineAndColor);
@@ -13742,6 +13745,7 @@ void MainWindow::setupPropertiesPanel()
     // The other tabs edit the document through the undo stack; the stage
     // and the timeline redraw from it.
     connect(_propertiesPanel, &PropertiesPanel::paint3DRequested, this, &MainWindow::paint3DScene);
+    connect(_propertiesPanel, &PropertiesPanel::pin3DRequested, this, &MainWindow::pin3DLayer);
     connect(_propertiesPanel, &PropertiesPanel::documentEdited, this, [this]() {
         if (_phoenixView)
         {

@@ -1098,3 +1098,222 @@ TEST(scene3d_models_blend_into_what_they_play_next)
     scene3d::place(made.stack, layer, model, 0, 2, first);
     CHECK(at(2).before.empty() && scene3d::placementOf(layer, model, 0).blend == 0.0);
 }
+
+namespace {
+
+/// What shows at a point of the stage on a frame: where on the models it is.
+Hit under(const Made& made, double frame, double x, double y, Vec3& at)
+{
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, frame, made.document->frameRate));
+    const Camera camera = scene3d::shotAt(*made.layer, frame).camera(320, 180);
+    const CameraAxes axes = cameraAxes(camera);
+    const double focal = 90.0 / std::tan(camera.fov * 3.14159265358979 / 360.0);
+    const Vec3 way = normalized(axes.forward * focal + axes.right * (x - 160.0) + axes.down * (y - 90.0));
+    const Hit hit = made.scene->model->raycast(camera.eye, way, 0.0, 1e6, -1, true);
+    at = camera.eye + way * hit.distance;
+    return hit;
+}
+
+fla::Point through(const fla::Transform& t, const fla::Point& p)
+{
+    return {p.x * t.m11 + p.y * t.m21 + t.tx, p.x * t.m12 + p.y * t.m22 + t.ty};
+}
+
+double sizeOf(const fla::Transform& t)
+{
+    return std::sqrt(std::fabs(t.m11 * t.m22 - t.m12 * t.m21));
+}
+
+/// A layer of art over the scene, pinned to what shows at a point.
+fla::Layer* pinned(Made& made, double frame, double x, double y)
+{
+    fla::Layer* art = fla::newLayerFor(*made.timeline, false);
+    art->name = "Smoke";
+    made.stack.push(fla::CommandPtr(new fla::AddLayerCommand(made.timeline, 0, art, "Insert Layer")));
+    scene3d::Pin pin;
+    CHECK(scene3d::pinTo(*made.document, *made.layer, frame, {x, y}, fla::Transform(), pin));
+    scene3d::setPin(art->extraAttributes, &pin);
+    return art;
+}
+
+} // namespace
+
+TEST(scene3d_a_pinned_layer_goes_with_its_place)
+{
+    Made made;
+    made.layer->name = "Town";
+    made.key(0, shot(0.0, 14.0, 20.0));
+    scene3d::Shot last = shot(1.0, 7.0, 50.0);
+    last.roll = 25.0;
+    made.key(20, last, false);
+    CHECK(scene3d::pinnable(*made.layer).empty());
+    fla::Layer* art = pinned(made, 5, 170.0, 100.0);
+    CHECK(scene3d::pinnedIn(*art) == made.layer);
+    CHECK(scene3d::pinnable(*art) == std::vector<const fla::Layer*>{made.layer});
+    CHECK(!scene3d::pinnedIn(*made.layer));
+
+    // It stays as drawn on the frame it was pinned on.
+    const scene3d::Pinned here = scene3d::pinnedAt(*made.document, *art, 5);
+    CLOSE(here.transform.m11, 1.0, 1e-6);
+    CLOSE(here.transform.m12, 0.0, 1e-6);
+    CLOSE(here.transform.tx, 0.0, 1e-4);
+    CLOSE(here.transform.ty, 0.0, 1e-4);
+    CHECK(here.shows == 1.0);
+
+    // On the others the same place shows where it went.
+    Vec3 place;
+    CHECK(under(made, 5, 170.0, 100.0, place).found);
+    for (const int frame : {0, 9, 14, 20})
+    {
+        const fla::Transform moved = scene3d::pinnedAt(*made.document, *art, frame).transform;
+        const fla::Point at = through(moved, {170.0, 100.0});
+        Vec3 now;
+        CHECK(under(made, frame, at.x, at.y, now).found);
+        CLOSE(length(now - place), 0.0, 1e-3);
+    }
+    // Larger from nearer, and turned with the camera.
+    const auto farOff = [&](int frame) {
+        const Camera camera = scene3d::shotAt(*made.layer, frame).camera(320, 180);
+        return dot(place - camera.eye, cameraAxes(camera).forward);
+    };
+    const fla::Transform end = scene3d::pinnedAt(*made.document, *art, 20).transform;
+    CLOSE(sizeOf(end), farOff(5) / farOff(20), 1e-3);
+    CHECK(sizeOf(end) > 1.3);
+    const double rolled = scene3d::shotAt(*made.layer, 20).roll - scene3d::shotAt(*made.layer, 5).roll;
+    CLOSE(std::fabs(std::atan2(end.m12, end.m11)) * 180.0 / 3.14159265358979, rolled, 1e-3);
+
+    // Kept from growing it stays as large as it then is, and goes on from there.
+    scene3d::Pin pin;
+    CHECK(scene3d::pinOf(*art, pin));
+    scene3d::setGrows(*made.document, *art, 20, false, pin);
+    scene3d::setPin(art->extraAttributes, &pin);
+    CLOSE(sizeOf(scene3d::pinnedAt(*made.document, *art, 20).transform), sizeOf(end), 1e-4);
+    CLOSE(sizeOf(scene3d::pinnedAt(*made.document, *art, 0).transform), sizeOf(end), 1e-4);
+    scene3d::setGrows(*made.document, *art, 0, true, pin);
+    scene3d::setPin(art->extraAttributes, &pin);
+    CLOSE(sizeOf(scene3d::pinnedAt(*made.document, *art, 0).transform), sizeOf(end), 1e-4);
+
+    // Pinned to another place it stays where it is on that frame.
+    const fla::Transform before = scene3d::pinnedAt(*made.document, *art, 14).transform;
+    CHECK(scene3d::pinTo(*made.document, *made.layer, 14, {130.0, 110.0}, before, pin));
+    scene3d::setPin(art->extraAttributes, &pin);
+    const fla::Transform after = scene3d::pinnedAt(*made.document, *art, 14).transform;
+    for (const auto& [a, b] : {std::pair{before.m11, after.m11}, {before.m12, after.m12}, {before.m21, after.m21}, {before.m22, after.m22},
+             {before.tx, after.tx}, {before.ty, after.ty}})
+        CLOSE(a, b, 1e-3);
+
+    // Its scene's name is followed, and with that gone it shows as drawn.
+    for (fla::CommandPtr& command : fla::layers::renameCommands(*made.timeline, *made.layer, "Village"))
+        made.stack.push(std::move(command));
+    CHECK(scene3d::pinnedIn(*art) == made.layer);
+    made.stack.push(fla::CommandPtr(new fla::RemoveLayerCommand(made.timeline, 1, "Delete Layer")));
+    CHECK(!scene3d::pinnedIn(*art));
+    CHECK(scene3d::pinnedAt(*made.document, *art, 20).transform.m11 == 1.0);
+    made.stack.undo();
+    scene3d::setPin(art->extraAttributes, nullptr);
+    CHECK(!scene3d::pinOf(*art, pin) && !scene3d::pinnedIn(*art));
+}
+
+TEST(scene3d_a_pinned_layer_hides_and_rides_on_a_model)
+{
+    Made made;
+    // Round to the other side of the house, from its front wall.
+    scene3d::Shot front = shot(0.0, 14.0, 0.0);
+    front.rise = 8.0;
+    scene3d::Shot back = front;
+    back.turn = 180.0;
+    made.key(0, front);
+    made.key(20, back, false);
+    fla::Layer* art = pinned(made, 0, 160.0, 90.0);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 0).shows == 1.0);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 20).shows == 0.0);
+    scene3d::Pin pin;
+    CHECK(scene3d::pinOf(*art, pin) && pin.onModel);
+    pin.hides = false;
+    scene3d::setPin(art->extraAttributes, &pin);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 20).shows == 1.0);
+
+    // On the ground before the house, seen low, the ground is not in its way.
+    scene3d::Shot low = front;
+    low.rise = 2.0;
+    made.key(0, low);
+    Vec3 ground;
+    double y = 95.0;
+    while (y < 180.0 && (!under(made, 0, 160.0, y, ground).found || ground.y > 1e-6))
+        y += 0.5;
+    CHECK(y < 180.0);
+    CHECK(scene3d::pinTo(*made.document, *made.layer, 0, {160.0, y}, fla::Transform(), pin));
+    pin.hides = true;
+    scene3d::setPin(art->extraAttributes, &pin);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 0).shows == 1.0);
+
+    // Where there is nothing, a point in the air is followed.
+    CHECK(scene3d::pinTo(*made.document, *made.layer, 0, {20.0, 5.0}, fla::Transform(), pin));
+    CHECK(!pin.onModel);
+    scene3d::setPin(art->extraAttributes, &pin);
+    CLOSE(scene3d::pinnedAt(*made.document, *art, 0).transform.tx, 0.0, 1e-3);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 10).transform.tx != 0.0);
+
+    // A place on a model goes where the model does, and with one not shown.
+    CHECK(scene3d::pinTo(*made.document, *made.layer, 0, {160.0, 90.0}, fla::Transform(), pin));
+    scene3d::setPin(art->extraAttributes, &pin);
+    const Model& model = *made.scene->model;
+    Placement moved = scene3d::placementOf(*made.layer, model, 0);
+    Vec3 was;
+    under(made, 0, 160.0, 90.0, was);
+    moved.at.x += 1.5;
+    scene3d::place(made.stack, *made.layer, model, 0, 0, moved);
+    const fla::Point at = through(scene3d::pinnedAt(*made.document, *art, 0).transform, {160.0, 90.0});
+    Vec3 now;
+    under(made, 0, at.x, at.y, now);
+    CLOSE(length(now - was - Vec3{1.5, 0.0, 0.0}), 0.0, 1e-3);
+    moved.shown = false;
+    scene3d::place(made.stack, *made.layer, model, 0, 0, moved);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 0).shows == 0.0);
+}
+
+TEST(scene3d_pins_are_kept_in_phoenix_documents_only)
+{
+    Made made;
+    made.layer->name = "Town, by \"the\" sea";
+    made.key(0, shot(0.0, 14.0, 20.0));
+    fla::Layer* art = pinned(made, 0, 170.0, 100.0);
+    scene3d::Pin pin;
+    CHECK(scene3d::pinOf(*art, pin));
+    pin.grows = false;
+    pin.angle = -12.5;
+    scene3d::setPin(art->extraAttributes, &pin);
+    CHECK(fla::features::ids(fla::features::used(*made.document)) == (std::vector<std::string>{"painted-3d", "3d-pins"}));
+    const std::string path = (folder() / "pin.phx").string();
+    std::string error, warning;
+    bool readOnly = false;
+    CHECK(phx::save(*made.document, path, {}, error));
+    std::unique_ptr<fla::FLADocument> opened(phx::load(path, error, warning, readOnly));
+    CHECK(opened && opened->document);
+    if (!opened || !opened->document)
+        return;
+    scene3d::Pin read;
+    CHECK(scene3d::pinOf(*opened->document->timelines[0]->layers[0], read));
+    CHECK(read.layer == pin.layer && read.onModel && read.triangle == pin.triangle && !read.grows && read.hides);
+    CLOSE(read.angle, -12.5, 1e-9);
+    CHECK(scene3d::pinnedIn(*opened->document->timelines[0]->layers[0]) == opened->document->timelines[0]->layers[1]);
+
+    const std::string other = (folder() / "pin.fla").string();
+    fla::FLAWriter writer;
+    CHECK(writer.write(*made.document, other));
+    FLAParser parser;
+    std::unique_ptr<fla::FLADocument> fla(parser.parse(other));
+    CHECK(fla && fla->document && !scene3d::pinOf(*fla->document->timelines[0]->layers[0], read));
+
+    // Damaged ones are not pins, and one past the model's end does no harm.
+    for (const char* bad : {"", "m 1 0", "x 1 0 0 0 0 1 0 1 1", "m -4 0 0 0 0 1 0 1 1", "m 1 nan 0 0 0 1 0 1 1", "p 0 0 0 0 0 0 0 1 1"})
+    {
+        for (auto& [name, value] : art->extraAttributes)
+            if (name == "phoenixScene3DPinAt")
+                value = bad;
+        CHECK(!scene3d::pinOf(*art, read));
+    }
+    pin.triangle = 4000000000u;
+    scene3d::setPin(art->extraAttributes, &pin);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 0).transform.m11 == 1.0);
+}

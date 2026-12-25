@@ -27,12 +27,16 @@ namespace fla::scene3d {
 
 namespace {
 
+constexpr double kPi = 3.14159265358979323846;
+
 const char* const kScene = "phoenixScene3D";
 const char* const kAir = "phoenixScene3DAir";
 const char* const kCamera = "phoenixScene3DCamera";
 const char* const kFollow = "phoenixScene3DFollow";
 const char* const kLook = "phoenixScene3DLook";
 const char* const kItems = "phoenixScene3DItems";
+const char* const kPin = "phoenixScene3DPin";
+const char* const kPinAt = "phoenixScene3DPinAt";
 const char* const kFiles = "bin/phoenix_scene3d_";
 const char* const kModelEnd = ".model";
 const char* const kPaintEnd = ".paint";
@@ -1245,6 +1249,235 @@ painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double
         pose.push_back(now);
     }
     return pose;
+}
+
+// Pins ---------------------------------------------------------------------
+
+namespace {
+
+/// How a place in a scene is seen on the stage.
+struct Sight
+{
+    Point at;
+    /// Pixels to a unit there, and how level things are turned, in degrees.
+    double scale = 0.0;
+    double angle = 0.0;
+    double shows = 0.0;
+};
+
+/// The turn on the stage of what is level in the scene.
+double levelAngle(const painted3d::Camera& camera)
+{
+    painted3d::Camera upright = camera;
+    upright.roll = 0.0;
+    const painted3d::CameraAxes axes = painted3d::cameraAxes(camera);
+    const painted3d::Vec3 level = painted3d::cameraAxes(upright).right;
+    return std::atan2(painted3d::dot(level, axes.down), painted3d::dot(level, axes.right)) * 180.0 / kPi;
+}
+
+double focalOf(const painted3d::Camera& camera)
+{
+    return camera.height * 0.5 / std::tan(camera.fov * kPi / 360.0);
+}
+
+/// Where a pin is and how it is seen; the scene's model is left posed as on
+/// that frame. False when there is no such place or scene.
+bool sightOf(const Document& document, const Layer& layer, const Pin& pin, double frame, Sight& sight)
+{
+    const ScenePtr scene = find(document, layer);
+    if (!scene)
+        return false;
+    painted3d::Model& model = *scene->model;
+    const painted3d::Pose pose = poseAt(layer, model, frame, document.frameRate, &scene->held);
+    model.pose(pose);
+    painted3d::Vec3 at = pin.at;
+    bool there = true;
+    if (pin.onModel)
+    {
+        if (pin.triangle >= model.triangles.size())
+            return false;
+        const painted3d::Triangle& t = model.triangles[pin.triangle];
+        const painted3d::Vec3& a = model.positions[t.a];
+        at = a + (model.positions[t.b] - a) * pin.u + (model.positions[t.c] - a) * pin.v;
+        there = pose[model.itemOf(t.part)].place.shown;
+    }
+    const painted3d::Camera camera = shotAt(cameraLayer(layer), frame).camera(std::max(1, document.width), std::max(1, document.height));
+    const painted3d::CameraAxes axes = painted3d::cameraAxes(camera);
+    const painted3d::Vec3 away = at - camera.eye;
+    const double depth = painted3d::dot(away, axes.forward);
+    sight.angle = levelAngle(camera);
+    if (depth <= camera.nearest)
+        return true;
+    sight.scale = focalOf(camera) / depth;
+    sight.at = {camera.width * 0.5 + painted3d::dot(away, axes.right) * sight.scale,
+        camera.height * 0.5 + painted3d::dot(away, axes.down) * sight.scale};
+    sight.shows = there ? 1.0 : 0.0;
+    if (!there || !pin.hides)
+        return true;
+    // Looked for at a few spots beside and above the place, so that it goes
+    // and comes over some frames. None below, which would be in the ground.
+    static const double spots[][2] = {{0, 0.15}, {-0.5, 0.15}, {0.5, 0.15}, {-1, 0.15}, {1, 0.15}, {0, 0.55}, {-0.7, 0.7}, {0.7, 0.7}, {0, 1}};
+    const double around = 0.012 * camera.height / sight.scale;
+    int open = 0;
+    for (const auto& spot : spots)
+    {
+        const painted3d::Vec3 to = at + axes.right * (spot[0] * around) - axes.down * (spot[1] * around) - camera.eye;
+        const double far = painted3d::length(to);
+        // The surface it lies on is not in its own way.
+        if (!model.raycast(camera.eye, to * (1.0 / far), 0.0, far * 0.985 - around, -1, true).found)
+            ++open;
+    }
+    sight.shows = static_cast<double>(open) / static_cast<double>(std::size(spots));
+    return true;
+}
+
+} // namespace
+
+bool pinOf(const Layer& layer, Pin& pin)
+{
+    const std::string* name = attribute(layer.extraAttributes, kPin);
+    const std::string* held = attribute(layer.extraAttributes, kPinAt);
+    if (!name || name->empty() || !held || isScene(layer))
+        return false;
+    Pin read;
+    read.layer = *name;
+    char kind = 0;
+    int grows = 1;
+    int hides = 1;
+    double a = 0.0;
+    double b = 0.0;
+    double c = 0.0;
+    if (std::sscanf(held->c_str(), "%c %lf %lf %lf %lf %lf %lf %lf %d %d", &kind, &a, &b, &c, &read.from.x, &read.from.y, &read.size,
+            &read.angle, &grows, &hides) != 10)
+        return false;
+    for (const double value : {a, b, c, read.from.x, read.from.y, read.size, read.angle})
+        if (!std::isfinite(value))
+            return false;
+    read.onModel = kind == 'm';
+    if ((kind != 'm' && kind != 'p') || read.size <= 0.0 || (read.onModel && (a < 0.0 || a > 4294967295.0)))
+        return false;
+    if (read.onModel)
+    {
+        read.triangle = static_cast<uint32_t>(a);
+        read.u = b;
+        read.v = c;
+    }
+    else
+    {
+        read.at = {a, b, c};
+    }
+    read.grows = grows != 0;
+    read.hides = hides != 0;
+    pin = read;
+    return true;
+}
+
+void setPin(Attributes& attributes, const Pin* pin)
+{
+    if (!pin)
+    {
+        std::erase_if(attributes, [](const auto& entry) { return entry.first == kPin || entry.first == kPinAt; });
+        return;
+    }
+    char place[120];
+    if (pin->onModel)
+        std::snprintf(place, sizeof(place), "m %u %.7g %.7g", pin->triangle, pin->u, pin->v);
+    else
+        std::snprintf(place, sizeof(place), "p %.9g %.9g %.9g", pin->at.x, pin->at.y, pin->at.z);
+    char rest[160];
+    std::snprintf(rest, sizeof(rest), " %.9g %.9g %.9g %.7g %d %d", pin->from.x, pin->from.y, pin->size, pin->angle, pin->grows ? 1 : 0,
+        pin->hides ? 1 : 0);
+    put(attributes, kPin, pin->layer);
+    put(attributes, kPinAt, std::string(place) + rest);
+}
+
+const Layer* pinnedIn(const Layer& layer)
+{
+    Pin pin;
+    const auto* timeline = pinOf(layer, pin) ? dynamic_cast<const Timeline*>(layer.parent) : nullptr;
+    for (const Layer* each : timeline ? timeline->layers : std::vector<Layer*>())
+        if (each && each != &layer && each->name == pin.layer && isScene(*each))
+            return each;
+    return nullptr;
+}
+
+std::vector<const Layer*> pinnable(const Layer& layer)
+{
+    std::vector<const Layer*> above;
+    std::vector<const Layer*> below;
+    if (isScene(layer) || layer.layerType == Layer::Type::Folder)
+        return below;
+    bool passed = false;
+    const auto* timeline = dynamic_cast<const Timeline*>(layer.parent);
+    for (const Layer* each : timeline ? timeline->layers : std::vector<Layer*>())
+    {
+        passed = passed || each == &layer;
+        if (each && isScene(*each))
+            (passed ? below : above).push_back(each);
+    }
+    below.insert(below.end(), above.rbegin(), above.rend());
+    return below;
+}
+
+Pinned pinnedAt(const Document& document, const Layer& layer, double frame)
+{
+    Pinned out;
+    Pin pin;
+    const Layer* in = pinOf(layer, pin) ? pinnedIn(layer) : nullptr;
+    Sight sight;
+    if (!in || !sightOf(document, *in, pin, frame, sight))
+        return out;
+    out.shows = sight.shows;
+    if (sight.scale <= 0.0)
+        return out;
+    const double scale = pin.grows ? sight.scale / pin.size : pin.size;
+    const double turn = (sight.angle - pin.angle) * kPi / 180.0;
+    const double c = scale * std::cos(turn);
+    const double s = scale * std::sin(turn);
+    out.transform = Transform(c, s, -s, c, sight.at.x - pin.from.x * c + pin.from.y * s, sight.at.y - pin.from.x * s - pin.from.y * c);
+    return out;
+}
+
+bool pinTo(const Document& document, const Layer& layer, double frame, const Point& at, const Transform& now, Pin& pin)
+{
+    const ScenePtr scene = find(document, layer);
+    const double area = now.m11 * now.m22 - now.m12 * now.m21;
+    if (!scene || !(std::fabs(area) > 1e-12))
+        return false;
+    painted3d::Model& model = *scene->model;
+    model.pose(poseAt(layer, model, frame, document.frameRate, &scene->held));
+    const Shot shot = shotAt(cameraLayer(layer), frame);
+    const painted3d::Camera camera = shot.camera(std::max(1, document.width), std::max(1, document.height));
+    const painted3d::CameraAxes axes = painted3d::cameraAxes(camera);
+    const painted3d::Vec3 ray = axes.forward * focalOf(camera) + axes.right * (at.x - camera.width * 0.5) + axes.down * (at.y - camera.height * 0.5);
+    const painted3d::Vec3 way = ray * (1.0 / painted3d::length(ray));
+    const painted3d::Hit hit = model.raycast(camera.eye, way, camera.nearest, 1e6, -1, true);
+    pin.layer = layer.name;
+    pin.onModel = hit.found;
+    pin.triangle = hit.triangle;
+    pin.u = hit.u;
+    pin.v = hit.v;
+    const double distance = hit.found ? hit.distance : shot.distance / painted3d::dot(way, axes.forward);
+    pin.at = camera.eye + way * distance;
+    const double scale = std::sqrt(std::fabs(area));
+    pin.size = pin.grows ? focalOf(camera) / (distance * painted3d::dot(way, axes.forward)) / scale : scale;
+    pin.angle = levelAngle(camera) - std::atan2(now.m12, now.m11) * 180.0 / kPi;
+    const double x = at.x - now.tx;
+    const double y = at.y - now.ty;
+    pin.from = {(x * now.m22 - y * now.m21) / area, (y * now.m11 - x * now.m12) / area};
+    return true;
+}
+
+void setGrows(const Document& document, const Layer& layer, double frame, bool grows, Pin& pin)
+{
+    const Layer* in = pinnedIn(layer);
+    Sight sight;
+    if (grows == pin.grows || !in)
+        return;
+    // Behind the camera it has no size to keep.
+    const bool seen = sightOf(document, *in, pin, frame, sight) && sight.scale > 0.0;
+    pin.grows = grows;
+    pin.size = seen ? sight.scale / pin.size : 1.0;
 }
 
 Scene::Scene(std::string name, std::shared_ptr<painted3d::Model> model, std::vector<painted3d::SurfaceStroke> strokes)

@@ -748,6 +748,14 @@ public:
     /// The next click on the stage picks a symbol instance for \a picked
     /// (null when it misses or Esc is pressed), instead of going to the tool.
     void pickInstance(std::function<void(fla::SymbolInstance*)> picked);
+    /// The next click on the stage goes to \a picked, in the space of the
+    /// timeline being edited; null when Esc is pressed.
+    void pickPoint(std::function<void(const QPointF*)> picked);
+    /// What places \a layer on the stage on the frame shown, its camera and
+    /// what it follows and is pinned to.
+    QTransform placementOf(const fla::Layer* layer);
+    /// What layer parenting alone places it by, before a pin in a 3D scene.
+    QTransform riggingOf(const fla::Layer* layer);
     /// Motion Sketch: the next press on the stage plays the movie and
     /// records where the pointer is on each frame until the button comes
     /// up; \a started plays the movie when the press comes, and then
@@ -1727,6 +1735,7 @@ private:
     const fla::Timeline* _graphViewTimeline = nullptr;
     int _graphViewNode = 0;
     std::function<void(fla::SymbolInstance*)> _pickInstance;
+    std::function<void(const QPointF*)> _pickPoint;
     std::function<void()> _sketchStarted;
     std::function<void(const std::vector<std::pair<int, QPointF>>&)> _sketchDone;
     std::vector<std::pair<int, QPointF>> _sketch;
@@ -2107,7 +2116,21 @@ private:
     /// testing and the tools all place parented content by this.
     QTransform parentTransform(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType,
         int firstFrame, int depth = 0);
-    /// The parenting chain alone, without the camera.
+    /// How much of a layer shows for being pinned in a 3D scene, or for
+    /// following a layer that is: 1 for any other.
+    double pinShows(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType, int firstFrame);
+    /// The layer whose camera \a layer is seen by: the 3D scene's that it, or
+    /// one it follows, is pinned in, or itself.
+    const fla::Layer* filmedWith(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType, int firstFrame);
+    /// The frame of its timeline a layer is on, with the part of one a
+    /// blurred layer is drawn at.
+    double timelineFrameOf(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType, int firstFrame);
+    /// The layer a frame follows by layer parenting, or null.
+    static const fla::Layer* rigParentOf(const fla::Layer* layer, const fla::Frame* frame);
+    /// The parenting chain alone, without a pin of the layer's own.
+    QTransform riggedTransform(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType,
+        int firstFrame, int depth);
+    /// The parenting chain and pins in 3D scenes, without the camera.
     QTransform rigTransform(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType,
         int firstFrame, int depth);
     /// How the scene's multiplane camera shows a layer of the scene, for its
@@ -2122,6 +2145,8 @@ private:
     /// shown, over the stage's area.
     void drawScene3D(QPainter& painter, const fla::Layer& layer, const LayerFrame& state);
     bool _scene3DGuides = true;
+    /// While frames are recorded as vectors for an SWF, which has no 3D scenes.
+    bool _withoutScene3D = false;
     struct Scene3DPicture
     {
         std::weak_ptr<fla::scene3d::Scene> scene;

@@ -3,6 +3,8 @@
 #include "command.h"
 
 #include "../data/lazy_bytes.h"
+#include "../data/point.h"
+#include "../data/transform.h"
 #include "../paint3d/easel.h"
 #include "../paint3d/painter.h"
 
@@ -184,6 +186,58 @@ struct HeldModel
 };
 /// How all of them are on \a frame.
 painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate, const HeldModel* held = nullptr);
+
+/// A layer of 2D art may be pinned to a place in a 3D scene of its timeline:
+/// it then goes where the place goes on the stage, larger as that comes
+/// nearer and turned as the camera rolls. What is on the layer is kept as it
+/// was drawn; this is over all of it, as a layer's parent is.
+struct Pin
+{
+    /// The scene's layer, by name.
+    std::string layer;
+    /// The place: on a triangle of the models, wherever that goes, or a
+    /// point of its own in the scene.
+    bool onModel = false;
+    uint32_t triangle = 0;
+    double u = 0.0;
+    double v = 0.0;
+    painted3d::Vec3 at;
+    /// What point of the layer lies there, and which way up the layer was
+    /// drawn, in degrees.
+    Point from;
+    double angle = 0.0;
+    /// Whether the layer grows and shrinks with how far off the place is.
+    /// Its size is then how many pixels to a unit there it was drawn for,
+    /// and otherwise how many times as large it always is.
+    bool grows = true;
+    double size = 1.0;
+    /// Whether it goes when a model hides the place.
+    bool hides = true;
+};
+bool pinOf(const Layer& layer, Pin& pin);
+/// Pins a layer, or with null takes that away.
+void setPin(Attributes& attributes, const Pin* pin);
+/// The scene's layer that \a layer is pinned in, or null: it isn't, or the
+/// scene is gone, and it shows as drawn.
+const Layer* pinnedIn(const Layer& layer);
+/// Those it could be pinned in, the first below it first.
+std::vector<const Layer*> pinnable(const Layer& layer);
+/// What being pinned does to the layer on \a frame, from its art to the
+/// scene's stage, and how much of it shows: less as the place goes behind
+/// something, and nothing once it has, or when it is behind the camera.
+struct Pinned
+{
+    Transform transform;
+    double shows = 1.0;
+};
+Pinned pinnedAt(const Document& document, const Layer& layer, double frame);
+/// Has \a pin hold to what shows at \a at on the scene's stage on
+/// \a frame, or where nothing does to the point there as far off as what
+/// the camera looks at. The layer stays as \a now has it on that frame.
+/// False when the scene can't be read.
+bool pinTo(const Document& document, const Layer& scene, double frame, const Point& at, const Transform& now, Pin& pin);
+/// Has it grow with nearness or not from now on, as large on \a frame as it is.
+void setGrows(const Document& document, const Layer& layer, double frame, bool grows, Pin& pin);
 
 /// A scene as it is worked on: shared by all that show or paint it. The
 /// model stands as the last to use it posed it, so each poses it first.

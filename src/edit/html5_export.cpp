@@ -901,6 +901,7 @@ private:
         {
             const Layer* layer = layers[static_cast<size_t>(li)];
             _tone = toning && layer && !camera::attached(*layer) ? shot.color : ColorTransform();
+            const Layer* filmed3D = nullptr;
             // Layers Phoenix's compositing draws together: one picture, in
             // the place of the run's bottom layer.
             const auto run = std::find_if(runs.begin(), runs.end(),
@@ -924,8 +925,15 @@ private:
             if (!layer || layer->layerType == Layer::Type::Folder || layer->layerType == Layer::Type::Guide || !shown(*layer))
                 continue;
             Transform view;
-            const bool framed = filmed && !camera::attached(*layer) && !camera::isFileCamera(*layer);
-            if (framed && !camera::view(shot, camera::depthOf(*layer), _document.width, _document.height, view))
+            // One pinned in a 3D scene is seen by the camera as the scene is.
+            double shows = 1.0;
+            filmed3D = pinnedWith(timeline, *layer, frame, shows);
+            if (shows <= 0.0)
+                continue;
+            _tone.alphaMultiplier *= shows;
+            const Layer& seen = filmed3D ? *filmed3D : *layer;
+            const bool framed = filmed && !camera::attached(seen) && !camera::isFileCamera(seen);
+            if (framed && !camera::view(shot, camera::depthOf(seen), _document.width, _document.height, view))
                 continue;
             int maskGroup = -1, maskedBy = -1;
             if (layer->layerType == Layer::Type::Mask)
@@ -963,9 +971,58 @@ private:
         return "[" + out + "]";
     }
 
+    /// The layer a frame follows by layer parenting, or null.
+    static const Layer* rigParentOf(const Timeline& timeline, const Layer& layer, const Frame& span)
+    {
+        const std::string rig = attributeOf(span.extraAttributes, "parentLayerIndex");
+        for (const Layer* each : rig.empty() ? std::vector<Layer*>() : timeline.layers)
+            if (each && each != &layer)
+                if (const std::string own = attributeOf(each->extraAttributes, "layerRiggingIndex");
+                    !own.empty() && std::atoi(own.c_str()) == std::atoi(rig.c_str()))
+                    return each;
+        return nullptr;
+    }
+
+    /// The 3D scene's layer that \a layer, or one it follows, is pinned in,
+    /// or null, and how much of it shows for that.
+    const Layer* pinnedWith(const Timeline& timeline, const Layer& layer, int frame, double& shows)
+    {
+        const Layer* found = nullptr;
+        const Layer* at = &layer;
+        for (int depth = 0; at && depth <= 16; ++depth)
+        {
+            if (const Layer* scene = scene3d::pinnedIn(*at))
+            {
+                found = found ? found : scene;
+                shows *= scene3d::pinnedAt(_document, *at, frame).shows;
+            }
+            const Frame* span = spanAt(*at, frame);
+            at = span ? rigParentOf(timeline, *at, *span) : nullptr;
+        }
+        return found;
+    }
+
+    /// What places the layer's content: layer parenting, and then its place
+    /// in a 3D scene it is pinned in.
+    Transform parentTransform(const Timeline& timeline, const Layer& layer, const Frame& span, int frame, const Shown& here,
+        int depth)
+    {
+        if (depth > 16)
+            return Transform();
+        const Transform rigged = riggedTransform(timeline, layer, span, frame, here, depth);
+        const Layer* scene = scene3d::pinnedIn(layer);
+        if (!scene)
+            return rigged;
+        const Transform placed = followedBy(rigged, scene3d::pinnedAt(_document, layer, frame).transform);
+        const Frame* sceneSpan = spanAt(*scene, frame);
+        return !sceneSpan ? placed
+                          : followedBy(placed, parentTransform(timeline, *scene, *sceneSpan, frame,
+                                                   shownAt(*sceneSpan, *scene, frame - sceneSpan->index, _rate), depth + 1));
+    }
+
     /// Layer parenting: what places the layer's content, its parent layer's
     /// first element as shown, through its own parent in turn.
-    Transform parentTransform(const Timeline& timeline, const Layer& layer, const Frame& span, int frame, const Shown& here,
+    Transform riggedTransform(const Timeline& timeline, const Layer& layer, const Frame& span, int frame, const Shown& here,
         int depth)
     {
         const std::string rigText = attributeOf(span.extraAttributes, "parentLayerIndex");

@@ -24,6 +24,7 @@ using Renamed = std::function<std::string(const std::string&)>;
 
 const char* const kJointPatch = "phoenixJointPatch";
 const char* const kFollow = "phoenixScene3DFollow";
+const char* const kPin = "phoenixScene3DPin";
 const char* const kStacks[] = {"phoenixBehaviors", "phoenixEffects", "phoenixShapeOperators",
     "phoenixTextAnimators", "phoenixAdjustments"};
 
@@ -96,7 +97,7 @@ Attributes renamedLayer(const Layer& layer, const Renamed& renamed, const Rename
     for (auto& [name, value] : attributes)
         if (name == kJointPatch)
             value = front(value);
-        else if (name == kFollow)
+        else if (name == kFollow || name == kPin)
             value = renamed(value);
     std::vector<compositing::MoreMask> masks = compositing::moreMasksOf(layer);
     bool any = false;

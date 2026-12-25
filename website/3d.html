@@ -128,7 +128,7 @@
   <figcaption>Fjord Morning. The paint is on 3D models. The title, gulls, leaping fish, fire and smoke are 2D layers over it. <a href="assets/samples/3d/fjord-morning.phx" download>Download Fjord Morning (.phx, 14 MB)</a>.</figcaption>
 </figure>
 
-<p>Fjord Morning shows how much a scene can hold: about 199,000 strokes, laid by a program rather than by hand. Four villagers were added to the village as models of their own. Three walk on keyframes with their steps matched to the ground, and two of those <strong>switch</strong> to warming their hands at the fire. The gulls, fire and smoke are ordinary movie symbols, moved and resized on keyframes to stay with a place in the scene as the camera passes. A graphics card is best for this one.</p>
+<p>Fjord Morning shows how much a scene can hold: about 199,000 strokes, laid by a program rather than by hand. Four villagers were added to the village as models of their own. Three walk on keyframes with their steps matched to the ground, and two of those <strong>switch</strong> to warming their hands at the fire. The fire, smoke and leaping fish are ordinary movie symbols on layers <a href="#pin-layer">pinned to a place</a> in the scene, so they stay there as the camera passes. The gulls are moved on keyframes. A graphics card is best for this one.</p>
 
 <figure>
   <video controls loop muted playsinline preload="none" poster="assets/samples/3d/lighthouse.webp" width="960" height="540" aria-label="A camera circles a small painted lighthouse on a rock, with the sun setting over a flat 2D sea behind it">
@@ -228,10 +228,32 @@
 
 <p>When the model comes to a stop, use <strong>Switch Here</strong> to go into a stand, or it holds the middle of a step. The check box can't be used when an animation doesn't walk or loop, or already carries the model forward itself.</p>
 
+<h3 id="pin-layer">Pinning 2D art to a place</h3>
+
+<p>A layer of 2D art can be pinned to a place in a 3D scene: smoke to a chimney, a sign to a wall, a hat to a walking villager. It then moves and changes size with that place as the camera goes by, with no keyframes.</p>
+
+<ol>
+  <li>Go to a frame where the place is in view, and put the art where it belongs, at the size it should have there.</li>
+  <li>With the art's layer current, choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Pin Layer...</span>, then click the place in the scene.</li>
+</ol>
+
+<p>The art stays as it is on that frame and follows the place on all the others. Click a model that moves or is animated, and the art goes with that spot on its surface. Click where there is no model, and it is pinned to a point in the air, as far off as what the camera looks at. A ring on the stage marks the place while the layer is current. The layer's own animation goes on as before, on top of the pin.</p>
+
+<p>The <strong>Pin in 3D</strong> section on the Frame tab has the rest:</p>
+
+<dl class="defs">
+  <dt>Grows as it comes nearer</dt><dd>Changes the art's size with its distance from the camera. Turn it off for a label that should always be the same size.</dd>
+  <dt>Hides behind models</dt><dd>Fades the layer out as its place goes behind a model. The layer fades as a whole: it is not cut along the model's edge. Models count here even where they have no paint, so if art inside or behind one disappears, pin it to the surface in front or turn this off.</dd>
+  <dt>Move Pin...</dt><dd>Lets you click another place. The art stays where it is on the current frame.</dd>
+  <dt>Unpin</dt><dd>Takes the pin away. The art goes back to where it was drawn on the stage.</dd>
+</dl>
+
+<p>Draw new art for a pinned layer on the frame you pinned it on. On other frames you can select and move what is there, but new strokes and shapes land away from the pointer.</p>
+
 <h3>What to know</h3>
 
 <ul>
-  <li>Only a Phoenix document (.phx) keeps the scene. FLA and XFL files leave it out, and Phoenix says so before it saves one. SWF movies leave it out too.</li>
+  <li>Only a Phoenix document (.phx) keeps the scene and the pins in it. FLA and XFL files leave it out, and Phoenix says so before it saves one. SWF movies leave it out too, but art pinned in it still moves as it does here.</li>
   <li>Images, image sequences, GIFs and video show the paint. An HTML5 page gets the layer as a picture for each frame, which makes a long shot large.</li>
   <li>A face counts only from its front. Seen from behind it is not there, so you can look into a room or a sky dome from outside and paint its far wall. If the model's material is double-sided, each side takes paint of its own.</li>
   <li>Of a glTF material, the base color and its texture are used (PNG or JPEG), and the colors of a model's points. Transparency, bumps, metal and shine are not, and neither are the file's lights.</li>

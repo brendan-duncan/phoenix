@@ -49,7 +49,7 @@ python tools/build_3d_samples.py
 This makes Fjord Morning, Lighthouse and the unpainted Lighthouse, with their movies, in `website/assets/samples/3d`. Name `village`, `lighthouse`, `lighthouse-start` or `film` to make only that.
 
 - [samples.cpp](samples.cpp) paints, poses and films what is 3D. For the lighthouse it works as a person would in the Paint window: from a few views, in rows, with One object on.
-- [build_3d_samples.py](../../tools/build_3d_samples.py) draws what is 2D. It asks `painted3d_samples --where` where places in the scene are on the stage on each frame, and keys the fire, smoke, gulls and fish to them.
+- [build_3d_samples.py](../../tools/build_3d_samples.py) draws what is 2D. It asks `painted3d_samples --where` where places in the scene are on the stage on each frame, and keys the gulls to them. The fire, smoke and fish are on layers that samples.cpp pins in the scene.
 - [make_sample_models.py](make_sample_models.py) builds the villagers and the lighthouse in `models/`.
 
 ## Tests

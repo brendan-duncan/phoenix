@@ -809,7 +809,9 @@ std::vector<RecordedItem> PhoenixView::recordFrame(int frame, const QSize& size,
     _frameOverride = std::max(0, frame);
     _exporting = true;
     _vectorMasks = true;
+    _withoutScene3D = !keepStrokes;
     drawDocument(painter, document);
+    _withoutScene3D = false;
     _vectorMasks = false;
     _exporting = false;
     _frameOverride = savedOverride;
@@ -5141,7 +5143,12 @@ QTransform PhoenixView::parentTransform(const fla::Layer* layer, const fla::Fram
 {
     // The scene's layers are seen through its camera, once, outermost.
     if (depth == 0)
-        return rigTransform(layer, frame, loopType, firstFrame, 0) * cameraTransform(layer);
+    {
+        // Behind the 3D camera, or something in its scene: nowhere at all.
+        if (pinShows(layer, frame, loopType, firstFrame) <= 0.0)
+            return QTransform(0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+        return rigTransform(layer, frame, loopType, firstFrame, 0) * cameraTransform(filmedWith(layer, frame, loopType, firstFrame));
+    }
     return rigTransform(layer, frame, loopType, firstFrame, depth);
 }
 
@@ -5193,27 +5200,76 @@ void PhoenixView::setCameraView(bool on)
     update();
 }
 
+const fla::Layer* PhoenixView::rigParentOf(const fla::Layer* layer, const fla::Frame* frame)
+{
+    int rig = -1;
+    for (const auto& attribute : frame->extraAttributes)
+        if (attribute.first == "parentLayerIndex")
+            rig = std::atoi(attribute.second.c_str());
+    const fla::Timeline* timeline = rig >= 0 ? dynamic_cast<const fla::Timeline*>(layer->parent) : nullptr;
+    for (const fla::Layer* candidate : timeline ? timeline->layers : std::vector<fla::Layer*>())
+        if (candidate && candidate != layer)
+            for (const auto& attribute : candidate->extraAttributes)
+                if (attribute.first == "layerRiggingIndex" && std::atoi(attribute.second.c_str()) == rig)
+                    return candidate;
+    return nullptr;
+}
+
+double PhoenixView::timelineFrameOf(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType, int firstFrame)
+{
+    const LayerFrame state = resolveLayerFrame(layer, loopType, firstFrame);
+    return (state.frame ? state.frame->index + state.offset : frame->index) + _subframe;
+}
+
+double PhoenixView::pinShows(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType, int firstFrame)
+{
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    double shows = 1.0;
+    for (int depth = 0; document && layer && frame && depth <= 16 && shows > 0.0; ++depth)
+    {
+        if (fla::scene3d::pinnedIn(*layer))
+            shows *= fla::scene3d::pinnedAt(*document, *layer, timelineFrameOf(layer, frame, loopType, firstFrame)).shows;
+        layer = rigParentOf(layer, frame);
+        frame = layer ? resolveLayerFrame(layer, loopType, firstFrame).frame : nullptr;
+    }
+    return shows;
+}
+
+const fla::Layer* PhoenixView::filmedWith(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType, int firstFrame)
+{
+    const fla::Layer* at = layer;
+    for (int depth = 0; at && frame && depth <= 16; ++depth)
+    {
+        if (const fla::Layer* scene = fla::scene3d::pinnedIn(*at))
+            return scene;
+        at = rigParentOf(at, frame);
+        frame = at ? resolveLayerFrame(at, loopType, firstFrame).frame : nullptr;
+    }
+    return layer;
+}
+
 QTransform PhoenixView::rigTransform(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType,
     int firstFrame, int depth)
 {
     if (!layer || !frame || depth > 16)
         return QTransform();
-    int rig = -1;
-    for (const auto& attribute : frame->extraAttributes)
-        if (attribute.first == "parentLayerIndex")
-            rig = std::atoi(attribute.second.c_str());
-    const fla::Timeline* timeline = dynamic_cast<const fla::Timeline*>(layer->parent);
-    if (rig < 0 || !timeline)
-        return QTransform();
-    for (const fla::Layer* candidate : timeline->layers)
+    const QTransform rigged = riggedTransform(layer, frame, loopType, firstFrame, depth);
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    const fla::Layer* scene = document ? fla::scene3d::pinnedIn(*layer) : nullptr;
+    if (!scene)
+        return rigged;
+    // To its place on the scene's stage, and wherever that layer goes.
+    const fla::Transform t =
+        fla::scene3d::pinnedAt(*document, *layer, timelineFrameOf(layer, frame, loopType, firstFrame)).transform;
+    return rigged * QTransform(t.m11, t.m12, t.m21, t.m22, t.tx, t.ty) *
+        rigTransform(scene, resolveLayerFrame(scene, loopType, firstFrame).frame, loopType, firstFrame, depth + 1);
+}
+
+QTransform PhoenixView::riggedTransform(const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType,
+    int firstFrame, int depth)
+{
+    if (const fla::Layer* candidate = rigParentOf(layer, frame))
     {
-        if (!candidate || candidate == layer)
-            continue;
-        bool match = false;
-        for (const auto& attribute : candidate->extraAttributes)
-            match = match || (attribute.first == "layerRiggingIndex" && std::atoi(attribute.second.c_str()) == rig);
-        if (!match)
-            continue;
         const LayerFrame parent = resolveLayerFrame(candidate, loopType, firstFrame);
         if (!parent.frame || parent.frame->elements.empty())
             return QTransform();
@@ -5525,8 +5581,16 @@ void PhoenixView::drawLayer(QPainter& painter, const fla::Layer* layer, fla::Loo
     // shows through; exports draw it in full.
     const int transparency = _exporting || _frameDepth != 0 || _maskPass ? 0 : fla::layers::transparencyOf(*layer);
     const double opacityBefore = painter.opacity();
+    // A layer pinned in a 3D scene goes behind what is before its place.
+    const double pinned = state.frame ? pinShows(layer, state.frame, loopType, firstFrame) : 1.0;
+    if (pinned <= 0.0)
+    {
+        _outlineColor = previousOutline;
+        return;
+    }
+    painter.setOpacity(opacityBefore * pinned);
     if (transparency > 0)
-        painter.setOpacity(opacityBefore * transparency / 100.0);
+        painter.setOpacity(painter.opacity() * transparency / 100.0);
     struct OpacityScope
     {
         QPainter& painter;
@@ -5563,7 +5627,7 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
 {
     const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
     // Not in an SWF's captured art, nor over again for every onion skin.
-    if (!document || !painter.device() || _capture || _onlyElement || _outlineColor.isValid() || (_frameOverride >= 0 && !_exporting))
+    if (!document || !painter.device() || _capture || _withoutScene3D || _onlyElement || _outlineColor.isValid() || (_frameOverride >= 0 && !_exporting))
         return;
     // It takes its turn among what is drawn below, with and above the
     // elements being moved.
@@ -8385,7 +8449,29 @@ void PhoenixView::cancelStagePicks()
         _pickInstance = nullptr;
         picked(nullptr);
     }
+    if (_pickPoint)
+        std::exchange(_pickPoint, nullptr)(nullptr);
     unsetCursor();
+}
+
+void PhoenixView::pickPoint(std::function<void(const QPointF*)> picked)
+{
+    cancelStagePicks();
+    _pickPoint = std::move(picked);
+    setCursor(Qt::CrossCursor);
+    setFocus();
+}
+
+QTransform PhoenixView::riggingOf(const fla::Layer* layer)
+{
+    const LayerFrame state = resolveLayerFrame(layer, fla::LoopType::PlayOnce, 0);
+    return state.frame ? riggedTransform(layer, state.frame, fla::LoopType::PlayOnce, 0, 0) : QTransform();
+}
+
+QTransform PhoenixView::placementOf(const fla::Layer* layer)
+{
+    const LayerFrame state = resolveLayerFrame(layer, fla::LoopType::PlayOnce, 0);
+    return state.frame ? parentTransform(layer, state.frame, fla::LoopType::PlayOnce, 0) : QTransform();
 }
 
 void PhoenixView::beginMotionSketch(std::function<void()> started,
@@ -10268,6 +10354,14 @@ void PhoenixView::mousePressEvent(QMouseEvent *event)
                 ? static_cast<fla::SymbolInstance*>(hit.element) : nullptr);
         return;
     }
+    if (_pickPoint && event->button() == Qt::LeftButton)
+    {
+        const auto picked = std::exchange(_pickPoint, nullptr);
+        unsetCursor();
+        const QPointF at = mapToDocument(event->position());
+        picked(&at);
+        return;
+    }
     // An undo or redo may have changed the guides since the last gesture;
     // the snapper takes them afresh before this one.
     pushGuidesToSnapper();
@@ -10719,6 +10813,11 @@ void PhoenixView::keyPressEvent(QKeyEvent* event)
         _pickInstance = nullptr;
         unsetCursor();
         picked(nullptr);
+        return;
+    }
+    if (_pickPoint && event->key() == Qt::Key_Escape)
+    {
+        cancelStagePicks();
         return;
     }
     if (_sketchDone && !_sketching && event->key() == Qt::Key_Escape)
@@ -11634,6 +11733,20 @@ void PhoenixView::drawToolOverlay(QPainter& painter)
     painter.save();
     if (inSymbol())
         crosshair(QPointF());
+    // Where the current layer is pinned in a 3D scene: a ring round the place.
+    fla::scene3d::Pin pin;
+    const fla::Layer* pinnedLayer = _exporting ? nullptr : activeLayer();
+    if (pinnedLayer && fla::scene3d::pinnedIn(*pinnedLayer) && fla::scene3d::pinOf(*pinnedLayer, pin))
+        if (const QTransform placed = placementOf(pinnedLayer); std::fabs(placed.determinant()) > 1e-12)
+        {
+            const QPointF at = placed.map(QPointF(pin.from.x, pin.from.y));
+            crosshair(at);
+            painter.save();
+            painter.setBrush(Qt::NoBrush);
+            painter.setPen(QPen(theme::color("accent"), 1.5 * scale));
+            painter.drawEllipse(at, 7.0 * scale, 7.0 * scale);
+            painter.restore();
+        }
     if (_selection && showBounds)
     {
         // A dashed line from each selected instance to the instances its
@@ -12651,7 +12764,8 @@ void PhoenixView::pushGuidesToSnapper()
 double PhoenixView::cameraScaleFor(const fla::Frame* frame)
 {
     const fla::Layer* layer = frame ? dynamic_cast<const fla::Layer*>(frame->parent) : nullptr;
-    const QTransform camera = cameraTransform(layer);
+    const QTransform camera = layer && fla::scene3d::pinnedIn(*layer)
+        ? parentTransform(layer, frame, fla::LoopType::PlayOnce, 0) : cameraTransform(layer);
     const double scale = std::sqrt(std::fabs(camera.determinant()));
     return scale > 1.0e-9 ? scale : 1.0;
 }
