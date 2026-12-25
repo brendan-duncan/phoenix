@@ -99,9 +99,11 @@ Choose **Mix, group and inspect** for a behavior. Add combines moves and turns a
 
 ### Time motion to sound
 
-Choose **Modify > Motion Graphics > Detect Beats** in the scene containing audio. Phoenix finds sharp increases in spectral energy, estimates tempo from the median spacing and creates a guide with the same label at each attack. Percussion and other sharp sounds can both produce markers. Edit the guide to keep the cues you want.
+Choose **Modify > Motion Graphics > Sound Markers** in the scene containing audio. It writes frame labels to a guide layer at sharp increases in spectral energy, on the beats or bars of a tempo grid, or at the start of each spoken line. Choose one sound layer and a frequency range, set the sensitivity, and double-click the waveform to add or remove a marker. The grid is fitted between frames, so it stays in step when a beat isn't a whole number of frames. Correct the tempo and first beat by typing or tapping.
 
-In the mixer, enter that label and a duration. A matching label opens the gate and updates the behavior's start frame. Behaviors using elapsed time from their start, such as **Throw and Bounce**, restart at every cue. Absolute-time oscillators keep their phase. **Beat Pulse** also works directly from bass, midrange, treble or all bands, with adjustable attack and release.
+**Snap Keyframes to Markers** moves keyframes onto the nearest frame label within a limit you set, keeping their order. When two are near one label, the closer one takes it. **Sound to Keys** bakes a frequency range's level into keys on a numeric stack setting, or on a new Slider Control for other settings to link to. The keys cover the element's own span. **Modify > Timeline > Fit Frames to Sound** lengthens a sound's span to hold all of it.
+
+In the mixer, enter a marker's label and a duration. Leave **Number them** off in Sound Markers so every cue has the same label. A matching label opens the gate and updates the behavior's start frame. Behaviors using elapsed time from their start, such as **Throw and Bounce**, restart at every cue. Absolute-time oscillators keep their phase. **Beat Pulse** also works directly from bass, midrange, treble or all bands, with adjustable attack and release.
 
 ### Secondary motion, particles and data
 

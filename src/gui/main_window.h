@@ -500,6 +500,9 @@ private slots:
     /// Modify > Timeline > Split Audio: the stream sound on the current
     /// layer cut at the playhead.
     void splitAudio();
+    /// Modify > Timeline > Fit Frames to Sound: the keyframe's span made
+    /// long enough for its sound.
+    void fitFramesToSound();
     /// Copies \a names and what they use from \a source into the open
     /// document, asking what to do with items it already has (Resolve
     /// Library Conflicts). The names they have here, empty when nothing
@@ -649,7 +652,12 @@ private slots:
     void reverseFrames();
     void inspectAnimation(int mode);
     void editStackKeys();
-    void detectBeats();
+    /// Modify > Motion Graphics: labels where the scene's sound has
+    /// something to animate to, its level as keys, and keyframes moved
+    /// onto labels.
+    void soundMarkers();
+    void soundToKeys();
+    void snapKeyframesToMarkers();
     void checkMotion();
     void compareNodeImages();
     void previewExport(int format);

@@ -15,19 +15,26 @@
 #include <QListWidget>
 #include "../edit/color_art.h"
 #include "../edit/deformers.h"
+#include "../edit/adjustments.h"
 #include "../edit/element_commands.h"
 #include "../edit/frame_commands.h"
+#include "../edit/frame_sound.h"
 #include "../edit/layer_commands.h"
 #include "../edit/motion_object.h"
 #include "../edit/node_graph.h"
 #include "../edit/palettes.h"
 #include "../edit/point_tracker.h"
 #include "../edit/property_command.h"
+#include "../edit/shape_operators.h"
+#include "../edit/text_animators.h"
 #include "../edit/timeline_edit.h"
 #include "../edit/transform_parts.h"
 #include "../parser/fla_parser.h"
 #include "lottie_export.h"
 #include "modal.h"
+#include "player.h"
+#include "sound_timing_dialogs.h"
+#include "timeline_audio.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -1726,33 +1733,353 @@ void MainWindow::editStackKeys()
     });
 }
 
-void MainWindow::detectBeats()
+namespace {
+
+/// How many frames \a timeline has.
+int lengthOf(const fla::Timeline& timeline)
+{
+    int length = 1;
+    for (const auto* layer : timeline.layers)
+        for (const auto* frame : layer ? layer->frames : std::vector<fla::Frame*>())
+            if (frame)
+                length = std::max(length, frame->index + std::max(frame->duration, 1));
+    return length;
+}
+
+/// The whole of \a scene's sound, then each layer's that has one.
+std::vector<SoundSource> soundSources(const fla::Timeline& scene, TimelineAudio* audio)
+{
+    const int last = lengthOf(scene) - 1;
+    const auto mix = [audio, last](const fla::Layer* only) {
+        return [audio, last, only]() -> std::shared_ptr<const PcmBuffer> {
+            auto heard = std::make_shared<PcmBuffer>();
+            heard->samples = audio->mixdown(0, last, true, only);
+            return heard;
+        };
+    };
+    std::vector<SoundSource> sources{{"All sounds", mix(nullptr)}};
+    for (const auto* layer : scene.layers)
+        if (layer && std::any_of(layer->frames.begin(), layer->frames.end(), [](const fla::Frame* frame) {
+                if (!frame)
+                    return false;
+                const auto sound = fla::frame_sound::read(*frame);
+                return !sound.name.empty() && sound.sync != "stop";
+            }))
+            sources.push_back({"Layer: " + text(layer->name), mix(layer)});
+    return sources;
+}
+
+/// The frames labeled on \a layer.
+std::vector<int> labeledFrames(const fla::Layer& layer)
+{
+    std::vector<int> out;
+    for (const auto* frame : layer.frames)
+        if (frame && !frame->name.empty() && (frame->labelType.empty() || frame->labelType == "name"))
+            out.push_back(frame->index);
+    return out;
+}
+
+} // namespace
+
+void MainWindow::soundMarkers()
 {
     auto* scene = editedTimeline();
     auto* doc = _flaDocument ? _flaDocument->document : nullptr;
-    if (!scene || !doc || doc->currentScene() != scene)
-        return modal::information(this, "Detect Beats", "Open the scene containing the soundtrack.");
-    loudnessAt(*doc, 0);
-    const auto beats = fla::audio::detectBeats(_spectrum, doc->frameRate);
-    if (beats.frames.empty())
-        return modal::information(this, "Detect Beats", "No distinct attacks found in this scene's audio.");
-    const QString tempo = beats.bpm > 0 ? QString(" Estimated tempo %1 BPM.").arg(beats.bpm, 0, 'f', 1) : "";
-    modal::getText(this, "Detect Beats", QString("%1 attacks.%2 Choose a repeated frame label for a new guide layer.")
-        .arg(beats.frames.size()).arg(tempo), "Beat", [=](const QString& label) {
-        if (editedTimeline() != scene || label.trimmed().isEmpty())
+    if (!scene || !doc || !_timelineAudio || !_player || doc->currentScene() != scene)
+        return modal::information(this, "Sound Markers", "Open the scene containing the soundtrack.");
+    const auto sources = soundSources(*scene, _timelineAudio);
+    // A guide layer these markers made before.
+    const auto layerFor = [scene](const QString& label) {
+        for (size_t i = 0; i < scene->layers.size(); ++i)
+            if (const auto* layer = scene->layers[i]; layer && layer->layerType == fla::Layer::Type::Guide &&
+                !label.isEmpty() && layer->name == label.toStdString() + " markers")
+                return static_cast<int>(i);
+        return -1;
+    };
+    auto* dialog = new SoundMarkersDialog(sources, doc->frameRate, lengthOf(*scene), _player->currentFrame(),
+        [layerFor](const QString& label) { return layerFor(label) >= 0; }, this);
+    modal::open(dialog, [=, this](int result) {
+        if (result != QDialog::Accepted || editedTimeline() != scene)
             return;
         auto* layer = fla::newLayerFor(*scene, false);
-        layer->name = label.trimmed().toStdString() + " markers";
+        layer->name = dialog->label().toStdString() + " markers";
         layer->autoNamed = false;
         layer->layerType = fla::Layer::Type::Guide;
-        for (int frame : beats.frames)
-            if (auto* key = fla::timeline::insertKeyframe(*layer, frame, true))
+        for (const auto& marker : dialog->markers())
+            if (auto* key = fla::timeline::insertKeyframe(*layer, marker.frame, true); key && !marker.label.isEmpty())
             {
-                key->name = label.trimmed().toStdString();
+                key->name = marker.label.toStdString();
                 key->labelType = "name";
             }
-        _editContext.commandStack().push(std::make_unique<fla::AddLayerCommand>(scene, 0, layer, "Detect Beats"));
+        const int old = dialog->replaces() ? layerFor(dialog->label()) : -1;
+        auto& stack = _editContext.commandStack();
+        stack.beginMacro("Sound Markers");
+        if (old >= 0)
+            stack.push(std::make_unique<fla::RemoveLayerCommand>(scene, old, "Sound Markers"));
+        stack.push(std::make_unique<fla::AddLayerCommand>(scene, std::max(0, old), layer, "Sound Markers"));
+        stack.endMacro();
+        _timelineView->refreshFrames();
     });
+}
+
+void MainWindow::soundToKeys()
+{
+    auto* scene = editedTimeline();
+    auto* doc = _flaDocument ? _flaDocument->document : nullptr;
+    if (!scene || !doc || !_timelineAudio || !_player || doc->currentScene() != scene)
+        return modal::information(this, "Sound to Keys", "Open the scene containing the soundtrack.");
+    struct Place
+    {
+        fla::DOMElement* owner;
+        std::string stack;
+        /// Which of the stack; past its end for a Slider Control to add.
+        size_t index;
+        std::string setting;
+    };
+    std::vector<Place> places;
+    std::vector<SoundTarget> targets;
+    const int now = _player->currentFrame();
+    auto& engine = BehaviorLibrary::instance().engine();
+    const auto add = [&](fla::DOMElement* owner, const std::string& stack, const QString& name, int first, int last) {
+        const auto items = fla::behaviors::listOf(*owner, stack);
+        for (size_t i = 0; i < items.size(); ++i)
+        {
+            const std::string& type = items[i].type;
+            const auto* definition = stack == "phoenixBehaviors" ? engine.find(type) :
+                stack == "phoenixShapeOperators" ? fla::shapeops::find(type) :
+                stack == "phoenixTextAnimators" ? fla::textanim::find(type) : fla::compositing::find(type);
+            if (!definition)
+                continue;
+            for (const auto& spec : definition->params)
+            {
+                if (spec.type != "number" && spec.type != "angle" && spec.type != "percent")
+                    continue;
+                const double has = QString::fromStdString(items[i].valueAt(spec.name, now, std::to_string(spec.value))).toDouble();
+                SoundTarget to;
+                to.name = QString("%1 / %2. %3 / %4").arg(name).arg(i + 1).arg(text(definition->name), text(spec.label));
+                to.min = spec.min;
+                to.max = spec.max;
+                to.low = has;
+                // Twice as much, or a tenth of what it may be from nothing.
+                to.high = has != 0.0 ? has * 2.0 : std::min(100.0, spec.max / 10.0);
+                to.high = std::clamp(to.high, spec.min, spec.max);
+                if (to.high == to.low)
+                    to.low = std::clamp(has / 2.0, spec.min, spec.max);
+                to.first = first;
+                to.last = last;
+                targets.push_back(to);
+                places.push_back({owner, stack, i, spec.name});
+            }
+        }
+        if (stack == "phoenixBehaviors" && dynamic_cast<fla::SymbolInstance*>(owner))
+        {
+            SoundTarget to;
+            to.name = name + " / New Slider Control";
+            to.min = -10000;
+            to.max = 10000;
+            to.first = first;
+            to.last = last;
+            targets.push_back(to);
+            places.push_back({owner, stack, items.size(), "value"});
+        }
+    };
+    const auto& chosen = _selection.elements();
+    for (bool selected : {true, false})
+    {
+        for (auto* layer : scene->layers)
+        {
+            if (!layer || layer->isLocked())
+                continue;
+            auto* frame = fla::timeline::spanAt(*layer, now);
+            for (auto* element : frame ? frame->elements : std::vector<fla::Element*>())
+            {
+                if (!element || (selected && std::find(chosen.begin(), chosen.end(), element) == chosen.end()))
+                    continue;
+                QString name = text(layer->name);
+                if (const auto* instance = dynamic_cast<const fla::SymbolInstance*>(element))
+                    name += " / " + text(instance->name.empty() ? instance->libraryItemName : instance->name);
+                for (auto* stack : stacks)
+                    add(element, stack, name, frame->index, frame->index + std::max(frame->duration, 1) - 1);
+            }
+            if (!selected && fla::compositing::isAdjustment(*layer))
+                add(layer, fla::compositing::kAdjustments, text(layer->name), 0, lengthOf(*scene) - 1);
+        }
+        // With nothing selected, or nothing in it to key, everything here.
+        if (!targets.empty())
+            break;
+    }
+    if (targets.empty())
+        return modal::information(this, "Sound to Keys",
+            "There is nothing here to key. Put the playhead on a symbol instance, or on something with effects, "
+            "shape operators or letter animators.");
+    auto* dialog = new SoundKeysDialog(soundSources(*scene, _timelineAudio), targets, doc->frameRate, lengthOf(*scene), now, this);
+    modal::open(dialog, [=, this](int result) {
+        if (result != QDialog::Accepted || editedTimeline() != scene || dialog->target() < 0 || dialog->keys().empty())
+            return;
+        const Place& to = places[static_cast<size_t>(dialog->target())];
+        auto items = fla::behaviors::listOf(*to.owner, to.stack);
+        if (to.index >= items.size())
+        {
+            fla::behaviors::Applied slider;
+            slider.type = "slidercontrol";
+            slider.params["name"] = "Sound";
+            items.push_back(slider);
+        }
+        auto& params = items[to.index].params;
+        params.erase("@link." + to.setting);
+        std::string keyed;
+        for (const auto& [frame, value] : dialog->keys())
+            keyed += (keyed.empty() ? "@" : ";") + std::to_string(frame) + "=" +
+                QString::number(std::round(value * 1000.0) / 1000.0, 'g', 10).toStdString();
+        params[to.setting] = keyed;
+        const auto after = fla::behaviors::withList(*to.owner, to.stack, items);
+        using Attributes = std::remove_const_t<decltype(after)>;
+        _editContext.commandStack().push(std::make_unique<fla::SetPropertyCommand<Attributes>>(
+            to.owner->extraAttributes, to.owner->extraAttributes, after, "Sound to Keys"));
+        _editContext.commandStack().breakMergeChain();
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+        updateSelectionState();
+        statusBar()->showMessage(QString("Wrote %1 keys.").arg(dialog->keys().size()), 4000);
+    });
+}
+
+void MainWindow::snapKeyframesToMarkers()
+{
+    auto* timeline = editedTimeline();
+    if (!timeline || !_timelineView)
+        return;
+    std::vector<fla::Layer*> labeled;
+    for (auto* layer : timeline->layers)
+        if (layer && !labeledFrames(*layer).empty())
+            labeled.push_back(layer);
+    if (labeled.empty())
+        return modal::information(this, "Snap Keyframes to Markers",
+            "There are no frame labels here. Sound Markers makes them from a sound, or label frames by hand.");
+    // The frames selected, by layer; one frame alone is only where the
+    // playhead was put, and stands for its whole layer.
+    std::map<fla::Layer*, std::vector<std::pair<int, int>>> ranges;
+    const FrameSelection chosen = _timelineView->frameSelection();
+    const auto editable = [timeline](const fla::Layer* wanted) -> fla::Layer* {
+        for (auto* layer : timeline->layers)
+            if (layer == wanted && layer && !layer->isLocked())
+                return layer;
+        return nullptr;
+    };
+    const bool several = chosen.last > chosen.first || chosen.layers.size() > 1 || !chosen.cells.empty();
+    if (several)
+    {
+        for (const auto* each : chosen.layers)
+            if (auto* layer = editable(each))
+                ranges[layer].push_back({chosen.first, chosen.last});
+        for (const auto& [each, frame] : chosen.cells)
+            if (auto* layer = editable(each))
+                ranges[layer].push_back({frame, frame});
+    }
+    else
+    {
+        fla::Timeline* current = nullptr;
+        int index = 0;
+        if (_timelineView->currentLayer(current, index) && current == timeline && index >= 0 &&
+            index < static_cast<int>(timeline->layers.size()))
+            if (auto* layer = editable(timeline->layers[static_cast<size_t>(index)]))
+                ranges[layer].push_back({0, lengthOf(*timeline) - 1});
+    }
+    if (ranges.empty())
+        return modal::information(this, "Snap Keyframes to Markers", "Select frames on an unlocked layer first.");
+
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("Snap Keyframes to Markers");
+    auto* form = new QFormLayout(dialog);
+    auto* note = new QLabel(several ? QString("Moves the keyframes in the selected frames onto the nearest frame label.") :
+        QString("Moves the keyframes of %1 onto the nearest frame label.").arg(text(ranges.begin()->first->name)));
+    note->setWordWrap(true);
+    form->addRow(note);
+    auto* markers = new QComboBox;
+    for (const auto* layer : labeled)
+        markers->addItem(QString("%1 (%2)").arg(text(layer->name)).arg(labeledFrames(*layer).size()));
+    for (size_t i = 0; i < labeled.size(); ++i)
+        if (labeled[i]->layerType == fla::Layer::Type::Guide)
+        {
+            markers->setCurrentIndex(static_cast<int>(i));
+            break;
+        }
+    form->addRow("Labels on", markers);
+    auto* reach = new QSpinBox;
+    reach->setRange(1, 1000);
+    reach->setValue(3);
+    reach->setSuffix(" frames");
+    form->addRow("No further than", reach);
+    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    modal::open(dialog, [=, this](int result) {
+        if (result != QDialog::Accepted || editedTimeline() != timeline || markers->currentIndex() < 0)
+            return;
+        fla::Layer* from = labeled[static_cast<size_t>(markers->currentIndex())];
+        const std::vector<int> marks = labeledFrames(*from);
+        const int within = reach->value();
+        auto& stack = _editContext.commandStack();
+        int moved = 0;
+        stack.beginMacro("Snap Keyframes to Markers");
+        for (const auto& [layer, runs] : ranges)
+        {
+            if (layer == from)
+                continue;
+            auto count = std::make_shared<int>(0);
+            stack.push(std::make_unique<fla::EditFramesCommand>(std::vector<fla::Layer*>{layer}, "Snap Keyframes to Markers",
+                [layer = layer, runs = runs, marks, within, count](std::vector<fla::Frame*>&) {
+                    *count = 0;
+                    for (const auto& [first, last] : runs)
+                        *count += fla::audio::snapKeyframes(*layer, marks, first, last, within);
+                    if (*count)
+                        fla::timeline::fitMotionSpans(*layer);
+                }));
+            moved += *count;
+        }
+        stack.endMacro();
+        if (!moved)
+            stack.discardLast();
+        statusBar()->showMessage(moved ? QString("Moved %1 keyframe%2.").arg(moved).arg(moved == 1 ? "" : "s") :
+            QString("No keyframe to move is within %1 frames of a label.").arg(within), 4500);
+        _timelineView->refreshFrames();
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+    });
+}
+
+void MainWindow::fitFramesToSound()
+{
+    auto* doc = _flaDocument ? _flaDocument->document : nullptr;
+    fla::Timeline* timeline = nullptr;
+    int index = 0;
+    if (!doc || !_timelineAudio || !_timelineView || !_player || !_timelineView->currentLayer(timeline, index) || !timeline ||
+        index < 0 || index >= static_cast<int>(timeline->layers.size()))
+        return;
+    auto* layer = timeline->layers[static_cast<size_t>(index)];
+    auto* frame = layer && !layer->isLocked() ? fla::timeline::spanAt(*layer, _player->currentFrame()) : nullptr;
+    const size_t samples = _timelineAudio->lengthOf(frame);
+    if (!samples)
+    {
+        statusBar()->showMessage("Fit Frames to Sound: put the playhead on an unlocked layer's sound that does not loop.", 5000);
+        return;
+    }
+    const int needed = static_cast<int>(std::ceil(static_cast<double>(samples) * doc->frameRate / PcmBuffer::kRate - 1e-6));
+    const int more = needed - std::max(frame->duration, 1);
+    if (more <= 0)
+    {
+        statusBar()->showMessage(QString("The sound is %1 frames long and already fits.").arg(needed), 5000);
+        return;
+    }
+    const int end = frame->index + std::max(frame->duration, 1) - 1;
+    _editContext.commandStack().push(std::make_unique<fla::EditFramesCommand>(std::vector<fla::Layer*>{layer},
+        "Fit Frames to Sound", [layer, end, more](std::vector<fla::Frame*>&) {
+            fla::timeline::insertFrames(*layer, end, more);
+        }));
+    _editContext.commandStack().breakMergeChain();
+    _timelineView->refreshFrames();
+    statusBar()->showMessage(QString("Added %1 frames: the sound is %2 long.").arg(more).arg(needed), 4500);
 }
 
 void MainWindow::checkMotion()

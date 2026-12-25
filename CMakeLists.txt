@@ -245,6 +245,7 @@ set(HEADERS
     src/gui/lottie_export.h
     src/gui/movie_explorer.h
     src/gui/envelope_dialog.h
+    src/gui/sound_timing_dialogs.h
     src/gui/ease_curve_dialog.h
     src/gui/file_association.h
     src/gui/color_panel.h
@@ -592,6 +593,7 @@ set(SOURCES
     src/gui/lottie_export.cpp
     src/gui/movie_explorer.cpp
     src/gui/envelope_dialog.cpp
+    src/gui/sound_timing_dialogs.cpp
     src/gui/ease_curve_dialog.cpp
     src/gui/file_association.cpp
     src/gui/crash_dump.cpp

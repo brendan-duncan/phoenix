@@ -98,6 +98,7 @@ or run the program itself, with a name filter if you like:
 ```sh
 build/Release/phoenix_tests            # every test
 build/Release/phoenix_tests merge      # tests with "merge" in their name
+build/Release/phoenix_tests --part 1/4 # a quarter of them; run the parts side by side, each with its own TEMP
 ```
 
 Some tests read real documents when you point them at a folder of FLA files, and skip themselves otherwise:

@@ -135,6 +135,7 @@ if(PHOENIX_TESTS_HAVE_PARSER)
         test_extension_package.cpp
         test_behaviors.cpp
         test_behavior_groups.cpp
+        test_sound_timing.cpp
         test_layer_references.cpp
         test_parallel.cpp
         test_lzma.cpp

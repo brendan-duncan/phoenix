@@ -223,7 +223,20 @@ std::vector<TimelineAudio::Sounding> TimelineAudio::soundingAt(int frame, bool c
     return sounding;
 }
 
-std::vector<float> TimelineAudio::mixdown(int first, int last, bool events)
+size_t TimelineAudio::lengthOf(const fla::Frame* frame)
+{
+    FrameSound sound;
+    if (!frame || !soundSettings(*frame, sound) || sound.sync == "stop" || sound.loops <= 0)
+        return 0;
+    const std::shared_ptr<const PcmBuffer> pcm = buffer(sound.name);
+    if (!pcm)
+        return 0;
+    const size_t in = std::min(sound.in, pcm->frames());
+    const size_t out = sound.hasOut && sound.out > in ? std::min(sound.out, pcm->frames()) : pcm->frames();
+    return (out - in) * static_cast<size_t>(sound.loops);
+}
+
+std::vector<float> TimelineAudio::mixdown(int first, int last, bool events, const fla::Layer* only)
 {
     std::vector<float> mixed;
     const fla::Document* doc = _document ? _document->document : nullptr;
@@ -261,12 +274,12 @@ std::vector<float> TimelineAudio::mixdown(int first, int last, bool events)
     for (int frame = first; frame <= last; ++frame)
     {
         const size_t here = at(frame);
-        for (const Sounding& where : soundingAt(frame, true))
+        for (const Sounding& where : soundingAt(frame, !only))
         {
             const int local = where.frame;
             for (const fla::Layer* layer : where.timeline->layers)
             {
-                if (!layer || !layer->visible)
+                if (!layer || (only ? layer != only : !layer->visible))
                     continue;
                 for (const fla::Frame* key : layer->frames)
                 {

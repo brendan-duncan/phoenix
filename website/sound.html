@@ -109,6 +109,10 @@
 
 <p>To cut a stream sound in two, for example to slip the second half of a line a few frames later, put the playhead inside its span on its layer and choose <span class="menu-path">Modify &rsaquo; Timeline &rsaquo; Split Audio</span>. A new keyframe starts there, playing the sound from that point on with the same settings and envelope, and the first keyframe stops where the second begins.</p>
 
+<h3 id="fit-frames">Fit Frames to Sound</h3>
+
+<p>When a sound is cut short because its keyframe doesn't last long enough, put the playhead on it on its layer and choose <span class="menu-path">Modify &rsaquo; Timeline &rsaquo; Fit Frames to Sound</span>. The layer gets as many frames as the sound needs, with its trim and repeats counted.</p>
+
 <h2 id="hearing-sound">Hearing sound while you work</h2>
 
 <p>Press <kbd>Enter</kbd> or the play button to play the timeline with its sound. Drag the playhead to scrub: stream sounds play a frame's worth at each frame you pass, so you can find a word or a beat. Event and start sounds play only when playback reaches their keyframes, not while you scrub, and movie clips stay silent while you scrub.</p>
@@ -116,6 +120,46 @@
 <p>When you play the document in Phoenix, you hear the sounds on the scene's own timeline and those inside the movie clips on the stage, as each clip plays its own timeline. To hear only the scene's sounds, turn on <span class="menu-path">View &rsaquo; Mute Movie Clip Sounds</span>; Phoenix remembers the choice, and exports include movie clip sounds either way. Sounds inside graphic symbols and buttons stay silent while you animate, and sounds on hidden layers are left out of playback and exports.</p>
 
 <p>To work in silence, choose <span class="menu-path">View &rsaquo; Mute Sounds</span> (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>M</kbd>).</p>
+
+<h2 id="animate-to-sound">Animate to a sound</h2>
+
+<p>These commands work in the scene that holds the sound.</p>
+
+<h3 id="sound-markers">Mark the beats and the lines</h3>
+
+<p>Choose <span class="menu-path">Modify &rsaquo; Motion Graphics &rsaquo; Sound Markers...</span> to label the frames where something happens in the sound. The labels go on a guide layer of their own, so they never show in the finished movie.</p>
+
+<figure>
+  <img src="assets/shots/sound-markers-dialog.webp" alt="The Sound Markers dialog: a waveform with an orange marker at each hit, and below it the settings for what to mark, which sound, which frequencies, sensitivity, tempo and the frame label" width="702" height="544">
+  <figcaption>Fifteen hits found in a short piece of music, with its tempo.</figcaption>
+</figure>
+
+<ol class="steps">
+  <li>Under <strong>Mark</strong>, choose <strong>Sounds heard</strong> for each hit, <strong>Every beat</strong> or <strong>Every bar</strong> for a steady count, or <strong>Spoken lines</strong> for where each line of dialogue starts and stops.</li>
+  <li>If the scene has several sounds, choose one layer under <strong>Sound</strong>. <strong>Frequencies</strong> narrows it further: <strong>Low</strong> follows the kick and the bass, <strong>High</strong> the cymbals.</li>
+  <li>Move <strong>Sensitivity</strong> until the markers sit where you want them. Double-click the waveform to add a marker or take one away. The wheel zooms.</li>
+  <li>Click <strong>Play</strong> to hear the sound with a tick at each marker. Click the waveform to play from there.</li>
+  <li>Type the <strong>Frame label</strong> and click <strong>OK</strong>. Running the command again with the same label replaces the layer unless you turn that off.</li>
+</ol>
+
+<p>Phoenix estimates the tempo. If it is wrong, type the right one, or click <strong>Tap</strong> in time with the music, starting on the first beat of a bar while it plays. <strong>Move to the nearest beat</strong> tidies the hits onto that count.</p>
+
+<h3 id="snap-to-markers">Move keyframes onto the markers</h3>
+
+<p>Select frames on one or more layers, or one frame to use its whole layer, and choose <span class="menu-path">Modify &rsaquo; Motion Graphics &rsaquo; Snap Keyframes to Markers...</span>. Keyframes close enough to a label move onto it. The first keyframe, keyframes that hold a sound, and locked layers stay where they are. It works with any frame labels, not only the ones Sound Markers makes.</p>
+
+<h3 id="sound-to-keys">Turn loudness into keys</h3>
+
+<p><span class="menu-path">Modify &rsaquo; Motion Graphics &rsaquo; Sound to Keys...</span> keys a setting so it rises and falls with the sound. Select an object first, or put the playhead where it is.</p>
+
+<ul>
+  <li><strong>Key</strong> lists the numeric settings of the object's behaviors, effects, shape operators and letter animators. <strong>New Slider Control</strong> adds a slider named Sound, which any number of other settings can follow through <a href="behaviors.html">property links</a>.</li>
+  <li><strong>Values</strong> are what the setting is when it is silent and at its loudest.</li>
+  <li><strong>Rise over</strong> and <strong>Fall over</strong> smooth the movement. <strong>Ignore below</strong> keeps quiet sound from moving it.</li>
+  <li><strong>Simplify</strong> sets how closely the keys follow the sound. More of it leaves fewer keys to edit.</li>
+</ul>
+
+<p>The orange line shows what the keys will do. They cover the frames of the object's keyframe and replace the setting's own keys or link. Once written they are ordinary keys, and no longer follow the sound if it changes.</p>
 
 <h2 id="exporting-sound">Exporting sound</h2>
 

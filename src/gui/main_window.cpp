@@ -7947,7 +7947,12 @@ void MainWindow::setupMenus()
     rigging->addAction("Create Joint Patch...", this, &MainWindow::jointPatch);
     auto* graphics = modifyMenu->addMenu("Motion Graphics");
     graphics->addAction("Edit Property Keys...", this, &MainWindow::editStackKeys);
-    graphics->addAction("Detect Beats...", this, &MainWindow::detectBeats);
+    graphics->addAction("Sound Markers...", this, &MainWindow::soundMarkers)
+        ->setStatusTip("Label the frames where the sound has a hit, a beat, a bar or a spoken line");
+    graphics->addAction("Sound to Keys...", this, &MainWindow::soundToKeys)
+        ->setStatusTip("Key a setting to rise and fall with the sound");
+    graphics->addAction("Snap Keyframes to Markers...", this, &MainWindow::snapKeyframesToMarkers)
+        ->setStatusTip("Move keyframes onto the nearest frame label");
     graphics->addAction("Check Motion...", this, &MainWindow::checkMotion);
     auto* paths = modifyMenu->addMenu("Motion Path");
     paths->addAction("Space Keys by Distance", this, [this]() { editMotionPath(0); });
@@ -8079,6 +8084,9 @@ void MainWindow::setupMenus()
     QAction* splitAudioAction = modifyTimelineMenu->addAction("Split &Audio");
     splitAudioAction->setStatusTip("Cut the stream sound on the current layer at the playhead into two keyframes");
     connect(splitAudioAction, &QAction::triggered, this, &MainWindow::splitAudio);
+    QAction* fitSoundAction = modifyTimelineMenu->addAction("&Fit Frames to Sound");
+    fitSoundAction->setStatusTip("Make the keyframe at the playhead long enough for all of its sound");
+    connect(fitSoundAction, &QAction::triggered, this, &MainWindow::fitFramesToSound);
     addInbetweenMenus(modifyTimelineMenu, _framesMenu);
 
     // Modify > Shape.

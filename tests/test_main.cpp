@@ -40,13 +40,24 @@ int main(int argc, char** argv)
     _set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
 #endif
-    // An argument runs only the tests whose names contain it.
-    const char* filter = argc > 1 ? argv[1] : nullptr;
+    // An argument runs only the tests whose names contain it; --part 2/4
+    // every fourth from the second, so parts can run side by side (each
+    // with a TEMP folder of its own).
+    int part = 1;
+    int parts = 1;
+    const bool split = argc > 2 && !std::strcmp(argv[1], "--part") && std::sscanf(argv[2], "%d/%d", &part, &parts) == 2;
+    if (split && (parts < 1 || part < 1 || part > parts))
+    {
+        std::fprintf(stderr, "--part takes a part and how many there are, as in 2/4\n");
+        return 2;
+    }
+    const char* filter = !split && argc > 1 ? argv[1] : nullptr;
     int failed = 0;
     int run = 0;
+    int place = 0;
     for (const TestCase& test : registry())
     {
-        if (filter && !std::strstr(test.name, filter))
+        if (place++ % parts != part - 1 || (filter && !std::strstr(test.name, filter)))
             continue;
         ++run;
         const int before = TestRegistrar::failures;

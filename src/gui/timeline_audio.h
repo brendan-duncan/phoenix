@@ -15,6 +15,7 @@ class Player;
 namespace fla {
 class FLADocument;
 class Frame;
+class Layer;
 class Timeline;
 }
 
@@ -63,7 +64,14 @@ public:
     /// With \a events false, every event, start and stop sound is left out,
     /// the scene's and its movie clips', for a SWF that plays them as
     /// events (see SwfEventSounds): the streams alone.
-    std::vector<float> mixdown(int first, int last, bool events = true);
+    /// With \a only, that layer of the scene's sounds and no others, though
+    /// the layer be hidden.
+    std::vector<float> mixdown(int first, int last, bool events = true, const fla::Layer* only = nullptr);
+
+    /// How long the sound on \a frame plays, in 44.1 kHz samples, its trim
+    /// and its repeats counted; 0 when it has none, cannot be read, or loops
+    /// without end.
+    size_t lengthOf(const fla::Frame* frame);
 
 public slots:
     void onPlayingChanged(bool playing);

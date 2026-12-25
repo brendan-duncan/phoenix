@@ -31,7 +31,14 @@ struct Beats
     std::vector<int> frames;
     double bpm = 0;
 };
-Beats detectBeats(const Analysis& sound, double fps, double threshold = 1.5);
+/// Only the bands from \a firstBand to \a lastBand are listened to (-1 for
+/// the highest).
+Beats detectBeats(const Analysis& sound, double fps, double threshold = 1.5, int firstBand = 0, int lastBand = -1);
+
+/// How much louder each frame gets than the one before, over the bands from
+/// \a firstBand to \a lastBand: a drum's hit stands out in it. Empty for an
+/// analysis with nothing in it.
+std::vector<double> attacks(const Analysis& sound, int firstBand = 0, int lastBand = -1);
 
 /// Analyzes \a stereo (interleaved left and right samples at
 /// \a sampleRate) as \a frames frames at \a fps: \a bands bands spaced

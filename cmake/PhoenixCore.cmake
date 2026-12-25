@@ -133,6 +133,7 @@ set(PHOENIX_CORE_SOURCES
     edit/motion_blur.cpp
     edit/adjustment_effects.cpp
     edit/audio_analysis.cpp
+    edit/sound_timing.cpp
     edit/other_apps.cpp
     edit/timeline_edit.cpp
     edit/artist_edit.cpp

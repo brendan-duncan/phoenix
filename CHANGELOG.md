@@ -5,6 +5,10 @@ What changed in each release of Phoenix, newest first.
 ## 0.34.1 (Unreleased)
 
 - Groups in the Behaviors panel have a heading you can fold, rename, mute or turn off. Drag a heading to move the whole group, or drag behaviors in and out of it
+- [Sound Markers](https://phoenixanimate.com/sound.html#sound-markers) replaces Detect Beats. Mark hits, beats, bars or spoken lines on a waveform, pick the instrument by layer and frequency, fix the tempo by tapping, and hear a tick at each marker
+- Sound to Keys makes a setting rise and fall with the sound
+- Snap Keyframes to Markers moves keyframes onto the nearest frame label
+- Fit Frames to Sound gives a sound's keyframe enough frames to play all of it
 - Solo a behavior or group to see it on its own, and choose which channels it affects: position, rotation, scale, opacity, tint or frame
 - Drag behaviors, effects, shape operators and letter animators to change their order
 - Rename a layer and property links, joint patches, displacement maps and extra masks keep working

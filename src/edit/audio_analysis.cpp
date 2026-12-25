@@ -6,24 +6,36 @@
 
 namespace fla::audio {
 
-Beats detectBeats(const Analysis& sound, double fps, double threshold)
+std::vector<double> attacks(const Analysis& sound, int firstBand, int lastBand)
 {
-    Beats result;
-    if (sound.frames <= 0 || sound.bands <= 0 || sound.spectrum.size() / sound.bands < static_cast<size_t>(sound.frames)
-        || !std::isfinite(fps) || fps <= 0 || fps > 10000)
-        return result;
-    std::vector<double> flux(sound.frames), sum(sound.frames + 1);
+    if (sound.frames <= 0 || sound.bands <= 0 || sound.spectrum.size() / sound.bands < static_cast<size_t>(sound.frames))
+        return {};
+    const int first = std::clamp(firstBand, 0, sound.bands - 1);
+    const int last = lastBand < 0 ? sound.bands - 1 : std::clamp(lastBand, first, sound.bands - 1);
+    std::vector<double> flux(static_cast<size_t>(sound.frames));
     for (int i = 0; i < sound.frames; ++i)
-    {
-        for (int j = 0; j < sound.bands; ++j)
+        for (int j = first; j <= last; ++j)
         {
             const auto index = static_cast<size_t>(i) * sound.bands + j;
             const double rise = sound.spectrum[index] - (i ? sound.spectrum[index - sound.bands] : 0);
             if (rise > 0)
                 flux[i] += rise * rise;
         }
+    return flux;
+}
+
+Beats detectBeats(const Analysis& sound, double fps, double threshold, int firstBand, int lastBand)
+{
+    Beats result;
+    const std::vector<double> flux = attacks(sound, firstBand, lastBand);
+    if (flux.empty() || !std::isfinite(fps) || fps <= 0 || fps > 10000)
+        return result;
+    std::vector<double> sum(sound.frames + 1);
+    for (int i = 0; i < sound.frames; ++i)
         sum[i+1] = sum[i] + flux[i];
-    }
+    // Faint ones beside the loudest are another instrument's trace, unless
+    // asked for.
+    const double faint = std::max(0.001, *std::max_element(flux.begin(), flux.end()) * 0.08 * (threshold - 1.0));
     const int window = std::max(2, static_cast<int>(fps / 4));
     const int gap = std::max(1, static_cast<int>(std::round(fps * 0.18)));
     auto& beats = result.frames;
@@ -31,7 +43,7 @@ Beats detectBeats(const Analysis& sound, double fps, double threshold)
     {
         const int left = std::max(0, i - window), right = std::min(sound.frames, i + window + 1);
         const double mean = (sum[right] - sum[left]) / (right - left);
-        if (flux[i] < 0.001 || flux[i] <= mean * threshold || (i && flux[i] <= flux[i-1]) ||
+        if (flux[i] < faint || flux[i] <= mean * threshold || (i && flux[i] <= flux[i-1]) ||
             (i + 1 < sound.frames && flux[i] < flux[i+1]))
             continue;
         if (beats.empty() || i - beats.back() >= gap)
