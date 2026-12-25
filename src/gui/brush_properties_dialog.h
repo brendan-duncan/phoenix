@@ -51,6 +51,9 @@ public:
 signals:
     /// A setting was changed here; the Tool tab shows it.
     void changed();
+    /// Keep the brush as it is in My Brushes; \a name is the preset's
+    /// chosen, empty for none.
+    void addToMyBrushes(const QString& name);
 
 protected:
     void changeEvent(QEvent* event) override;

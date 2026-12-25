@@ -170,6 +170,12 @@ BrushPropertiesDialog::BrushPropertiesDialog(fla::DrawingStyle& style, const std
     _preview->setFixedSize(240, 80);
     _preview->setStyleSheet("background: white; border: 1px solid #888;");
     previewColumn->addWidget(_preview);
+    QPushButton* keep = new QPushButton("Add to My Brushes...", this);
+    keep->setToolTip("Keep the brush as it is now in the My Brushes panel, a click away");
+    connect(keep, &QPushButton::clicked, this, [this]() {
+        emit addToMyBrushes(_presets->currentItem() ? _presets->currentItem()->text() : QString());
+    });
+    previewColumn->addWidget(keep);
     previewColumn->addStretch(1);
     top->addLayout(previewColumn);
     layout->addLayout(top);

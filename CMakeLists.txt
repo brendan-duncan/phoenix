@@ -198,6 +198,7 @@ set(HEADERS
     src/gui/node_graph_style.h
     src/gui/node_graph_view.h
     src/gui/states_panel.h
+    src/gui/my_brushes_panel.h
     src/gui/states_view.h
     src/gui/node_search.h
     src/gui/claude_code_panel.h
@@ -415,6 +416,7 @@ set(HEADERS
     src/edit/drawing_style.h
     src/edit/brush_stroke.h
     src/edit/brush_presets.h
+    src/edit/my_brushes.h
     src/edit/shortcut_sets.h
     src/edit/publish_settings.h
     src/edit/canvas_document.h
@@ -547,6 +549,7 @@ set(SOURCES
     src/gui/node_graph_style.cpp
     src/gui/node_graph_view.cpp
     src/gui/states_panel.cpp
+    src/gui/my_brushes_panel.cpp
     src/gui/states_view.cpp
     src/gui/node_search.cpp
     src/gui/claude_code_panel.cpp

@@ -8,8 +8,8 @@
 // current layer's frames alone, to scrub, step, play and add a frame
 // without opening the timeline (a button on the frame row turns it off).
 // It is the web editor's layout for a phone too: there the menu bar is put
-// away into a menu button at the foot of the strip, with the Color,
-// Swatches and Library panels as sheets, a press held on the stage opens
+// away into a menu button at the foot of the strip, with the My Brushes,
+// Color, Swatches and Library panels as sheets, a press held on the stage opens
 // the pop-up palette, and a turned stage has a button to set it straight.
 // Animation is three ideas here: New
 // Frame draws the next drawing
@@ -945,7 +945,7 @@ void MainWindow::buildArtistBars()
     menuButton->setPopupMode(QToolButton::InstantPopup);
     QMenu* menu = new QMenu(menuButton);
     for (const auto& [dockName, title] : std::initializer_list<std::pair<const char*, const char*>>{
-             {"colorDock", "Color"}, {"swatchesDock", "Swatches"}, {"libraryDock", "Library"}})
+             {"myBrushesDock", "My Brushes"}, {"colorDock", "Color"}, {"swatchesDock", "Swatches"}, {"libraryDock", "Library"}})
         if (QDockWidget* dock = findChild<QDockWidget*>(dockName))
             menu->addAction(title, this, [this, dock]() { showArtistSheet(dock); });
     menu->addSeparator();

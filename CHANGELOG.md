@@ -4,6 +4,7 @@ What changed in each release of Phoenix, newest first.
 
 ## 0.33.1 (Unreleased)
 
+- Keep your favorite brushes in the new [My Brushes](https://phoenixanimate.com/drawing-tools.html#my-brushes) panel (Window menu). One click picks the tool and all its settings, and a brush can remember its own color
 - Long brush strokes keep up with the pen, with a texture, tapered ends or symmetry turned on, and land right away when you lift it
 - Straight brush and eraser strokes keep their full width and square corners when you lift the pen
 - The bitmap brush keeps up with the pen on long strokes and with symmetry on, on the desktop and in the web editor

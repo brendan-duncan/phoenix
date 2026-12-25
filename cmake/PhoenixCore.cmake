@@ -51,6 +51,7 @@ set(PHOENIX_CORE_SOURCES
     data/transform.cpp
     edit/asset_warp.cpp
     edit/brush_presets.cpp
+    edit/my_brushes.cpp
     edit/brush_stroke.cpp
     edit/bone_corrections.cpp
     edit/brush_texture.cpp

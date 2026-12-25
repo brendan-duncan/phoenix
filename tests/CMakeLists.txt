@@ -19,6 +19,7 @@ set(TEST_SOURCES
     test_main.cpp
     test_command_stack.cpp
     test_curve_fit.cpp
+    test_my_brushes.cpp
     test_edge_writer.cpp
     test_edit_context.cpp
     test_editable_path.cpp

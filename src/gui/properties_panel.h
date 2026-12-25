@@ -159,6 +159,8 @@ signals:
 
     /// Brush Properties was asked for, from a brush's Tool tab.
     void brushPropertiesRequested();
+    /// Open the My Brushes panel.
+    void myBrushesRequested();
 
     /// Something drawn was edited through the Object, Frame or Doc tab.
     void documentEdited();

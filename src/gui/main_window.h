@@ -33,15 +33,18 @@
 #include "text_tool.h"
 #include "selection_tool.h"
 #include "properties_panel.h"
+#include "brush_properties_dialog.h"
 #include "tool_icons.h"
 #include "../edit/edit_context.h"
 #include "../edit/selection.h"
 #include "../edit/drawing_style.h"
+#include "../edit/my_brushes.h"
 #include "../edit/swatches.h"
 #include "../edit/snapping.h"
 
 #include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include <QJsonObject>
@@ -836,7 +839,7 @@ private:
     std::unique_ptr<BrushTool> _classicBrushTool;
     std::unique_ptr<BrushTool> _inkBrushTool;
     /// Brush Properties, open beside the stage while it is shown.
-    QPointer<class BrushPropertiesDialog> _brushProperties;
+    QPointer<BrushPropertiesDialog> _brushProperties;
     /// Window > Render Queue, made when first asked for and kept.
     QPointer<class RenderQueue> _renderQueue;
     QPointer<class CommandPalette> _commandPalette;
@@ -845,6 +848,13 @@ private:
     /// edit or an undo that changes them draws the strokes again.
     const void* _paintBrushesShown = nullptr;
     void openBrushProperties();
+    void makeMyBrushesPanel();
+    void showMyBrushes();
+    /// The brush in hand, to keep in My Brushes; none when the tool is not
+    /// a brush. \a problem says why one cannot be kept.
+    std::optional<fla::mybrushes::Brush> brushInHand(QString* problem);
+    void paintWithMyBrush(const fla::mybrushes::Brush& brush);
+    BrushPropertiesDialog::Library brushBitmaps();
     std::unique_ptr<EraserTool> _eraserTool;
     std::unique_ptr<PaintBucketTool> _paintBucketTool;
     std::unique_ptr<InkBottleTool> _inkBottleTool;
@@ -1200,6 +1210,10 @@ private:
     /// Palettes: linked palettes.
     class PalettesPanel* _palettes = nullptr;
     QDockWidget* _palettesDock = nullptr;
+    /// My Brushes: the brushes kept at hand, of every kind.
+    class MyBrushesPanel* _myBrushes = nullptr;
+    QDockWidget* _myBrushesDock = nullptr;
+    fla::mybrushes::ColorHold _brushColors;
     /// JSFL scripts: the Commands menu and the Output panel.
     class ScriptRunner* _scripts = nullptr;
     /// The installed extensions' HTML panels.

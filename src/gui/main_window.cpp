@@ -78,6 +78,7 @@
 #include "function_curves_panel.h"
 #include "node_graph_panel.h"
 #include "states_panel.h"
+#include "my_brushes_panel.h"
 #include "../edit/palettes.h"
 #include "../edit/shape_recognition.h"
 #include <QButtonGroup>
@@ -2878,6 +2879,8 @@ void MainWindow::createPanels()
         addDockWidget(Qt::RightDockWidgetArea, _palettesDock);
         _palettesDock->hide();
     }
+    if (!_myBrushesDock)
+        makeMyBrushesPanel();
 
     // The X-sheet, a view of the exposures, closed until asked.
     if (!_xsheetDock)
@@ -2970,6 +2973,7 @@ void MainWindow::setupWindowMenu()
         {
             {"&Color", _colorDock, QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_F9), "Solid colors, gradients and bitmap fills for new art"},
             {"S&watches", _swatchesDock, QKeySequence(Qt::CTRL | Qt::Key_F9), "The document's saved colors"},
+            {"M&y Brushes", _myBrushesDock, QKeySequence(), "The brushes you keep at hand, of every kind: click one to paint with it"},
             {"&Align", _alignDock, QKeySequence(Qt::CTRL | Qt::Key_K), "Line objects up and space them out"},
             {"Tra&nsform", _transformDock, QKeySequence(Qt::CTRL | Qt::Key_T), "Scale, turn and skew by numbers"},
             {"&Info", _infoDock, QKeySequence(Qt::CTRL | Qt::Key_I), "The selection's size and place, and the color under the pointer"},
@@ -10614,6 +10618,27 @@ void MainWindow::openBrushProperties()
         list = fla::brushpresets::kInk;
     if (_brushProperties)
         _brushProperties->close();
+    _brushProperties = new BrushPropertiesDialog(_drawingStyle, list, brushBitmaps(), this);
+    _brushProperties->setAttribute(Qt::WA_DeleteOnClose);
+    connect(_brushProperties, &BrushPropertiesDialog::changed, this, [this]() {
+        // A preset can bring its own color, as the blue and red pencils do.
+        refreshStyleSwatches();
+        if (_propertiesPanel)
+            _propertiesPanel->refreshToolOptions();
+        if (_phoenixView)
+            _phoenixView->update();
+        if (_myBrushes)
+            _myBrushes->toolChanged();
+    });
+    connect(_brushProperties, &BrushPropertiesDialog::addToMyBrushes, this, [this](const QString& name) {
+        showMyBrushes();
+        _myBrushes->addCurrent(name);
+    });
+    _brushProperties->show();
+}
+
+BrushPropertiesDialog::Library MainWindow::brushBitmaps()
+{
     BrushPropertiesDialog::Library library;
     library.bitmapNames = [this]() {
         QStringList names;
@@ -10627,17 +10652,117 @@ void MainWindow::openBrushProperties()
     library.bitmapImage = [this](const QString& name) {
         return _phoenixView ? _phoenixView->libraryBitmap(name).toImage() : QImage();
     };
-    _brushProperties = new BrushPropertiesDialog(_drawingStyle, list, library, this);
-    _brushProperties->setAttribute(Qt::WA_DeleteOnClose);
-    connect(_brushProperties, &BrushPropertiesDialog::changed, this, [this]() {
-        // A preset can bring its own color, as the blue and red pencils do.
-        refreshStyleSwatches();
-        if (_propertiesPanel)
-            _propertiesPanel->refreshToolOptions();
-        if (_phoenixView)
-            _phoenixView->update();
+    return library;
+}
+
+void MainWindow::makeMyBrushesPanel()
+{
+    MyBrushesLinks links;
+    links.current = [this](QString* problem) { return brushInHand(problem); };
+    links.choose = [this](const fla::mybrushes::Brush& brush) { paintWithMyBrush(brush); };
+    links.paintPreview = [this](const std::string& guid, const QSize& size, const QColor& color) {
+        fla::PaintBrushDefinition definition;
+        const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+        return paintBrushNamed(document, guid, definition) ? paintBrushPreview(definition, size, color) : QPixmap();
+    };
+    links.properties = [this]() { openBrushProperties(); };
+    links.library = brushBitmaps();
+    _myBrushesDock = new QDockWidget("My Brushes", this);
+    _myBrushesDock->setObjectName("myBrushesDock");
+    _myBrushesDock->setAllowedAreas(Qt::AllDockWidgetAreas);
+    _myBrushes = new MyBrushesPanel(links, _myBrushesDock);
+    _myBrushesDock->setWidget(_myBrushes);
+    addDockWidget(Qt::RightDockWidgetArea, _myBrushesDock);
+    _myBrushesDock->hide();
+    // Opened the first time, it takes its share of the side rather than the
+    // least it can do with; after that, the size it was left at.
+    connect(_myBrushesDock, &QDockWidget::visibilityChanged, this, [this, sized = false](bool shown) mutable {
+        if (!shown || sized || _myBrushesDock->isFloating())
+            return;
+        sized = true;
+        if (_myBrushesDock->height() < 240)
+            QTimer::singleShot(0, this, [this]() { resizeDocks({_myBrushesDock}, {height() * 2 / 5}, Qt::Vertical); });
     });
-    _brushProperties->show();
+}
+
+void MainWindow::showMyBrushes()
+{
+    // In the Artist layout panels come up as sheets; the one up stays.
+    if (_artistLayout)
+    {
+        if (_artistSheet != _myBrushesDock || !_myBrushesDock->isVisible())
+            showArtistSheet(_myBrushesDock);
+        return;
+    }
+    _myBrushesDock->show();
+    _myBrushesDock->raise();
+}
+
+std::optional<fla::mybrushes::Brush> MainWindow::brushInHand(QString* problem)
+{
+    const Tool* tool = _phoenixView ? _phoenixView->activeTool() : nullptr;
+    if (!tool)
+        return std::nullopt;
+    if (tool == _brushTool.get())
+        return fla::mybrushes::current(_drawingStyle, fla::brushpresets::kFlow, std::string());
+    if (tool == _classicBrushTool.get())
+        return fla::mybrushes::current(_drawingStyle, fla::brushpresets::kNib, std::string());
+    if (tool == _inkBrushTool.get())
+        return fla::mybrushes::current(_drawingStyle, fla::brushpresets::kInk, std::string());
+    if (tool != _paintBrushTool.get())
+        return std::nullopt;
+    fla::mybrushes::Brush brush = fla::mybrushes::current(_drawingStyle, fla::mybrushes::kPaint, std::string());
+    if (!problem)
+        return brush;
+    fla::PaintBrushDefinition definition;
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    const fla::StrokeLook& look = _drawingStyle.strokeLook;
+    if (look.kind != fla::StrokeStyle::Style::PaintBrush || brush.guid.empty() ||
+        !paintBrushNamed(document, brush.guid, definition))
+    {
+        *problem = look.brush.empty()
+            ? "Choose an art or pattern brush for the Paint Brush first, under Brush on the Tool tab."
+            : "A symbol used as a brush stays with its document, so it can't be kept in My Brushes.";
+        return std::nullopt;
+    }
+    // Kept in the library too, for documents that do not have it.
+    BrushLibraryStore::shared().add({definition});
+    brush.name = definition.name;
+    return brush;
+}
+
+void MainWindow::paintWithMyBrush(const fla::mybrushes::Brush& brush)
+{
+    if (!_phoenixView)
+        return;
+    const bool paint = brush.tool == fla::mybrushes::kPaint;
+    fla::PaintBrushDefinition definition;
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    if (paint && !paintBrushNamed(document, brush.guid, definition))
+    {
+        statusBar()->showMessage(QString("The Brush Library no longer has the brush %1 paints with.")
+            .arg(QString::fromStdString(brush.name)), 6000);
+        return;
+    }
+    // The color first: a pencil makes a gradient fill a plain one, and the
+    // fill given back is the one from before.
+    _brushColors.apply(brush, _drawingStyle);
+    fla::mybrushes::apply(brush, _drawingStyle);
+    if (paint)
+        drawWithPaintBrush(definition);
+    else
+        chooseTool(brush.tool == fla::brushpresets::kNib ? static_cast<Tool*>(_classicBrushTool.get())
+                : brush.tool == fla::brushpresets::kInk  ? static_cast<Tool*>(_inkBrushTool.get())
+                                                         : static_cast<Tool*>(_brushTool.get()));
+    refreshStyleSwatches();
+    if (_colorPanel)
+        _colorPanel->refresh();
+    if (_propertiesPanel)
+    {
+        _propertiesPanel->refreshToolOptions();
+        _propertiesPanel->refresh();
+    }
+    _phoenixView->update();
 }
 
 namespace {
@@ -13423,6 +13548,7 @@ void MainWindow::setupPropertiesPanel()
     // The Tool tab writes into the drawing style itself; these are the side
     // effects the window has to carry out.
     connect(_propertiesPanel, &PropertiesPanel::brushPropertiesRequested, this, &MainWindow::openBrushProperties);
+    connect(_propertiesPanel, &PropertiesPanel::myBrushesRequested, this, &MainWindow::showMyBrushes);
     connect(_propertiesPanel, &PropertiesPanel::toolSettingChanged, this, [this](const QString& key) {
         if (key == "fillColor" || key == "strokeColor")
         {
@@ -13490,6 +13616,8 @@ void MainWindow::setupPropertiesPanel()
     connect(_phoenixView, &PhoenixView::activeToolChanged, this, [this](Tool* tool) {
         _propertiesPanel->setActiveTool(tool, iconForTool(tool));
         _propertiesPanel->setTab(PropertiesPanel::Tab::Tool);
+        if (_myBrushes)
+            _myBrushes->toolChanged();
     });
 
     // The frame shown and the current layer decide what the Frame tab shows.

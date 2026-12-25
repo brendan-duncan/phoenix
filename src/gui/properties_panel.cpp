@@ -1174,6 +1174,11 @@ void PropertiesPanel::buildToolTab()
     brushProperties->setToolTip("Presets, tip shapes, dynamics, the bitmap brush and textures");
     connect(brushProperties, &QPushButton::clicked, this, &PropertiesPanel::brushPropertiesRequested);
     addOption(QString(), brushProperties, {IconTool::FluidBrush, IconTool::Brush, IconTool::InkBrush});
+    QPushButton* myBrushes = new QPushButton("My Brushes", this);
+    myBrushes->setObjectName("myBrushesOpen");
+    myBrushes->setToolTip("The panel of brushes you keep at hand: click one to paint with it");
+    connect(myBrushes, &QPushButton::clicked, this, &PropertiesPanel::myBrushesRequested);
+    addOption(QString(), myBrushes, {IconTool::FluidBrush, IconTool::Brush, IconTool::InkBrush, IconTool::PaintBrush});
 
     // Textured brushes: the grain the paint takes on.
     QComboBox* texture = textureChoice(style.brushTexture);
