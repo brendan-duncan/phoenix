@@ -13,6 +13,7 @@ What changed in each release of Phoenix, newest first.
 - Mute or solo a sound layer from the speaker beside its name, and right-click the layer to set its volume. Exports use the volume and mute
 - New behaviors: [Collide with Drawing](https://phoenixanimate.com/behaviors.html) drops, bounces and rolls things on lines you draw, moving ones included, and Chain hangs links that swing in the wind
 - Particles can follow your own size, opacity and color curves, burst when they die or land, and draw as ribbons. New presets: Fireworks, Rain, Campfire and Hanging Chain
+- Scrolling the Behaviors panel no longer changes the sliders and lists the pointer passes over
 - Bake Path turns an instance's behaviors into a motion tween with a path you can edit
 - Behaviors on an instance in a motion tween now see the tween's motion, and baking them keeps it
 - Sound to Keys makes a setting rise and fall with the sound

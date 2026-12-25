@@ -417,6 +417,16 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                     modifiers);
             pump(60);
         }
+        else if (step == "wheel" && first.startsWith("widget:"))
+        {
+            const TutorialTarget target = tutorials::resolve(window, first, true);
+            if (!target.widget)
+                return fail(target.problem.isEmpty() ? QString("wheel over what?") : target.problem);
+            const QPointF at = QRectF(target.widget->rect()).center();
+            QWheelEvent wheel(at, target.widget->mapToGlobal(at), {}, QPoint(0, 120 * words.value(2, "-1").toInt()),
+                Qt::NoButton, {}, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(target.widget, &wheel);
+        }
         else if (step == "wheel")
         {
             if (!view || !held)

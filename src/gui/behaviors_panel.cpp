@@ -57,6 +57,7 @@
 #include <QPushButton>
 #include <QRandomGenerator>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSlider>
 #include <QSpinBox>
 #include <QTimer>
@@ -1117,6 +1118,20 @@ void BehaviorsPanel::refresh()
     fillSettings();
 }
 
+bool BehaviorsPanel::eventFilter(QObject* watched, QEvent* event)
+{
+    if (event->type() != QEvent::Wheel)
+        return QWidget::eventFilter(watched, event);
+    for (QWidget* up = _settings; up; up = up->parentWidget())
+        if (auto* area = qobject_cast<QScrollArea*>(up))
+        {
+            QCoreApplication::sendEvent(area->verticalScrollBar(), event);
+            break;
+        }
+    event->accept();
+    return true;
+}
+
 void BehaviorsPanel::fillSettings()
 {
     while (QLayoutItem* item = _form->count() > 0 ? _form->takeAt(0) : nullptr)
@@ -1302,6 +1317,9 @@ void BehaviorsPanel::fillSettings()
             line->setContentsMargins(0, 0, 0, 0);
             line->addWidget(control, 1);
             line->addWidget(key);
+            for (QWidget* each : holder->findChildren<QWidget*>())
+                if (qobject_cast<QSlider*>(each) || qobject_cast<QComboBox*>(each))
+                    each->installEventFilter(this);
             _form->addRow(label, holder);
         };
         if (spec.type == "seed")
@@ -1529,6 +1547,7 @@ void BehaviorsPanel::fillSettings()
             QSlider* slider = new QSlider(Qt::Horizontal, holder);
             slider->setRange(0, std::max(1, steps));
             slider->setMinimumWidth(60);
+            slider->setObjectName("settingSlider_" + QString::fromStdString(name));
             HotDoubleSpinBox* box = new HotDoubleSpinBox(holder);
             const int decimals = step >= 1.0 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
             box->setDecimals(decimals);

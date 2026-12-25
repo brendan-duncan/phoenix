@@ -23,6 +23,9 @@ namespace commands {
 ///                                  (or to a pop-up, when one is open)
 ///   hover widget:<name>@x,y        the pointer over that point of the
 ///                                  widget, no button down
+///   wheel widget:<name> <notches>  the wheel over the widget's middle, away
+///                                  from the user for positive; wheel <notches>
+///                                  turns it during a held stroke
 ///   menu <Modify>Deformer>...>     a menu command
 ///   target <spec>                  clicks a lesson target (frame:Arm:12,
 ///                                  layer:Tail, widget:..., menu:...);

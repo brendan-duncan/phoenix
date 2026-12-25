@@ -79,6 +79,11 @@ public:
     /// Shows the selection's behaviors again.
     void refresh();
 
+protected:
+    /// The wheel over a slider or a list scrolls the settings, rather than
+    /// changing what the pointer happens to pass over.
+    bool eventFilter(QObject* watched, QEvent* event) override;
+
 private:
     /// The first selected instance's list, which the panel shows.
     std::vector<fla::behaviors::Applied> shown() const;
