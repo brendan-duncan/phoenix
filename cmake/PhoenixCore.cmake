@@ -86,6 +86,7 @@ set(PHOENIX_CORE_SOURCES
     edit/guide_path.cpp
     edit/image_blur.cpp
     edit/layer_commands.cpp
+    edit/layer_references.cpp
     edit/layer_effects.cpp
     edit/library_commands.cpp
     edit/library_media.cpp
@@ -123,6 +124,7 @@ set(PHOENIX_CORE_SOURCES
     edit/text_style.cpp
     edit/three_d.cpp
     edit/behaviors.cpp
+    edit/behavior_groups.cpp
     edit/property_links.cpp
     edit/shape_operators.cpp
     edit/text_animators.cpp

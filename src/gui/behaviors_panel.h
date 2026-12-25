@@ -1,16 +1,21 @@
 #pragma once
 
+#include "../edit/behavior_groups.h"
 #include "../edit/behaviors.h"
 
 #include <QStringList>
 #include <QWidget>
 
 #include <functional>
+#include <set>
+#include <string>
 #include <vector>
 
 class QFormLayout;
 class QLabel;
 class QListWidget;
+class QListWidgetItem;
+class StackList;
 class QToolButton;
 
 namespace fla {
@@ -93,6 +98,20 @@ private:
     const char* attribute() const;
     const fla::behaviors::Definition* definitionOf(const std::string& id) const;
     void fillSettings();
+    /// The line picked, or null; and the behavior picked (its place in the
+    /// list), or -1 when nothing or a group's heading is.
+    const fla::behaviors::GroupRow* currentLine() const;
+    int currentEntry() const;
+    /// Picks the behavior in place \a index, unfolding the group it is in,
+    /// or the heading over it.
+    void pick(size_t index, bool heading = false);
+    void fold(int row);
+    /// The settings of the group picked: its name and its mute switch.
+    void fillGroup(const fla::behaviors::GroupRow& group);
+    /// Changes the line picked in each selected element's list whose groups
+    /// are laid out the same there, then picks what \a change returns.
+    void moveLine(const std::string& name, int row,
+        const std::function<size_t(std::vector<fla::behaviors::Applied>&)>& change);
     /// Changes each selected instance's list with \a change, as one step
     /// named \a name; \a merge folds a run of the same change together.
     void edit(const std::string& name, const std::function<void(std::vector<fla::behaviors::Applied>&)>& change,
@@ -120,7 +139,10 @@ private:
     QToolButton* _behaviorsSide;
     QToolButton* _effectsSide;
     bool _effectsShown = false;
-    QListWidget* _list;
+    StackList* _list;
+    /// What each line of the list stands for, and the groups folded.
+    std::vector<fla::behaviors::GroupRow> _rows;
+    std::set<std::string> _folded;
     QToolButton* _add;
     QToolButton* _up;
     QToolButton* _down;

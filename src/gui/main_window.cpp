@@ -125,6 +125,7 @@
 #include "../edit/swatches.h"
 #include "swap_symbol_dialog.h"
 #include "../edit/layer_commands.h"
+#include "../edit/layer_references.h"
 #include "../edit/library_media.h"
 #include "../edit/node_graph.h"
 #include "../data/bitmap_decoder.h"
@@ -7103,6 +7104,17 @@ void MainWindow::layerClipboard(int action)
     // Copies of the layers go in above layer index, in its folder.
     const auto insert = [&](const std::vector<const fla::Layer*>& source, int index, const char* name, bool renamed) {
         std::vector<fla::Layer*> copies = fla::layers::cloneLayers(source, *timeline);
+        std::vector<std::string> names;
+        for (fla::Layer* copy : copies)
+        {
+            names.push_back(copy->name);
+            if (renamed && !copy->parentLayer)
+            {
+                copy->name += " copy";
+                copy->autoNamed = false;
+            }
+        }
+        fla::layers::untangleCopies(copies, names, *timeline);
         fla::Layer* folder = nullptr;
         if (index >= 0 && index < static_cast<int>(timeline->layers.size()))
         {
@@ -7114,14 +7126,8 @@ void MainWindow::layerClipboard(int action)
         stack.beginMacro(name);
         for (size_t i = 0; i < copies.size(); ++i)
         {
-            const bool top = !copies[i]->parentLayer;
-            if (top)
+            if (!copies[i]->parentLayer)
                 copies[i]->parentLayer = folder;
-            if (renamed && top)
-            {
-                copies[i]->name += " copy";
-                copies[i]->autoNamed = false;
-            }
             stack.push(fla::CommandPtr(new fla::AddLayerCommand(timeline, std::max(0, index) + static_cast<int>(i), copies[i], name)));
         }
         stack.endMacro();
@@ -7184,8 +7190,15 @@ void MainWindow::editLayers(fla::Timeline* timeline, const fla::LayerSnapshot& a
     if (!timeline)
         return;
     fla::CommandStack& stack = _editContext.commandStack();
-    stack.push(fla::CommandPtr(new fla::LayerEditCommand(timeline, fla::snapshotLayers(*timeline), after,
-        name.toStdString())));
+    const fla::LayerSnapshot before = fla::snapshotLayers(*timeline);
+    stack.beginMacro(name.toStdString());
+    stack.push(fla::CommandPtr(new fla::LayerEditCommand(timeline, before, after, name.toStdString())));
+    // Links, joint patches, masks and the node graph follow a new name.
+    for (const fla::LayerState& state : before)
+        for (fla::CommandPtr& command :
+            fla::layers::followRename(*timeline, *state.layer, state.name, state.layer->name))
+            stack.push(std::move(command));
+    stack.endMacro();
     stack.breakMergeChain();
     _timelineView->refresh();
     if (_phoenixView)
@@ -7207,39 +7220,11 @@ void MainWindow::renameLayer(const fla::Timeline* timeline, int layerIndex, cons
     if (after == layer->name)
         return;
 
-    const std::string before = layer->name;
-    // A typed name stops being automatic, so it is never renumbered.
     fla::CommandStack& stack = _editContext.commandStack();
     stack.beginMacro("Rename Layer");
-    stack.push(fla::CommandPtr(new fla::SetPropertyCommand<std::string>(layer->name, layer->name, after, "Rename Layer")));
-    stack.push(fla::CommandPtr(new fla::SetPropertyCommand<bool>(layer->autoNamed, layer->autoNamed, false, "Rename Layer")));
-    // The timeline's node graph follows the layer by its new name.
-    auto* owner = const_cast<fla::Timeline*>(timeline);
-    const std::vector<std::pair<std::string, std::string>> graphAfter = fla::nodegraph::withLayerRenamed(*owner, before, after);
-    if (graphAfter != owner->extraAttributes)
-        stack.push(fla::CommandPtr(new fla::SetPropertyCommand<std::vector<std::pair<std::string, std::string>>>(
-            owner->extraAttributes, owner->extraAttributes, graphAfter, "Rename Layer")));
-    // Layers also masked by a renamed mask layer follow it to its new name.
-    if (layer->layerType == fla::Layer::Type::Mask)
-        for (fla::Layer* other : timeline->layers)
-        {
-            if (!other)
-                continue;
-            std::vector<fla::compositing::MoreMask> more = fla::compositing::moreMasksOf(*other);
-            bool named = false;
-            for (fla::compositing::MoreMask& each : more)
-                if (each.layer == before)
-                {
-                    each.layer = after;
-                    named = true;
-                }
-            if (named)
-            {
-                using Attributes = std::vector<std::pair<std::string, std::string>>;
-                stack.push(fla::CommandPtr(new fla::SetPropertyCommand<Attributes>(other->extraAttributes, other->extraAttributes,
-                    fla::compositing::withMoreMasks(*other, more), "Rename Layer")));
-            }
-        }
+    // Links, joint patches, masks and the node graph follow the new name.
+    for (fla::CommandPtr& command : fla::layers::renameCommands(*const_cast<fla::Timeline*>(timeline), *layer, after))
+        stack.push(std::move(command));
     stack.endMacro();
     stack.breakMergeChain();
     _timelineView->refresh();

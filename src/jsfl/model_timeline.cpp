@@ -14,6 +14,7 @@
 #include "../edit/command_stack.h"
 #include "../edit/frame_bake.h"
 #include "../edit/layer_commands.h"
+#include "../edit/layer_references.h"
 #include "../edit/node_graph.h"
 #include "../edit/property_command.h"
 #include "../edit/selection.h"
@@ -900,16 +901,11 @@ const ClassInfo& Layer::classInfo() const
                     state.name = v.toString();
                     state.autoNamed = false;
                 });
-                // The timeline's node graph follows the layer by its new name.
+                // Links, joint patches, masks and the node graph follow it.
                 if (fla::Timeline* timeline = timelineOf(l.get()))
-                {
-                    using Attributes = std::vector<std::pair<std::string, std::string>>;
-                    const Attributes after = fla::nodegraph::withLayerRenamed(*timeline, before, l.get().name);
-                    if (after != timeline->extraAttributes)
-                        l.push(fla::CommandPtr(new fla::SetPropertyCommand<Attributes>(timeline->extraAttributes,
-                                   timeline->extraAttributes, after, "Rename Layer")),
-                            false);
-                }
+                    for (fla::CommandPtr& command :
+                        fla::layers::followRename(*timeline, l.get(), before, l.get().name))
+                        l.push(std::move(command), false);
             });
         def.prop("layerType",
             [](Layer& l) {

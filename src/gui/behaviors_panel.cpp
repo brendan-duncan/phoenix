@@ -45,7 +45,11 @@
 #include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
+#include <QKeyEvent>
+#include <QDropEvent>
 #include <QListWidget>
+#include <QMouseEvent>
+#include <QStyledItemDelegate>
 #include <QMenu>
 #include <QPushButton>
 #include <QRandomGenerator>
@@ -543,6 +547,132 @@ QString missingLine(const fla::DOMElement* text, int frame)
 
 } // namespace
 
+/// A heading's arrow, right when folded and down when open, in the text's
+/// color; the same where the row is selected.
+QIcon foldArrow(bool folded, const QColor& color, qreal ratio)
+{
+    QPixmap picture(QSize(12, 12) * ratio);
+    picture.setDevicePixelRatio(ratio);
+    picture.fill(Qt::transparent);
+    QPainter painter(&picture);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(color);
+    painter.translate(6, 6);
+    if (folded)
+        painter.rotate(-90);
+    painter.drawPolygon(QPolygonF({QPointF(-4, -2), QPointF(4, -2), QPointF(0, 3)}));
+    painter.end();
+    QIcon icon(picture);
+    icon.addPixmap(picture, QIcon::Selected);
+    return icon;
+}
+
+/// The stack's list: rows in a group sit a step in from its heading, a
+/// heading's arrow folds it, and what is dragged is left to the panel,
+/// which keeps the stack the list shows.
+class StackList : public QListWidget
+{
+public:
+    static constexpr int kInside = Qt::UserRole + 1;
+
+    std::function<void(int row)> foldAsked;
+    std::function<bool(int row)> isHeading;
+    std::function<void(int from, int onto, bool below)> dropped;
+
+    explicit StackList(QWidget* parent)
+        : QListWidget(parent)
+    {
+        setDragDropMode(QAbstractItemView::InternalMove);
+        setDefaultDropAction(Qt::MoveAction);
+        setItemDelegate(new Inset(this));
+    }
+
+protected:
+    void mousePressEvent(QMouseEvent* event) override
+    {
+        const QModelIndex index = indexAt(event->position().toPoint());
+        if (event->button() == Qt::LeftButton && index.isValid() && isHeading(index.row()))
+        {
+            QStyleOptionViewItem option;
+            initViewItemOption(&option);
+            option.rect = visualRect(index);
+            option.features = QStyleOptionViewItem::HasCheckIndicator | QStyleOptionViewItem::HasDecoration;
+            const QRect arrow = style()->subElementRect(QStyle::SE_ItemViewItemDecoration, &option, this);
+            if (arrow.adjusted(-2, -4, 2, 4).contains(event->position().toPoint()))
+            {
+                foldAsked(index.row());
+                event->accept();
+                return;
+            }
+        }
+        QListWidget::mousePressEvent(event);
+    }
+
+    void mouseDoubleClickEvent(QMouseEvent* event) override
+    {
+        const QModelIndex index = indexAt(event->position().toPoint());
+        if (index.isValid() && isHeading(index.row()))
+            return mousePressEvent(event);
+        QListWidget::mouseDoubleClickEvent(event);
+    }
+
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if ((event->key() == Qt::Key_Left || event->key() == Qt::Key_Right) && isHeading(currentRow()))
+        {
+            // Left folds and Right unfolds: nothing when it is that way.
+            const bool folded = currentRow() + 1 >= count() || !item(currentRow() + 1)->data(kInside).toBool();
+            if (folded == (event->key() == Qt::Key_Right))
+                foldAsked(currentRow());
+            return;
+        }
+        QListWidget::keyPressEvent(event);
+    }
+
+    void dropEvent(QDropEvent* event) override
+    {
+        if (event->source() != this)
+            return event->ignore();
+        const QModelIndex onto = indexAt(event->position().toPoint());
+        const bool below = onto.isValid() && event->position().y() > visualRect(onto).center().y();
+        const int from = currentRow();
+        const int row = onto.isValid() ? onto.row() : -1;
+        // Nothing for the view to take away: the panel lists the stack anew
+        // once the drag is over.
+        event->setDropAction(Qt::IgnoreAction);
+        event->accept();
+        stopAutoScroll();
+        setState(NoState);
+        viewport()->update();
+        QTimer::singleShot(0, this, [this, from, row, below]() { dropped(from, row, below); });
+    }
+
+private:
+    class Inset : public QStyledItemDelegate
+    {
+    public:
+        using QStyledItemDelegate::QStyledItemDelegate;
+        void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
+        {
+            QStyledItemDelegate::paint(painter, inset(option, index), index);
+        }
+        bool editorEvent(QEvent* event, QAbstractItemModel* model, const QStyleOptionViewItem& option,
+            const QModelIndex& index) override
+        {
+            return QStyledItemDelegate::editorEvent(event, model, inset(option, index), index);
+        }
+
+    private:
+        static QStyleOptionViewItem inset(QStyleOptionViewItem option, const QModelIndex& index)
+        {
+            if (index.data(kInside).toBool())
+                option.rect.setLeft(option.rect.left() + 20);
+            return option;
+        }
+    };
+};
+
 BehaviorsPanel::BehaviorsPanel(BehaviorsLinks links, QWidget* parent)
     : QWidget(parent)
     , _links(std::move(links))
@@ -582,9 +712,25 @@ BehaviorsPanel::BehaviorsPanel(BehaviorsLinks links, QWidget* parent)
         refresh();
     });
 
-    _list = new QListWidget(this);
-    _list->setMaximumHeight(130);
-    _list->setToolTip("The behaviors on the selection, applied top to bottom; the box turns one on or off");
+    _list = new StackList(this);
+    _list->setObjectName("behaviorsList");
+    _list->setIconSize(QSize(12, 12));
+    _list->setMaximumHeight(160);
+    _list->setToolTip("The behaviors on the selection, applied top to bottom. The box turns one on or off. Drag to "
+                      "change the order, or into a group. A group drags as one, and its arrow folds it");
+    _list->foldAsked = [this](int row) { fold(row); };
+    _list->isHeading = [this](int row) {
+        return row >= 0 && row < static_cast<int>(_rows.size()) && _rows[static_cast<size_t>(row)].heading;
+    };
+    _list->dropped = [this](int from, int onto, bool below) {
+        if (from < 0 || from >= static_cast<int>(_rows.size()))
+            return;
+        const fla::behaviors::GroupRow moved = _rows[static_cast<size_t>(from)];
+        const fla::behaviors::GroupPlace place = fla::behaviors::placeAt(_rows, onto, below);
+        moveLine("Reorder Behaviors", from, [moved, place](std::vector<fla::behaviors::Applied>& list) {
+            return fla::behaviors::moveTo(list, moved, place);
+        });
+    };
 
     _add = new QToolButton(this);
     _add->setObjectName("behaviorsAdd");
@@ -619,7 +765,7 @@ BehaviorsPanel::BehaviorsPanel(BehaviorsLinks links, QWidget* parent)
                         list.insert(list.end(), animators.begin(), animators.end());
                     });
                     refresh();
-                    _list->setCurrentRow(_list->count() - 1);
+                    pick(shown().size() - 1);
                 });
             }
         }
@@ -712,11 +858,19 @@ BehaviorsPanel::BehaviorsPanel(BehaviorsLinks links, QWidget* parent)
         if (_refreshing)
             return;
         const int row = _list->row(item);
+        if (row < 0 || row >= static_cast<int>(_rows.size()))
+            return;
+        // A heading's box turns all of its group on or off.
+        const fla::behaviors::GroupRow line = _rows[static_cast<size_t>(row)];
         const bool on = item->checkState() == Qt::Checked;
-        edit(on ? "Turn Behavior On" : "Turn Behavior Off", [row, on](std::vector<fla::behaviors::Applied>& list) {
-            if (row >= 0 && row < static_cast<int>(list.size()))
-                list[static_cast<size_t>(row)].enabled = on;
+        edit(on ? "Turn Behavior On" : "Turn Behavior Off", [line, on](std::vector<fla::behaviors::Applied>& list) {
+            for (size_t i = line.first; i < line.first + line.count && i < list.size(); ++i)
+                if (!line.heading || fla::behaviors::groupOf(list[i]) == line.group)
+                    list[i].enabled = on;
         });
+        // The heading's box shows what its behaviors' boxes add up to.
+        if (!line.group.empty())
+            QTimer::singleShot(0, this, [this]() { refresh(); });
     });
     connect(&BehaviorLibrary::instance(), &BehaviorLibrary::changed, this, &BehaviorsPanel::refresh);
     refresh();
@@ -832,7 +986,11 @@ void BehaviorsPanel::refresh()
     const bool texts = mode() == Mode::Texts;
     const bool adjusting = mode() == Mode::Adjustments;
     const bool effects = mode() == Mode::InstanceEffects;
-    const int keep = _list->currentRow();
+    const fla::behaviors::GroupRow* line = currentLine();
+    const size_t keep = line ? line->first : 0;
+    const bool keepHeading = line && line->heading;
+    const std::vector<fla::behaviors::Applied> list = shown();
+    _rows = fla::behaviors::groupRows(list, _folded);
     _list->clear();
     _add->setText(shapes ? "Add Operator" : texts ? "Add Animator" : adjusting || effects ? "Add Effect" : "Add Behavior");
     // The two sides show while instances are selected.
@@ -863,25 +1021,42 @@ void BehaviorsPanel::refresh()
                            .arg(QString::fromStdString(static_cast<fla::SymbolInstance*>(selected.front())->libraryItemName)));
     else
         _what->setText(QString("Behaviors of %1 instances (shown: the first one's)").arg(selected.size()));
-    for (const fla::behaviors::Applied& applied : shown())
+    for (const fla::behaviors::GroupRow& row : _rows)
     {
+        const fla::behaviors::Applied& applied = list[row.first];
+        if (row.heading)
+        {
+            QListWidgetItem* item = new QListWidgetItem(QString("%1 (%2)").arg(QString::fromStdString(row.group)).arg(row.count), _list);
+            if (applied.number("@mute", 0))
+                item->setText("[Muted] " + item->text());
+            item->setIcon(foldArrow(row.folded, palette().color(QPalette::Text), devicePixelRatioF()));
+            QFont bold = item->font();
+            bold.setBold(true);
+            item->setFont(bold);
+            size_t on = 0;
+            for (size_t i = row.first; i < row.first + row.count; ++i)
+                on += list[i].enabled ? 1 : 0;
+            item->setFlags((item->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsDropEnabled);
+            item->setCheckState(on == row.count ? Qt::Checked : on ? Qt::PartiallyChecked : Qt::Unchecked);
+            item->setToolTip("A group: its arrow folds it, its box turns all of it on or off, and it drags as one");
+            continue;
+        }
         const fla::behaviors::Definition* definition = definitionOf(applied.type);
         QListWidgetItem* item = new QListWidgetItem(
             definition ? QString::fromStdString(definition->name) : QString("%1 (missing)").arg(QString::fromStdString(applied.type)),
             _list);
-        const auto group = applied.valueAt("@group", frame(), "");
-        if (!group.empty())
-            item->setText(QString::fromStdString(group) + " / " + item->text());
-        if (applied.number("@mute", 0))
+        // Under its group's heading, a step in.
+        item->setData(StackList::kInside, !row.group.empty());
+        if (row.group.empty() && applied.number("@mute", 0))
             item->setText("[Muted] " + item->text());
-        item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
+        item->setFlags((item->flags() | Qt::ItemIsUserCheckable) & ~Qt::ItemIsDropEnabled);
         item->setCheckState(applied.enabled ? Qt::Checked : Qt::Unchecked);
         if (!definition)
             item->setToolTip("No behavior of this name is known: its file may have been taken out of the Behaviors folder");
     }
     _add->setEnabled(!selected.empty());
-    if (_list->count() > 0)
-        _list->setCurrentRow(std::clamp(keep, 0, _list->count() - 1));
+    if (!list.empty())
+        pick(std::min(keep, list.size() - 1), keepHeading);
     const bool any = _list->count() > 0;
     _up->setEnabled(any);
     _down->setEnabled(any);
@@ -909,7 +1084,9 @@ void BehaviorsPanel::fillSettings()
         delete item;
     }
     const std::vector<fla::behaviors::Applied> list = shown();
-    const int row = _list->currentRow();
+    if (const fla::behaviors::GroupRow* line = currentLine(); line && line->heading)
+        return fillGroup(*line);
+    const int row = currentEntry();
     if (row < 0 || row >= static_cast<int>(list.size()))
     {
         _description->clear();
@@ -1285,7 +1462,7 @@ void BehaviorsPanel::add(const std::string& id)
             : now == Mode::Adjustments || now == Mode::InstanceEffects ? "Add Effect"
                                                                        : "Add Behavior", [&applied](std::vector<fla::behaviors::Applied>& list) { list.push_back(applied); });
     refresh();
-    _list->setCurrentRow(_list->count() - 1);
+    pick(shown().size() - 1);
 }
 
 void BehaviorsPanel::browsePresets()
@@ -1390,7 +1567,7 @@ void BehaviorsPanel::browsePresets()
             each.insert(each.end(), chosen.begin(), chosen.end());
         });
         refresh();
-        _list->setCurrentRow(_list->count() - 1);
+        pick(shown().size() - 1);
     };
     connect(apply, &QPushButton::clicked, dialog, addChosen);
     connect(list, &QListWidget::itemDoubleClicked, dialog, addChosen);
@@ -1399,28 +1576,134 @@ void BehaviorsPanel::browsePresets()
     modal::open(dialog);
 }
 
-void BehaviorsPanel::move(int by)
+const fla::behaviors::GroupRow* BehaviorsPanel::currentLine() const
 {
     const int row = _list->currentRow();
-    const int to = row + by;
-    if (row < 0 || to < 0 || to >= _list->count())
+    return row >= 0 && row < static_cast<int>(_rows.size()) ? &_rows[static_cast<size_t>(row)] : nullptr;
+}
+
+int BehaviorsPanel::currentEntry() const
+{
+    const fla::behaviors::GroupRow* line = currentLine();
+    return line && !line->heading ? static_cast<int>(line->first) : -1;
+}
+
+void BehaviorsPanel::pick(size_t index, bool heading)
+{
+    for (size_t i = 0; i < _rows.size(); ++i)
+        if (_rows[i].heading ? (heading || _rows[i].folded) && _rows[i].covers(index) : _rows[i].covers(index))
+            return _list->setCurrentRow(static_cast<int>(i));
+}
+
+void BehaviorsPanel::fold(int row)
+{
+    if (row < 0 || row >= static_cast<int>(_rows.size()) || !_rows[static_cast<size_t>(row)].heading)
         return;
-    edit("Reorder Behaviors", [row, to](std::vector<fla::behaviors::Applied>& list) {
-        if (row < static_cast<int>(list.size()) && to < static_cast<int>(list.size()))
-            std::swap(list[static_cast<size_t>(row)], list[static_cast<size_t>(to)]);
+    const fla::behaviors::GroupRow line = _rows[static_cast<size_t>(row)];
+    if (!_folded.erase(line.group))
+        _folded.insert(line.group);
+    refresh();
+    pick(line.first, true);
+}
+
+void BehaviorsPanel::moveLine(const std::string& name, int row,
+    const std::function<size_t(std::vector<fla::behaviors::Applied>&)>& change)
+{
+    if (row < 0 || row >= static_cast<int>(_rows.size()))
+        return;
+    const fla::behaviors::GroupRow line = _rows[static_cast<size_t>(row)];
+    const std::vector<fla::behaviors::Applied> first = shown();
+    size_t to = line.first;
+    bool moved = false;
+    edit(name, [&](std::vector<fla::behaviors::Applied>& list) {
+        // The other elements' lists only where they are made the same.
+        const auto same = [](const fla::behaviors::Applied& a, const fla::behaviors::Applied& b) {
+            return a.type == b.type && fla::behaviors::groupOf(a) == fla::behaviors::groupOf(b);
+        };
+        if (!std::equal(list.begin(), list.end(), first.begin(), first.end(), same))
+            return;
+        const size_t at = change(list);
+        if (!moved)
+            to = at;
+        moved = true;
     });
     refresh();
-    _list->setCurrentRow(to);
+    pick(to, line.heading);
+}
+
+void BehaviorsPanel::fillGroup(const fla::behaviors::GroupRow& group)
+{
+    _description->setText(QString("A group of %1. Drag it to move them together. Its box turns all of them on or off.")
+                              .arg(group.count));
+    const std::string was = group.group;
+    QLineEdit* name = new QLineEdit(QString::fromStdString(was), _settings);
+    name->setObjectName("behaviorGroupName");
+    name->setToolTip("The group's name. Leave it empty to take the group apart");
+    _form->addRow("Name", name);
+    connect(name, &QLineEdit::editingFinished, this, [this, was, name, first = group.first]() {
+        const std::string typed = name->text().trimmed().toStdString();
+        if (typed == was)
+            return;
+        name->blockSignals(true);
+        edit("Rename Behavior Group", [&](std::vector<fla::behaviors::Applied>& list) {
+            for (fla::behaviors::Applied& each : list)
+                if (fla::behaviors::groupOf(each) == was)
+                {
+                    if (typed.empty())
+                        each.params.erase("@group");
+                    else
+                        each.params["@group"] = typed;
+                }
+        });
+        // Once the field is done with the event it is in.
+        QTimer::singleShot(0, this, [this, typed, first, was]() {
+            if (_folded.erase(was) && !typed.empty())
+                _folded.insert(typed);
+            refresh();
+            pick(first, !typed.empty());
+        });
+    });
+    QCheckBox* mute = new QCheckBox("Mute this group", _settings);
+    mute->setObjectName("behaviorGroupMute");
+    const std::vector<fla::behaviors::Applied> list = shown();
+    mute->setChecked(group.first < list.size() && list[group.first].number("@mute", 0) != 0);
+    _form->addRow(mute);
+    connect(mute, &QCheckBox::toggled, this, [this, was](bool on) {
+        edit(on ? "Mute Behavior Group" : "Unmute Behavior Group", [&](std::vector<fla::behaviors::Applied>& list) {
+            for (fla::behaviors::Applied& each : list)
+                if (fla::behaviors::groupOf(each) == was)
+                    each.params["@mute"] = on ? "1" : "0";
+        });
+        QTimer::singleShot(0, this, [this]() { refresh(); });
+    });
+}
+
+void BehaviorsPanel::move(int by)
+{
+    const fla::behaviors::GroupRow* line = currentLine();
+    if (!line)
+        return;
+    const fla::behaviors::GroupRow moved = *line;
+    moveLine("Reorder Behaviors", _list->currentRow(), [moved, by](std::vector<fla::behaviors::Applied>& list) {
+        return fla::behaviors::step(list, moved, by);
+    });
 }
 
 void BehaviorsPanel::remove()
 {
-    const int row = _list->currentRow();
-    if (row < 0)
+    const fla::behaviors::GroupRow* line = currentLine();
+    if (!line)
         return;
-    edit("Remove Behavior", [row](std::vector<fla::behaviors::Applied>& list) {
-        if (row < static_cast<int>(list.size()))
-            list.erase(list.begin() + row);
+    if (line->heading)
+        return moveLine("Remove Behavior Group", _list->currentRow(),
+            [group = *line](std::vector<fla::behaviors::Applied>& list) {
+                const auto from = list.begin() + static_cast<std::ptrdiff_t>(group.first);
+                list.erase(from, from + static_cast<std::ptrdiff_t>(group.count));
+                return group.first;
+            });
+    edit("Remove Behavior", [row = line->first](std::vector<fla::behaviors::Applied>& list) {
+        if (row < list.size())
+            list.erase(list.begin() + static_cast<std::ptrdiff_t>(row));
     });
     refresh();
 }

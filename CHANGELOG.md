@@ -2,6 +2,14 @@
 
 What changed in each release of Phoenix, newest first.
 
+## 0.34.1 (Unreleased)
+
+- Groups in the Behaviors panel have a heading you can fold, rename, mute or turn off. Drag a heading to move the whole group, or drag behaviors in and out of it
+- Drag behaviors, effects, shape operators and letter animators to change their order
+- Rename a layer and property links, joint patches, displacement maps and extra masks keep working
+- Duplicate or paste linked layers together and the copies link to each other
+- Importing custom eases replaces the ones with the same name instead of listing them twice
+
 ## 0.34.0
 
 - Keep your favorite brushes in the new [My Brushes](https://phoenixanimate.com/drawing-tools.html#my-brushes) panel (Window menu). One click picks the tool and all its settings, and a brush can remember its own color

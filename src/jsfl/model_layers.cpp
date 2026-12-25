@@ -11,6 +11,7 @@
 #include "../data/layer.h"
 #include "../data/timeline.h"
 #include "../edit/layer_commands.h"
+#include "../edit/layer_references.h"
 #include "../edit/property_command.h"
 #include "../edit/selection.h"
 #include "../edit/timeline_edit.h"
@@ -122,6 +123,17 @@ int insertCopies(Timeline& t, const std::vector<const fla::Layer*>& source, int 
 {
     fla::Timeline& timeline = t.get();
     std::vector<fla::Layer*> copies = fla::layers::cloneLayers(source, timeline);
+    std::vector<std::string> names;
+    for (fla::Layer* copy : copies)
+    {
+        names.push_back(copy->name);
+        if (renamed && !copy->parentLayer)
+        {
+            copy->name += " copy";
+            copy->autoNamed = false;
+        }
+    }
+    fla::layers::untangleCopies(copies, names, timeline);
     fla::Layer* folder = nullptr;
     if (index >= 0 && index < static_cast<int>(timeline.layers.size()))
     {
@@ -132,14 +144,8 @@ int insertCopies(Timeline& t, const std::vector<const fla::Layer*>& source, int 
     const int first = std::clamp(index, 0, static_cast<int>(timeline.layers.size()));
     for (size_t i = 0; i < copies.size(); ++i)
     {
-        const bool top = !copies[i]->parentLayer;
-        if (top)
+        if (!copies[i]->parentLayer)
             copies[i]->parentLayer = folder;
-        if (renamed && top)
-        {
-            copies[i]->name += " copy";
-            copies[i]->autoNamed = false;
-        }
         t.push(fla::CommandPtr(new fla::AddLayerCommand(&timeline, first + static_cast<int>(i), copies[i], name)));
     }
     makeCurrent(t, first);

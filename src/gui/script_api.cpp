@@ -40,6 +40,7 @@
 #include "../edit/lip_sync.h"
 #include "../edit/element_commands.h"
 #include "../edit/layer_commands.h"
+#include "../edit/layer_references.h"
 #include "../edit/library_commands.h"
 #include "../edit/property_command.h"
 #include "../edit/timeline_edit.h"
@@ -877,8 +878,13 @@ void ScriptApi::addWriteOperations()
                     fail(QString("That layer cannot become %1 where it is (a guided or masked layer needs a guide or "
                                  "mask above it).").arg(type));
             }
+            context.stack().beginMacro("Layer Properties");
+            const std::string before = layer->name;
             context.stack().push(fla::CommandPtr(
                 new fla::LayerEditCommand(&timeline, fla::snapshotLayers(timeline), after, "Layer Properties")));
+            for (fla::CommandPtr& command : fla::layers::followRename(timeline, *layer, before, layer->name))
+                context.stack().push(std::move(command));
+            context.stack().endMacro();
             return Result{timelineJson(timeline, false)};
         });
 
@@ -1911,16 +1917,10 @@ void ScriptApi::addMotionGraphicsOperations()
                             if (!to.isEmpty() && to.toStdString() != layer->name)
                             {
                                 note(layer->name, to);
-                                // Its timeline's node graph follows it.
-                                const auto graphAfter =
-                                    fla::nodegraph::withLayerRenamed(*timeline, layer->name, to.toStdString());
-                                if (graphAfter != timeline->extraAttributes)
-                                    context.stack().push(fla::CommandPtr(
-                                        new fla::SetPropertyCommand<std::vector<std::pair<std::string, std::string>>>(
-                                            timeline->extraAttributes, timeline->extraAttributes, graphAfter,
-                                            "Rename Layer")));
-                                context.stack().push(fla::CommandPtr(new fla::SetPropertyCommand<std::string>(
-                                    layer->name, layer->name, to.toStdString(), "Rename Layer")));
+                                // What names it follows.
+                                for (fla::CommandPtr& command :
+                                    fla::layers::renameCommands(*timeline, *layer, to.toStdString()))
+                                    context.stack().push(std::move(command));
                             }
                             continue;
                         }
