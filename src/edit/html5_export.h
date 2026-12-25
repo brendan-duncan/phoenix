@@ -57,9 +57,17 @@ public:
         (void)frame;
         return std::string();
     }
-    /// The JSON arrays of the pictures and sounds handed out so far.
+    /// The library video \a name as an index into videos(); -1 when it is
+    /// not one Phoenix plays or cannot be written.
+    virtual int video(const std::string& name)
+    {
+        (void)name;
+        return -1;
+    }
+    /// The JSON arrays of the pictures, sounds and videos handed out so far.
     virtual std::string images() = 0;
     virtual std::string sounds() = 0;
+    virtual std::string videos() { return "[]"; }
 };
 
 /// A run of a timeline's layers (\a from to \a to - 1, from the top) that

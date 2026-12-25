@@ -332,6 +332,171 @@ class SoundLoaderContext {
     }
 }
 
+// Video: a library video a timeline places, played by a video element the
+// page never shows, its frames drawn on the canvas. The timeline says which
+// frame of the video each of its frames shows; while those follow one
+// another the element plays by itself, put right when it drifts, and
+// otherwise it is held on the frame asked for. Its sound is the timeline's
+// (a stream sound), so the element is muted.
+
+/// The published videos: {src, w, h, fps, n} and the element loaded ahead
+/// for the first object that shows it.
+phoenix._.videos = [];
+function videoElement(src) {
+    if (typeof document === "undefined" || !document.createElement)
+        return null;
+    var element = document.createElement("video");
+    element.muted = true;
+    element.playsInline = true;
+    element.setAttribute("playsinline", "");
+    element.preload = "auto";
+    element.src = src;
+    return element;
+}
+/// Loads the published videos far enough to draw their first frames;
+/// resolves when all have (or failed, or took too long).
+phoenix._.loadVideos = function (videos, base) {
+    phoenix._.videos = [];
+    return Promise.all((videos || []).map(function (desc, index) {
+        var entry = Object.assign({}, desc, {src: (base || "") + desc.src, _free: null});
+        phoenix._.videos[index] = entry;
+        var element = entry._free = videoElement(entry.src);
+        if (!element)
+            return Promise.resolve();
+        return new Promise(function (resolve) {
+            var timer = setTimeout(resolve, 5000);
+            var done = function () {
+                clearTimeout(timer);
+                resolve();
+            };
+            element.addEventListener("loadeddata", done, {once: true});
+            element.addEventListener("error", function () {
+                phoenix._.reportError(new Error("could not load " + desc.src), "loading");
+                done();
+            }, {once: true});
+            if (element.load)
+                element.load();
+        });
+    }));
+};
+
+class Video extends flash.display.DisplayObject {
+    constructor(width, height) {
+        super();
+        var pending = this._placement;
+        this._width = width === undefined ? 320 : width;
+        this._height = height === undefined ? 240 : height;
+        this.smoothing = true;
+        this.deblocking = 0;
+        this._desc = null;
+        this._element = null;
+        this._frame = -1;
+        this._held = 0;
+        if (pending && pending.video !== undefined)
+            this._attach(pending.video, pending.size);
+    }
+    get videoWidth() { return this._desc ? this._desc.w : 0; }
+    get videoHeight() { return this._desc ? this._desc.h : 0; }
+    clear() {}
+    attachNetStream() { phoenix.unsupported("Video.attachNetStream"); }
+    attachCamera() { phoenix.unsupported("Video.attachCamera"); }
+    _attach(index, size) {
+        var desc = this._desc = phoenix._.videos[index] || null;
+        if (!desc)
+            return;
+        this._width = size ? size[0] : desc.w;
+        this._height = size ? size[1] : desc.h;
+        var element = desc._free || videoElement(desc.src);
+        desc._free = null;
+        this._element = element;
+        if (!element)
+            return;
+        var self = this;
+        var redraw = function () { self._changed(); };
+        element.addEventListener("seeked", redraw);
+        element.addEventListener("loadeddata", redraw);
+    }
+    /// Holds the element on the frame shown.
+    _hold() {
+        var element = this._element;
+        if (!element || this._frame < 0)
+            return;
+        clearTimeout(this._held);
+        this._held = 0;
+        if (!element.paused)
+            element.pause();
+        var time = (this._frame + 0.5) / (this._desc.fps || 24);
+        if (Math.abs(element.currentTime - time) > 0.001)
+            element.currentTime = time;
+    }
+    /// Shows frame \a frame (from 0) of the video.
+    _showFrame(frame) {
+        var previous = this._frame;
+        var desc = this._desc, element = this._element;
+        this._frame = frame;
+        if (!desc || !element)
+            return;
+        if (frame === previous)
+            return;
+        if (previous < 0 || frame !== previous + 1 || frame >= desc.n - 1) {
+            this._hold();
+            this._changed();
+            return;
+        }
+        // One frame on: playing. The element plays at the movie's rate; a
+        // movie that stops (or takes this away) leaves it held where it is.
+        var fps = desc.fps || 24, self = this;
+        var stage = phoenix._.stage;
+        var rate = stage && stage._frameRate ? stage._frameRate : fps;
+        var time = (frame + 0.3) / fps;
+        var speed = Math.min(Math.max(rate / fps, 0.1), 8);
+        if (element.paused) {
+            element.currentTime = time;
+            element.playbackRate = speed;
+            var started = element.play();
+            if (started && started.catch)
+                started.catch(function () {});
+        } else {
+            // How many frames it is behind (or, below 0, ahead): far out, it
+            // is put there; else it plays a little faster or slower until
+            // it is back in step.
+            var behind = (time - element.currentTime) * fps;
+            if (Math.abs(behind) > 4)
+                element.currentTime = time;
+            else
+                element.playbackRate = speed * Math.min(Math.max(1 + behind * 0.2, 0.5), 1.5);
+        }
+        clearTimeout(this._held);
+        this._held = setTimeout(function () { self._hold(); }, 4000 / rate + 60);
+        this._changed();
+    }
+    _contentBounds(strokes) { return [0, 0, this._width, this._height]; }
+    _hitContent(x, y, shapeFlag) { return x >= 0 && y >= 0 && x <= this._width && y <= this._height; }
+    _draw(ctx, m, c, r) {
+        var element = this._element;
+        ctx.save();
+        ctx.setTransform(m[0], m[1], m[2], m[3], m[4], m[5]);
+        if (r.maskPass) {
+            ctx.fillStyle = "#000";
+            ctx.fillRect(0, 0, this._width, this._height);
+        } else if (element && element.readyState >= 2 && element.videoWidth > 0) {
+            var source = element;
+            var C = phoenix._.C;
+            if (!C.alphaOnly(c)) {
+                var canvas = phoenix.makeCanvas(element.videoWidth, element.videoHeight);
+                canvas.getContext("2d").drawImage(element, 0, 0);
+                source = phoenix._.tinted(canvas, c);
+            } else {
+                ctx.globalAlpha = ctx.globalAlpha * phoenix.clamp(c[3], 0, 1);
+            }
+            ctx.imageSmoothingEnabled = this.smoothing;
+            ctx.drawImage(source, 0, 0, this._width, this._height);
+        }
+        ctx.restore();
+    }
+}
+phoenix.defineClass("flash.media.Video", Video);
+
 phoenix.defineClass("flash.media.Sound", Sound);
 phoenix.defineClass("flash.media.SoundChannel", SoundChannel);
 phoenix.defineClass("flash.media.SoundTransform", SoundTransform);

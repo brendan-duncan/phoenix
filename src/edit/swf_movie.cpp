@@ -295,6 +295,8 @@ bool holdsClips(const Symbol& symbol)
         }
         if (element->elementType() == Element::Type::StaticText)
             return scriptedField(*static_cast<const StaticText*>(element));
+        if (element->elementType() == Element::Type::Video)
+            return true;
         if (element->elementType() != Element::Type::SymbolInstance)
             return false;
         const auto* instance = static_cast<const SymbolInstance*>(element);
@@ -675,6 +677,10 @@ struct Out
     void doAction(const std::vector<uint8_t>& actions) { sprite ? sprite->doAction(actions) : writer->doAction(actions); }
     void startSound(int id, const swf::SoundInfo& info) { sprite ? sprite->startSound(id, info) : writer->startSound(id, info); }
     void show() { sprite ? sprite->showFrame() : writer->showFrame(); }
+    void videoFrame(int stream, int frame, const std::vector<uint8_t>& picture)
+    {
+        sprite ? sprite->videoFrame(stream, frame, picture) : writer->videoFrame(stream, frame, picture);
+    }
 };
 
 /// A layer's band of depths, and for a mask the masked layers' top.
@@ -707,6 +713,10 @@ struct Movie::State
     std::set<const Symbol*> writing;
     std::map<std::pair<const Symbol*, std::string>, int> buttons;
     std::map<std::string, int> artSprites;
+    /// Each library video's stream by its name (0 for one that cannot go
+    /// in), and the streams by their ids.
+    std::map<std::string, int> videos;
+    std::map<int, const swf::VideoStream*> videoStreams;
     std::map<std::string, int> fonts;
     std::map<const StaticText*, int> fields;
     std::map<std::string, std::vector<uint8_t>> clipActionsByScript;
@@ -856,6 +866,9 @@ struct Movie::State
             return true;
         if (element->elementType() == Element::Type::SymbolInstance)
             return staticSymbol(static_cast<const SymbolInstance*>(element)->symbol, depth);
+        // A video shows another picture each frame.
+        if (element->elementType() == Element::Type::Video)
+            return false;
         if (element->elementType() == Element::Type::Group)
             for (const Element* member : static_cast<const Group*>(element)->members)
                 if (!staticElement(member, depth))
@@ -1520,6 +1533,17 @@ struct Movie::State
             shown.matrix = piece.matrix;
             shown.color = piece.within;
         }
+        else if (!piece.video.empty())
+        {
+            // A video: its stream, showing the frame it has reached.
+            shown.character = videoFor(piece.video);
+            const auto stream = videoStreams.find(shown.character);
+            if (stream == videoStreams.end())
+                return false;
+            shown.ratio = std::clamp(piece.ratio, 0, static_cast<int>(stream->second->frames.size()) - 1);
+            shown.matrix = piece.matrix;
+            shown.color = piece.within;
+        }
         else if (piece.morph)
         {
             // A shape tween's morph shape, in the timeline's space or the
@@ -1744,6 +1768,39 @@ struct Movie::State
         }
     }
 
+    /// The stream of library video \a name, defined the first time; 0 when
+    /// it cannot go in.
+    int videoFor(const std::string& name)
+    {
+        const auto known = videos.find(name);
+        if (known != videos.end())
+            return known->second;
+        int& id = videos[name];
+        const swf::VideoStream* stream = options.video ? options.video(name) : nullptr;
+        if (stream)
+            id = writer.defineVideoStream(*stream);
+        // Whoever gives the videos says why one cannot go in.
+        if (id)
+            videoStreams[id] = stream;
+        else if (!options.video || stream)
+            problem("The video " + name + " is left out");
+        return id;
+    }
+
+    /// The pictures of the video \a shown shows, up to the frame it is at,
+    /// that \a out's timeline has not had yet (\a given: how many of each
+    /// stream's it has): a player draws a frame from those before it.
+    void giveVideo(Out& out, const Shown& shown, std::map<int, int>& given)
+    {
+        const auto stream = shown.ratio < 0 ? videoStreams.end() : videoStreams.find(shown.character);
+        if (stream == videoStreams.end())
+            return;
+        int& next = given[shown.character];
+        const std::vector<std::vector<uint8_t>>& frames = stream->second->frames;
+        for (; next <= shown.ratio && next < static_cast<int>(frames.size()); ++next)
+            out.videoFrame(shown.character, next, frames[static_cast<size_t>(next)]);
+    }
+
     /// Writes \a timelines one after another into \a out: the main
     /// timeline's scenes, or a symbol's timeline. \a beforeShow is called
     /// with each frame before it is shown.
@@ -1752,6 +1809,7 @@ struct Movie::State
     {
         int written = 0;
         std::map<int, Shown> previous;
+        std::map<int, int> videoGiven;
         std::map<const Frame*, std::vector<uint8_t>> scriptCache;
         for (size_t t = 0; t < timelines.size(); ++t)
         {
@@ -1797,6 +1855,7 @@ struct Movie::State
                     const auto was = previous.find(depth);
                     const bool fresh = was == previous.end() || was->second.character != shown.character ||
                         was->second.name != shown.name || was->second.clipDepth != shown.clipDepth;
+                    giveVideo(out, shown, videoGiven);
                     if (fresh)
                     {
                         out.place(placementOf(depth, shown));

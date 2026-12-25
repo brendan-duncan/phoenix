@@ -23,6 +23,7 @@
 #include "three_d.h"
 #include "timeline_edit.h"
 #include "vector_import.h"
+#include "video_item.h"
 
 #include "../data/bitmap.h"
 #include "../data/bitmap_instance.h"
@@ -658,6 +659,9 @@ public:
             out += ",\"javaScript\":true";
         out += ",\"images\":" + _source.images();
         out += ",\"sounds\":" + _source.sounds();
+        const std::string videos = _source.videos();
+        if (videos != "[]")
+            out += ",\"videos\":" + videos;
         out += ",\"art\":[";
         for (size_t i = 0; i < _art.size(); ++i)
             out += (i ? ",\n" : "\n") + _art[i];
@@ -1141,8 +1145,29 @@ private:
             return out + masks() + "}";
         }
         case Element::Type::Video:
-            note("The video " + static_cast<const VideoInstance&>(element).libraryItemName + " is not published.");
-            return std::string();
+        {
+            // A video the page plays: the frame of it this frame shows,
+            // which the runtime keeps its video element in step with.
+            const auto& instance = static_cast<const VideoInstance&>(original ? *original : element);
+            const Document::VideoInfo* info = video::find(_document, instance.libraryItemName);
+            const int index = info && video::dataOf(_document, *info) ? _source.video(info->name) : -1;
+            const int shown = index < 0 ? -1 : video::shownFrame(*info, instance, _frame);
+            if (shown < 0)
+            {
+                note("The video " + instance.libraryItemName + " is not published.");
+                return std::string();
+            }
+            if (!element.visible)
+                return std::string();
+            out += ",\"t\":\"v\",\"id\":" + std::to_string(index);
+            if (shown)
+                out += ",\"vf\":" + std::to_string(shown);
+            const auto& drawn = static_cast<const VideoInstance&>(element);
+            if (std::abs(drawn.width() - info->width) > 0.01 || std::abs(drawn.height() - info->height) > 0.01)
+                out += ",\"sz\":[" + number(drawn.width(), 2) + "," + number(drawn.height(), 2) + "]";
+            out += placed(element.transform);
+            return out + masks() + "}";
+        }
         default:
             break;
         }

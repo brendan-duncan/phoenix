@@ -11363,6 +11363,8 @@ bool MainWindow::exportSwf(const QString& path, const QSize& size, QString& erro
         options.eventSound = [&](const fla::Frame& key, int& id, swf::SoundInfo& info) {
             return events.keySound(writer, key, id, info);
         };
+        SwfVideos videos(*document);
+        options.video = [&videos](const std::string& name) { return videos.stream(name); };
         fla::swfmovie::Movie movie(*document, writer, drawer, options);
         bool cancelled = false;
         movie.write([&](int frame) {
@@ -11379,6 +11381,7 @@ bool MainWindow::exportSwf(const QString& path, const QSize& size, QString& erro
             return false;
         for (const std::string& problem : movie.problems())
             _swfNotes << QString::fromStdString(problem);
+        _swfNotes << videos.notes;
     }
     else
     {

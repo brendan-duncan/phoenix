@@ -70,15 +70,26 @@
   <li><strong>Move, scale and turn it as one object</strong> with the Selection and Free Transform tools, or type its position and size in the Properties panel. Unlock the layer first if it came in as reference.</li>
   <li><strong>Adding a keyframe does not start it again.</strong> Keyframes that follow one another on the layer play the video straight through, so you can add one part way to move or resize the video from there. After a blank keyframe, the video starts from its first frame.</li>
   <li><strong>Place it again</strong> by dragging the video from the library onto the stage. It plays from its first frame wherever its keyframe begins, inside symbols too.</li>
-  <li><strong>Reference or movie</strong> is the layer's choice: right-click the layer and choose <strong>Guide</strong> to switch. A video on an ordinary layer is drawn in <a href="export.html#export-movie">Export Movie</a>, image sequences and GIFs like any other artwork.</li>
+  <li><strong>Reference or movie</strong> is the layer's choice: right-click the layer and choose <strong>Guide</strong> to switch. A video on an ordinary layer is drawn in <a href="export.html#export-movie">Export Movie</a>, image sequences and GIFs like any other artwork, and plays in <a href="#video-in-swf-and-html5">SWF movies and HTML5 pages</a>.</li>
   <li>Hide the layer to see your drawing alone. Sounds on hidden layers are silent, so hiding the video layer silences its sound too.</li>
   <li>Use <span class="menu-path">Modify &rsaquo; Timeline &rsaquo; Split Audio</span> on the sound to slip part of the track; see <a href="sound.html#split-audio">Split Audio</a>.</li>
   <li>Delete the video from the library to take it, and every place it is used, out of the document.</li>
 </ul>
 
 <div class="note">
-  <p>SWF movies and HTML5 pages leave videos out. To put footage in one of those, import the video <strong>As separate bitmaps</strong>. The web editor shows a video as an empty frame, as a browser has no ffmpeg to decode it with.</p>
+  <p>The web editor shows a video as an empty frame, as a browser has no ffmpeg to decode it with.</p>
 </div>
+
+<h3 id="video-in-swf-and-html5">Video in SWF movies and HTML5 pages</h3>
+
+<p>A video on an ordinary layer is published with the movie, and plays in step with the timeline it is on: it stops when the timeline stops, and jumps when a script sends the playhead to another frame.</p>
+
+<ul>
+  <li><strong>SWF.</strong> The video goes inside the movie as embedded video, in the Sorenson H.263 format every player reads. Phoenix encodes it when you export, so a long video takes a moment and adds to the file's size.</li>
+  <li><strong>HTML5.</strong> The video is written beside the page as an MP4 file in the page's assets folder, and the page draws its frames on the canvas with everything else, under and over your artwork, masked, moved and faded like any other object.</li>
+</ul>
+
+<p>The video's sound is the stream sound on its layer, published with the rest of the soundtrack. A video inside a symbol's mask, or on a layer that Phoenix publishes as pictures (one with an effect a player has nothing like), goes out as a picture for each frame instead, which makes a larger file. In an SWF, a video inside a button is left out.</p>
 
 <h3>Video formats</h3>
 

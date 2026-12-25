@@ -58,6 +58,9 @@ struct Piece
     /// A shape tween's morph shape and how far it has run (0 to 65535).
     int morph = 0;
     int ratio = -1;
+    /// Or a library video (see Options::video), placed by \a matrix: its
+    /// name, and in \a ratio the frame of it shown.
+    std::string video;
     /// Art: shapes in the writer, in drawing order, each drawn with an
     /// alpha and a blend mode. No shapes draws nothing.
     struct Shape
@@ -116,9 +119,10 @@ std::string fieldName(const StaticText& text);
 /// field, or a dynamic one with a name or a variable.
 bool scriptedField(const StaticText& text);
 
-/// Whether graphic symbol \a symbol has movie clips, buttons or text fields
-/// scripts reach in it (in its graphics too), and no masks: its frames go
-/// into the timelines it is placed on rather than being drawn as art.
+/// Whether graphic symbol \a symbol has movie clips, buttons, videos or
+/// text fields scripts reach in it (in its graphics too), and no masks: its
+/// frames go into the timelines it is placed on rather than being drawn as
+/// art.
 bool holdsClips(const Symbol& symbol);
 
 struct Options
@@ -149,6 +153,11 @@ struct Options
     /// and buttons' state frames give their sounds (DefineButtonSound).
     /// Without it, the movie has none.
     std::function<bool(const Frame& key, int& id, swf::SoundInfo& info)> eventSound;
+    /// The library video \a name as the movie holds it, or null when it
+    /// cannot go in; asked for once a video. The stream is defined the
+    /// first time the video is placed, and each timeline it is on gives its
+    /// pictures frame by frame. Without it, the movie has no videos.
+    std::function<const swf::VideoStream*(const std::string& name)> video;
 };
 
 class Movie

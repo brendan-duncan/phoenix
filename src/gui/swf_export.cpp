@@ -1,11 +1,17 @@
 #include "swf_export.h"
 
 #include "../data/symbol_instance.h"
+#include "../data/video_instance.h"
+#include "../edit/video_item.h"
+#include "movie_export.h"
 #include "paint_recorder.h"
 #include "phoenix_view.h"
+#include "process.h"
 
 #include <QCryptographicHash>
+#include <QFile>
 #include <QGradient>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <cmath>
@@ -234,6 +240,71 @@ int SwfArt::shapeOf(const RecordedItem& item, double& alpha, swf::Writer::Blend&
     return id;
 }
 
+SwfVideos::SwfVideos(const fla::Document& document)
+    : _document(document)
+{}
+
+const swf::VideoStream* SwfVideos::stream(const std::string& name)
+{
+    const auto known = _streams.find(name);
+    if (known != _streams.end())
+        return known->second.frames.empty() ? nullptr : &known->second;
+    swf::VideoStream& out = _streams[name];
+    const QString shown = QString::fromStdString(name);
+    const auto fail = [&](const QString& why) -> const swf::VideoStream* {
+        notes << QString("The video %1 is left out: %2.").arg(shown, why);
+        return nullptr;
+    };
+    const fla::Document::VideoInfo* info = fla::video::find(_document, name);
+    const fla::LazyBytes* data = info ? fla::video::dataOf(_document, *info) : nullptr;
+    if (!data || info->width <= 0 || info->height <= 0)
+        return fail("Phoenix has no pictures for it");
+    const QString ffmpeg = MovieExport::ffmpegPath();
+    if (ffmpeg.isEmpty())
+        return fail("this Phoenix is missing its ffmpeg");
+    QTemporaryDir folder;
+    const QString source = folder.filePath("video.mp4");
+    const QString encoded = folder.filePath("video.flv");
+    {
+        const std::vector<uint8_t>& bytes = data->get();
+        QFile file(source);
+        if (!folder.isValid() || !file.open(QIODevice::WriteOnly) ||
+            file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size())) !=
+                static_cast<qint64>(bytes.size()))
+            return fail("its file could not be written");
+    }
+    // A picture a frame, none dropped or doubled; a key picture twice a
+    // second, so a player asked for a frame out of turn has little to work
+    // through.
+    const double fps = info->fps > 0.0 ? info->fps : 24.0;
+    Process process;
+    process.setProcessChannelMode(Process::MergedChannels);
+    process.start(ffmpeg, {"-hide_banner", "-loglevel", "error", "-y", "-i", source, "-an", "-sn", "-map", "0:v:0",
+                              "-fps_mode", "passthrough", "-c:v", "flv", "-pix_fmt", "yuv420p", "-q:v", "4", "-g",
+                              QString::number(std::max(1, static_cast<int>(std::lround(fps / 2.0)))), "-f", "flv", encoded});
+    if (!process.waitForStarted(10000))
+        return fail("ffmpeg did not start");
+    if (!process.waitForFinished(600000))
+    {
+        process.kill();
+        process.waitForFinished(2000);
+        return fail("ffmpeg took too long");
+    }
+    QFile file(encoded);
+    if (process.exitCode() != 0 || !file.open(QIODevice::ReadOnly))
+        return fail(QString("ffmpeg could not encode it (%1)").arg(QString::fromUtf8(process.readAll()).trimmed().left(200)));
+    const QByteArray flv = file.readAll();
+    out = swf::videoFromFlv(std::vector<uint8_t>(flv.begin(), flv.end()), info->width, info->height);
+    if (out.frames.empty())
+        return fail("ffmpeg made no pictures of it");
+    if (out.frames.size() > 65535)
+    {
+        out.frames.clear();
+        return fail("it has more frames than an SWF's video can");
+    }
+    return &out;
+}
+
 SwfViewDrawer::SwfViewDrawer(PhoenixView& view, SwfArt& art)
     : _view(view)
     , _art(art)
@@ -246,7 +317,13 @@ std::vector<fla::swfmovie::Piece> SwfViewDrawer::layerFrame(const fla::Layer& la
     {
         fla::swfmovie::Piece piece;
         piece.element = captured.element;
-        if (captured.instance || captured.text)
+        if (captured.video)
+        {
+            piece.video = captured.video->libraryItemName;
+            piece.ratio = captured.videoFrame;
+            piece.matrix = swfMatrix(captured.matrix);
+        }
+        else if (captured.instance || captured.text)
         {
             piece.instance = captured.instance;
             piece.text = captured.text;

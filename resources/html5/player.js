@@ -1005,7 +1005,8 @@ phoenix.start = function (settings) {
     buildLibrary(movie);
     phoenix._.loadSounds(movie.sounds, settings.base);
     var scriptUrl = settings.actionscript === undefined ? null : settings.actionscript;
-    return Promise.all([loadImages(movie.images, settings.base), loadScript(scriptUrl)]).then(function () {
+    return Promise.all([loadImages(movie.images, settings.base), phoenix._.loadVideos(movie.videos, settings.base),
+        loadScript(scriptUrl)]).then(function () {
         phoenix._.started = true;
         phoenix._.modules.forEach(phoenix._.runModule);
         linkTranslated();

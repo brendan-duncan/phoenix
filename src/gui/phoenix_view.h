@@ -72,6 +72,7 @@ class Rig;
 }
 class StaticText;
 class SymbolInstance;
+class VideoInstance;
 class Command;
 class CommandStack;
 class Selection;
@@ -409,7 +410,6 @@ public:
     /// \a owner, when given, is the field \a text stands in for (a template's
     /// words in a copy), for the frame it is on.
     std::vector<fla::textanim::Change> textChanges(const fla::StaticText& text, int at = -1, const fla::StaticText* owner = nullptr);
-    /// \a text as this frame shows it, in \a out: the words a template
     /// Where each letter of \a text shows on the frame drawn, in the text's
     /// coordinates, when letter animators move them; empty when it has none
     /// or no letter shows.
@@ -417,6 +417,7 @@ public:
     /// The motion guide's line \a text's layer is under on the frame shown,
     /// for Text on a Path; null when there is none. \a at takes that frame.
     const fla::GuidePath* textPathOf(const fla::StaticText& text, int* at = nullptr);
+    /// \a text as this frame shows it, in \a out: the words a template
     /// gives the field or Source Text keys, in the font a template gives it.
     /// False when it shows as it is.
     bool templatedText(const fla::StaticText& text, fla::StaticText& out);
@@ -851,6 +852,10 @@ public:
         std::vector<fla::Filter> filters;
         /// A graphic with clips in it: the frame of its own it shows.
         int graphicFrame = -1;
+        /// Or a video Phoenix plays, placed by \a matrix at its own size in
+        /// pixels, and the frame of it shown.
+        const fla::VideoInstance* video = nullptr;
+        int videoFrame = -1;
     };
     /// What \a layer shows on frame \a frame (from 0) of its timeline, as
     /// pieces: the movie clips and buttons on it, the graphics with those

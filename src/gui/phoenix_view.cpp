@@ -6878,17 +6878,38 @@ void PhoenixView::drawElement(QPainter& painter, const fla::Element* element, co
         const fla::VideoInstance* video = static_cast<const fla::VideoInstance*>(element);
         const QRectF frame(0.0, 0.0, std::max(video->width(), 32.0), std::max(video->height(), 24.0));
         QImage picture;
-        // An SWF movie has no place for the pictures, and is left without
-        // the video.
-        if (_capture)
-        {
-            painter.restore();
-            return;
-        }
         if (_flaDocument && _flaDocument->document)
         {
             const fla::Frame* key = video->findAncestorOfType<fla::Frame>();
-            picture = VideoFrames::shown(*_flaDocument->document, *video, (key ? key->index : 0) + _elapsed);
+            const int at = (key ? key->index : 0) + _elapsed;
+            // Captured for an SWF: a video on the layer itself is left for
+            // the movie to place as a video, with the frame it shows. One
+            // inside art is drawn, a picture a frame.
+            if (_capture && _frameDepth == 1 && !_maskPass)
+            {
+                const fla::Document::VideoInfo* info = fla::video::find(*_flaDocument->document, video->libraryItemName);
+                const int shown = info ? fla::video::shownFrame(*info, *video, at) : -1;
+                if (shown >= 0 && info->width > 0 && info->height > 0)
+                {
+                    takeCapturedArt();
+                    CapturedPiece piece;
+                    piece.element = _capture->element;
+                    piece.video = video;
+                    piece.videoFrame = shown;
+                    piece.matrix = QTransform::fromScale(video->width() / info->width, video->height() / info->height) *
+                        painter.transform();
+                    _capture->pieces.push_back(std::move(piece));
+                }
+                painter.restore();
+                return;
+            }
+            picture = VideoFrames::shown(*_flaDocument->document, *video, at);
+        }
+        // An SWF has no use for the stand-in of a video without pictures.
+        if (_capture && picture.isNull())
+        {
+            painter.restore();
+            return;
         }
         if (!picture.isNull())
         {
@@ -8488,27 +8509,6 @@ std::vector<fla::textanim::Change> PhoenixView::textChanges(const fla::StaticTex
     return fla::textanim::apply(fla::links::resolve(text, fla::textanim::of(text), at), TextLayout::letters(text), at, start, rate, path);
 }
 
-std::vector<fla::Shape*> PhoenixView::bakedShape(const fla::Shape& shape, int at)
-{
-    // Each fill and stroke as the operators leave it, as a drawing object
-    // of its own in the shape's place: fills first, then strokes over them.
-    // Each keeps its own paint, a gradient as placed, so other apps show
-    // the same look.
-    std::vector<fla::Shape*> made;
-    const auto linesOf = [](const QPainterPath& path, bool closed) {
-        std::vector<fla::shapeops::Line> lines;
-        for (const QPolygonF& polygon : path.toSubpathPolygons())
-        {
-            fla::shapeops::Line line;
-            for (const QPointF& point : polygon)
-                line.points.push_back(fla::Point(point.x(), point.y()));
-            line.closed = closed;
-            if (line.points.size() >= 2)
-                lines.push_back(line);
-        }
-        return lines;
-    };
-    // A paint with no style behind it: the color it is drawn in.
 const fla::GuidePath* PhoenixView::textPathOf(const fla::StaticText& text, int* at)
 {
     const fla::Frame* frame = owningFrame(&text);
@@ -8532,6 +8532,27 @@ std::vector<QPolygonF> PhoenixView::shownLetterBoxes(const fla::StaticText& text
     return TextLayout::animatedBoxes(text, textChanges(text));
 }
 
+std::vector<fla::Shape*> PhoenixView::bakedShape(const fla::Shape& shape, int at)
+{
+    // Each fill and stroke as the operators leave it, as a drawing object
+    // of its own in the shape's place: fills first, then strokes over them.
+    // Each keeps its own paint, a gradient as placed, so other apps show
+    // the same look.
+    std::vector<fla::Shape*> made;
+    const auto linesOf = [](const QPainterPath& path, bool closed) {
+        std::vector<fla::shapeops::Line> lines;
+        for (const QPolygonF& polygon : path.toSubpathPolygons())
+        {
+            fla::shapeops::Line line;
+            for (const QPointF& point : polygon)
+                line.points.push_back(fla::Point(point.x(), point.y()));
+            line.closed = closed;
+            if (line.points.size() >= 2)
+                lines.push_back(line);
+        }
+        return lines;
+    };
+    // A paint with no style behind it: the color it is drawn in.
     const auto solidOf = [](const QColor& c) {
         auto* solid = new fla::SolidColor(nullptr);
         solid->color[0] = static_cast<uint8_t>(c.red());
@@ -9613,27 +9634,6 @@ void PhoenixView::hitTestElement(fla::Element& element, fla::Frame* frame,
         break;
     }
 
-    // Text, bitmaps and the primitive shapes have no path geometry to test, so
-    // they fall back to their bounding box.
-    const QRectF bounds = calculateElementLocalBounds(&element);
-    if (bounds.isValid() && bounds.adjusted(-localTolerance, -localTolerance,
-            localTolerance, localTolerance).contains(localPos))
-    {
-        result.element = &element;
-        result.frame = frame;
-        result.part = HitResult::Part::Fill;
-        result.elementToDocument = elementToDocument;
-    }
-}
-
-double PhoenixView::toleranceInLocalSpace(const QTransform& elementToDocument, double tolerance)
-{
-    // How much one unit of element space stretches on the way to document space.
-    // Using the average of the two axes keeps this stable under a non-uniform
-    // scale without needing a full singular value decomposition.
-    const double sx = std::hypot(elementToDocument.m11(), elementToDocument.m12());
-    const double sy = std::hypot(elementToDocument.m21(), elementToDocument.m22());
-    const double scale = (sx + sy) * 0.5;
     // Text whose letters animators move (along a path, say) is picked where
     // its letters show, not by the field they were typed in.
     if (element.elementType() == fla::Element::Type::StaticText)
@@ -9662,6 +9662,27 @@ double PhoenixView::toleranceInLocalSpace(const QTransform& elementToDocument, d
         }
     }
 
+    // Text, bitmaps and the primitive shapes have no path geometry to test, so
+    // they fall back to their bounding box.
+    const QRectF bounds = calculateElementLocalBounds(&element);
+    if (bounds.isValid() && bounds.adjusted(-localTolerance, -localTolerance,
+            localTolerance, localTolerance).contains(localPos))
+    {
+        result.element = &element;
+        result.frame = frame;
+        result.part = HitResult::Part::Fill;
+        result.elementToDocument = elementToDocument;
+    }
+}
+
+double PhoenixView::toleranceInLocalSpace(const QTransform& elementToDocument, double tolerance)
+{
+    // How much one unit of element space stretches on the way to document space.
+    // Using the average of the two axes keeps this stable under a non-uniform
+    // scale without needing a full singular value decomposition.
+    const double sx = std::hypot(elementToDocument.m11(), elementToDocument.m12());
+    const double sy = std::hypot(elementToDocument.m21(), elementToDocument.m22());
+    const double scale = (sx + sy) * 0.5;
     return scale > 1.0e-9 ? tolerance / scale : tolerance;
 }
 
@@ -13247,6 +13268,9 @@ bool PhoenixView::animates(const fla::Element* element, int depth)
         return false;
     if (element->elementType() == fla::Element::Type::SymbolInstance)
         return symbolLength(static_cast<const fla::SymbolInstance*>(element)->symbol) > 1;
+    // Letter animators move a text's letters from frame to frame.
+    if (element->elementType() == fla::Element::Type::StaticText)
+        return fla::textanim::any(*static_cast<const fla::StaticText*>(element));
     if (element->elementType() == fla::Element::Type::Group)
     {
         for (const fla::Element* member : static_cast<const fla::Group*>(element)->members)
@@ -13268,9 +13292,6 @@ int PhoenixView::boundsElapsed(const fla::Element* element)
     const fla::Frame* frame = owningFrame(element);
     return frame ? std::max(0, shownFrame() - frame->index) : std::max(0, _elapsed);
 }
-    // Letter animators move a text's letters from frame to frame.
-    if (element->elementType() == fla::Element::Type::StaticText)
-        return fla::textanim::any(*static_cast<const fla::StaticText*>(element));
 
 QRectF PhoenixView::elementBounds(const fla::Element* element)
 {
@@ -13433,6 +13454,19 @@ QRectF PhoenixView::calculateElementBounds(const fla::Element* element)
         QTransform transform(element->transform.m11, element->transform.m12,
                             element->transform.m21, element->transform.m22,
                             element->transform.tx, element->transform.ty);
+        // Letters that animators move are measured where they show.
+        if (fla::textanim::any(*text))
+        {
+            ElapsedScope elapsed(_elapsed, std::max(0, boundsElapsed(element)));
+            const std::vector<QPolygonF> boxes = shownLetterBoxes(*text);
+            if (!boxes.empty())
+            {
+                QRectF shown;
+                for (const QPolygonF& box : boxes)
+                    shown = shown.united(transform.map(box).boundingRect());
+                return shown;
+            }
+        }
         bounds = transform.mapRect(bounds);
         return bounds;
     }
@@ -13454,19 +13488,6 @@ QRectF PhoenixView::calculateElementBounds(const fla::Element* element)
                             element->transform.m21, element->transform.m22,
                             element->transform.tx, element->transform.ty);
         bounds = transform.mapRect(bounds);
-        // Letters that animators move are measured where they show.
-        if (fla::textanim::any(*text))
-        {
-            ElapsedScope elapsed(_elapsed, std::max(0, boundsElapsed(element)));
-            const std::vector<QPolygonF> boxes = shownLetterBoxes(*text);
-            if (!boxes.empty())
-            {
-                QRectF shown;
-                for (const QPolygonF& box : boxes)
-                    shown = shown.united(transform.map(box).boundingRect());
-                return shown;
-            }
-        }
         return bounds;
     }
 
@@ -13930,6 +13951,15 @@ QRectF PhoenixView::shownLocalBounds(const fla::Element* element, int depth)
         if (bounds.isValid())
             return bounds;
     }
+    // Letters that animators move: the box round them where they show.
+    if (element->elementType() == fla::Element::Type::StaticText)
+    {
+        QRectF shown;
+        for (const QPolygonF& box : shownLetterBoxes(*static_cast<const fla::StaticText*>(element)))
+            shown = shown.united(box.boundingRect());
+        if (shown.isValid())
+            return shown;
+    }
     return calculateElementLocalBounds(element);
 }
 
@@ -13951,15 +13981,6 @@ QRectF PhoenixView::shownSymbolBounds(const fla::Symbol* symbol, fla::LoopType l
             if (!state.frame)
                 continue;
             const QTransform parent = parentTransform(layer, state.frame, loopType, firstFrame);
-    // Letters that animators move: the box round them where they show.
-    if (element->elementType() == fla::Element::Type::StaticText)
-    {
-        QRectF shown;
-        for (const QPolygonF& box : shownLetterBoxes(*static_cast<const fla::StaticText*>(element)))
-            shown = shown.united(box.boundingRect());
-        if (shown.isValid())
-            return shown;
-    }
             ElapsedScope elapsed(_elapsed, state.offset);
             for (size_t i = 0; i < state.frame->elements.size(); ++i)
             {

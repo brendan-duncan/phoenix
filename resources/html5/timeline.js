@@ -103,7 +103,7 @@ function characterOf(entry) {
     return entry.t + entry.id + (entry.it || "");
 }
 /// A new object for a timeline's entry: a symbol's, a shape, a text
-/// field or a bitmap.
+/// field, a bitmap or a video.
 function makeObject(entry) {
     var lib = library();
     var object;
@@ -143,6 +143,10 @@ function makeObject(entry) {
         phoenix._.pending = {m: entry.m || null, image: entry.id};
         object = new display.Bitmap();
         object.smoothing = true;
+        break;
+    case "v":
+        phoenix._.pending = {m: entry.m || null, video: entry.id, size: entry.sz || null};
+        object = new flash.media.Video();
         break;
     default:
         return null;
@@ -188,6 +192,8 @@ function update(object, entry, fresh) {
     object._clipGroup = entry.mb === undefined ? null : entry.mb;
     if (object instanceof Graphic)
         object._showFrame(entry.gf || 0);
+    else if (entry.t === "v")
+        object._showFrame(entry.vf || 0);
 }
 /// Where a new timeline object goes among \a container's children: above
 /// the timeline's objects at lower depths, below those at higher ones, and

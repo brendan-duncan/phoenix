@@ -8,11 +8,14 @@
 #include "../src/data/video_instance.h"
 #include "../src/edit/command_stack.h"
 #include "../src/edit/element_clone.h"
+#include "../src/edit/html5_export.h"
 #include "../src/edit/new_document.h"
 #include "../src/edit/phoenix_features.h"
+#include "../src/edit/swf_movie.h"
 #include "../src/edit/video_item.h"
 #include "../src/parser/document_parser.h"
 #include "../src/phx/phx_document.h"
+#include "../src/util/swf_writer.h"
 #include "../src/writer/xfl_writer.h"
 
 #include <algorithm>
@@ -68,6 +71,114 @@ fla::Frame* addKey(fla::Layer& layer, int index, int duration, const char* video
     layer.frames.push_back(frame);
     return frame;
 }
+
+/// A new document with a library video of \a frames frames, placed on its
+/// first layer for as many frames.
+std::unique_ptr<fla::FLADocument> documentWithVideo(int frames)
+{
+    std::unique_ptr<fla::FLADocument> document(fla::createEmptyDocument(640, 360, 24.0));
+    if (!document || !document->document || document->document->timelines.empty() ||
+        document->document->timelines[0]->layers.empty() || document->document->timelines[0]->layers[0]->frames.empty())
+        return nullptr;
+    fla::Document& data = *document->document;
+    fla::video::Item item;
+    item.name = "clip.mp4";
+    item.width = 320;
+    item.height = 180;
+    item.fps = 24.0;
+    item.frames = frames;
+    item.data = {1, 2, 3, 4, 5};
+    fla::AddVideoCommand command(&data, item, "Import Video");
+    command.redo();
+    fla::Frame* frame = data.timelines[0]->layers[0]->frames[0];
+    frame->duration = frames;
+    fla::VideoInstance* instance = fla::video::newInstance(command.video(), frame);
+    instance->transform.tx = 12.0;
+    frame->elements.push_back(instance);
+    return document;
+}
+
+/// An FLV tag of \a kind holding \a data.
+void flvTag(std::vector<uint8_t>& flv, int kind, const std::vector<uint8_t>& data)
+{
+    const size_t start = flv.size();
+    flv.push_back(static_cast<uint8_t>(kind));
+    flv.push_back(static_cast<uint8_t>(data.size() >> 16));
+    flv.push_back(static_cast<uint8_t>(data.size() >> 8));
+    flv.push_back(static_cast<uint8_t>(data.size()));
+    flv.insert(flv.end(), 7, 0);
+    flv.insert(flv.end(), data.begin(), data.end());
+    const size_t size = flv.size() - start;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        flv.push_back(static_cast<uint8_t>(size >> shift));
+}
+
+/// The tags of an SWF that was not compressed, in order: code and body.
+std::vector<std::pair<int, std::vector<uint8_t>>> swfTags(const std::vector<uint8_t>& file)
+{
+    std::vector<std::pair<int, std::vector<uint8_t>>> tags;
+    size_t at = 8 + (5 + (file[8] >> 3) * 4 + 7) / 8 + 4;
+    while (at + 2 <= file.size())
+    {
+        const int header = file[at] | (file[at + 1] << 8);
+        at += 2;
+        size_t length = header & 0x3F;
+        if (length == 0x3F)
+        {
+            length = file[at] | (file[at + 1] << 8) | (file[at + 2] << 16) | (static_cast<size_t>(file[at + 3]) << 24);
+            at += 4;
+        }
+        if (at + length > file.size())
+            break;
+        tags.emplace_back(header >> 6, std::vector<uint8_t>(file.begin() + static_cast<std::ptrdiff_t>(at),
+                                           file.begin() + static_cast<std::ptrdiff_t>(at + length)));
+        at += length;
+    }
+    return tags;
+}
+
+/// Gives a layer's video as a piece, the frame of it the timeline's.
+class VideoDrawer : public fla::swfmovie::Drawer
+{
+public:
+    std::vector<fla::swfmovie::Piece> layerFrame(const fla::Layer& layer, int frame, swf::Writer&) override
+    {
+        std::vector<fla::swfmovie::Piece> pieces;
+        const fla::VideoInstance* video = layer.frames.empty() ? nullptr : fla::video::instanceOn(*layer.frames[0]);
+        if (video)
+        {
+            fla::swfmovie::Piece piece;
+            piece.element = 0;
+            piece.video = video->libraryItemName;
+            piece.ratio = fla::video::frameOf(*video, frame);
+            piece.matrix.tx = video->transform.tx;
+            pieces.push_back(piece);
+        }
+        return pieces;
+    }
+};
+
+/// Hands out the videos asked for.
+class VideoArt : public fla::html5::ArtSource
+{
+public:
+    std::vector<std::string> names;
+
+    std::string art(const fla::Element&) override { return std::string(); }
+    int bitmap(const fla::Bitmap&) override { return -1; }
+    int sound(const std::string&) override { return -1; }
+    int video(const std::string& name) override
+    {
+        const auto found = std::find(names.begin(), names.end(), name);
+        if (found != names.end())
+            return static_cast<int>(found - names.begin());
+        names.push_back(name);
+        return static_cast<int>(names.size()) - 1;
+    }
+    std::string images() override { return "[]"; }
+    std::string sounds() override { return "[]"; }
+    std::string videos() override { return names.empty() ? "[]" : "[{\"src\":\"video0.mp4\"}]"; }
+};
 
 } // namespace
 
@@ -203,4 +314,137 @@ TEST(adding_a_video_to_the_library_can_be_undone_and_is_saved)
     CHECK(readBytes && readBytes->get() == std::vector<uint8_t>({1, 2, 3, 4, 5}));
     fla::VideoInstance* placed = firstVideo(*back->document);
     CHECK(placed && placed->libraryItemName == "clip.mp4" && placed->transform.tx == 12.0 && placed->width() == 320.0);
+}
+
+TEST(an_flv_gives_an_swf_its_video_pictures)
+{
+    // A file's header, then a script tag, a key picture, a sound tag and a
+    // picture that follows: Sorenson H.263, codec 2.
+    std::vector<uint8_t> flv = {'F', 'L', 'V', 1, 5, 0, 0, 0, 9, 0, 0, 0, 0};
+    flvTag(flv, 18, {2, 0, 0});
+    flvTag(flv, 9, {0x12, 10, 11, 12});
+    flvTag(flv, 8, {0x2F, 1, 2});
+    flvTag(flv, 9, {0x22, 20, 21});
+    const swf::VideoStream video = swf::videoFromFlv(flv, 320, 180);
+    CHECK(video.codec == 2 && video.width == 320 && video.height == 180);
+    CHECK(video.frames.size() == 2);
+    if (video.frames.size() == 2)
+    {
+        CHECK(video.frames[0] == std::vector<uint8_t>({10, 11, 12}));
+        CHECK(video.frames[1] == std::vector<uint8_t>({20, 21}));
+    }
+    // Another codec's pictures are not an SWF's to hold this way, and
+    // what is not an FLV has none.
+    std::vector<uint8_t> other = {'F', 'L', 'V', 1, 5, 0, 0, 0, 9, 0, 0, 0, 0};
+    flvTag(other, 9, {0x17, 1, 2, 3});
+    CHECK(swf::videoFromFlv(other, 320, 180).frames.empty());
+    CHECK(swf::videoFromFlv({1, 2, 3}, 320, 180).frames.empty());
+
+    swf::Writer writer(100, 100, 24.0, swf::Color{255, 255, 255, 255});
+    const int id = writer.defineVideoStream(video);
+    CHECK(id > 0);
+    CHECK(writer.defineVideoStream(swf::VideoStream()) == 0);
+    writer.videoFrame(id, 1, video.frames[1]);
+    bool defined = false, pictured = false;
+    for (const auto& [code, body] : swfTags(writer.finish(false)))
+    {
+        if (code == 60)
+            defined = body == std::vector<uint8_t>({static_cast<uint8_t>(id), 0, 2, 0, 0x40, 0x01, 180, 0, 1, 2});
+        if (code == 61)
+            pictured = body == std::vector<uint8_t>({static_cast<uint8_t>(id), 0, 1, 0, 20, 21});
+    }
+    CHECK(defined);
+    CHECK(pictured);
+}
+
+TEST(an_swf_movie_plays_a_video_a_picture_a_frame)
+{
+    std::unique_ptr<fla::FLADocument> document = documentWithVideo(4);
+    CHECK(document != nullptr);
+    if (!document)
+        return;
+    swf::VideoStream stream;
+    stream.width = 320;
+    stream.height = 180;
+    stream.frames = {{1}, {2}, {3}, {4}};
+    int asked = 0;
+    fla::swfmovie::Options options;
+    options.video = [&](const std::string& name) -> const swf::VideoStream* {
+        ++asked;
+        return name == "clip.mp4" ? &stream : nullptr;
+    };
+    swf::Writer writer(640, 360, 24.0, swf::Color{255, 255, 255, 255});
+    VideoDrawer drawer;
+    fla::swfmovie::Movie movie(*document->document, writer, drawer, options);
+    CHECK(movie.write() == 4);
+    CHECK(movie.problems().empty());
+    CHECK(asked == 1);
+    // The stream once, then on each frame its picture and the stream
+    // placed (or moved on) with that frame as its ratio.
+    int streams = 0, stream_id = 0, shown = 0;
+    std::vector<int> pictures, ratios;
+    for (const auto& [code, body] : swfTags(writer.finish(false)))
+    {
+        if (code == 60)
+        {
+            ++streams;
+            stream_id = body[0] | (body[1] << 8);
+            CHECK(body[2] == 4 && body[4] == 0x40 && body[5] == 0x01 && body[6] == 180);
+        }
+        else if (code == 61)
+        {
+            CHECK((body[0] | (body[1] << 8)) == stream_id && body.size() == 5 && body[4] == body[2] + 1);
+            CHECK(static_cast<int>(pictures.size()) == shown);
+            pictures.push_back(body[2] | (body[3] << 8));
+        }
+        else if (code == 26 && (body[0] & 0x10))
+        {
+            // Flags, depth, then the character when it is placed anew, a
+            // matrix when it has one, and the ratio.
+            CHECK(static_cast<int>(pictures.size()) == shown + 1);
+            ratios.push_back(body[body.size() - 2] | (body[body.size() - 1] << 8));
+        }
+        else if (code == 1)
+            ++shown;
+    }
+    CHECK(streams == 1);
+    CHECK(pictures == std::vector<int>({0, 1, 2, 3}));
+    CHECK(ratios == std::vector<int>({0, 1, 2, 3}));
+
+    // With no one to give the video, the movie goes without it and says so.
+    swf::Writer bare(640, 360, 24.0, swf::Color{255, 255, 255, 255});
+    fla::swfmovie::Movie without(*document->document, bare, drawer);
+    without.write();
+    CHECK(without.problems().size() == 1);
+    for (const auto& [code, body] : swfTags(bare.finish(false)))
+        CHECK(code != 60 && code != 61);
+}
+
+TEST(an_html5_page_plays_a_video_in_step_with_its_timeline)
+{
+    std::unique_ptr<fla::FLADocument> document = documentWithVideo(4);
+    CHECK(document != nullptr);
+    if (!document)
+        return;
+    // Held on after the video's end, and a second keyframe that carries on.
+    fla::Layer* layer = document->document->timelines[0]->layers[0];
+    layer->frames[0]->duration = 3;
+    addKey(*layer, 3, 3, "clip.mp4");
+    VideoArt art;
+    std::vector<std::string> notes;
+    const std::string content = fla::html5::content(*document->document, art, fla::html5::Options(), &notes);
+    CHECK(notes.empty());
+    CHECK(art.names == std::vector<std::string>({"clip.mp4"}));
+    CHECK(content.find("\"videos\":[{\"src\":\"video0.mp4\"}]") != std::string::npos);
+    CHECK(content.find("\"t\":\"v\",\"id\":0,\"m\":[1,0,0,1,12,0]}") != std::string::npos);
+    CHECK(content.find("\"t\":\"v\",\"id\":0,\"vf\":2,\"m\":") != std::string::npos);
+    CHECK(content.find("\"t\":\"v\",\"id\":0,\"vf\":3") != std::string::npos);
+    CHECK(content.find("\"vf\":4") == std::string::npos);
+
+    // A video Phoenix has no pictures for is left out, with a note.
+    document->document->extraFiles.clear();
+    VideoArt none;
+    const std::string bare = fla::html5::content(*document->document, none, fla::html5::Options(), &notes);
+    CHECK(bare.find("\"t\":\"v\"") == std::string::npos && bare.find("\"videos\"") == std::string::npos);
+    CHECK(notes.size() == 1);
 }

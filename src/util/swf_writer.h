@@ -320,6 +320,25 @@ struct MorphPath
     std::vector<Segment> end;
 };
 
+/// A video as a movie holds it: a stream (DefineVideoStream) and its
+/// pictures, one a frame (VideoFrame), which the timeline it is placed on
+/// gives as it goes. A placement's ratio says which frame shows.
+struct VideoStream
+{
+    /// 2 is Sorenson H.263, which every player has.
+    int codec = 2;
+    int width = 0;
+    int height = 0;
+    bool smoothing = true;
+    /// Each frame's picture as the codec has it.
+    std::vector<std::vector<uint8_t>> frames;
+};
+
+/// The video of an FLV file, its pictures as an SWF holds them,  width
+/// by  height pixels. Empty (no frames) when the file is not an FLV or
+/// its video is not Sorenson H.263.
+VideoStream videoFromFlv(const std::vector<uint8_t>& flv, int width, int height);
+
 /// A movie clip's own timeline (DefineSprite): characters placed and
 /// removed, sounds started and scripts run frame by frame, as a movie's
 /// are. Written with Writer::defineSprite.
@@ -330,6 +349,9 @@ public:
     void place(const Placement& placement);
     void remove(int depth);
     void startSound(int id, const SoundInfo& info);
+    /// The picture of frame \a frame (from 0) of video stream \a stream
+    /// (VideoFrame), before the frame that first shows it.
+    void videoFrame(int stream, int frame, const std::vector<uint8_t>& picture);
     /// The frame's label (FrameLabel); an anchor names a place to link to.
     void frameLabel(const std::string& name, bool anchor = false);
     /// Actions run as the frame is entered (DoAction), ActionEnd last.
@@ -427,6 +449,13 @@ public:
     /// 9-slice scaling for movie clip \a sprite (DefineScalingGrid): the
     /// box in its own space, in pixels, whose corners keep their size.
     void defineScalingGrid(int sprite, double left, double top, double right, double bottom);
+
+    /// A video stream, without its pictures (DefineVideoStream); its
+    /// character id, 0 when it has no frames or too many.
+    int defineVideoStream(const VideoStream& video);
+    /// The picture of frame \a frame (from 0) of video stream \a stream
+    /// (VideoFrame), before the frame that first shows it.
+    void videoFrame(int stream, int frame, const std::vector<uint8_t>& picture);
 
     /// Puts or changes a character at a depth.
     void place(const Placement& placement);

@@ -476,3 +476,21 @@ phoenix.start({}).then(function (player) {
 )JS"),
         "label button true"));
 }
+
+TEST(html5_runtime_videos_show_the_frame_their_timeline_says)
+{
+    // Without a page there is no video element to play: the object still
+    // takes its place, at the video's size or the size its entry gives.
+    Runtime js;
+    CHECK(same(js.run(R"JS(
+phoenix._.videos = [{src: "movie_assets/video0.mp4", w: 320, h: 180, fps: 24, n: 48}];
+var own = new flash.media.Video();
+own._attach(0, null);
+own._showFrame(7);
+var sized = new flash.media.Video(100, 50);
+sized._attach(0, [64, 36]);
+__result = [own.width, own.height, own.videoWidth, own.videoHeight, own._frame, sized.width, sized.height,
+    own.hitTestPoint(10, 10), own instanceof flash.display.DisplayObject].join(" ");
+)JS"),
+        "320 180 320 180 7 64 36 true true"));
+}

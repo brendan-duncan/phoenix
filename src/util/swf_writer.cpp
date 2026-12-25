@@ -472,6 +472,84 @@ void Sprite::startSound(int id, const SoundInfo& info)
     appendTag(_tags, 15, startSoundBody(id, info)); // StartSound
 }
 
+namespace {
+
+std::vector<uint8_t> videoFrameBody(int stream, int frame, const std::vector<uint8_t>& picture)
+{
+    std::vector<uint8_t> body = {static_cast<uint8_t>(stream & 0xFF), static_cast<uint8_t>((stream >> 8) & 0xFF),
+        static_cast<uint8_t>(frame & 0xFF), static_cast<uint8_t>((frame >> 8) & 0xFF)};
+    body.insert(body.end(), picture.begin(), picture.end());
+    return body;
+}
+
+} // namespace
+
+VideoStream videoFromFlv(const std::vector<uint8_t>& flv, int width, int height)
+{
+    VideoStream out;
+    out.width = width;
+    out.height = height;
+    if (flv.size() < 13 || flv[0] != 'F' || flv[1] != 'L' || flv[2] != 'V')
+        return out;
+    const auto u24 = [&flv](size_t at) {
+        return (static_cast<size_t>(flv[at]) << 16) | (static_cast<size_t>(flv[at + 1]) << 8) | flv[at + 2];
+    };
+    // The header, then tags, each after the size of the one before: its
+    // kind, its size, when it shows, and its data.
+    size_t at = (static_cast<size_t>(flv[5]) << 24) | (static_cast<size_t>(flv[6]) << 16) |
+        (static_cast<size_t>(flv[7]) << 8) | flv[8];
+    at += 4;
+    while (at + 11 <= flv.size())
+    {
+        const int kind = flv[at] & 0x1F;
+        const size_t size = u24(at + 1);
+        const size_t data = at + 11;
+        if (data + size > flv.size())
+            break;
+        // A video tag starts with the kind of frame and the codec; frames
+        // that say nothing of the picture (5) are not pictures.
+        if (kind == 9 && size > 1 && (flv[data] >> 4) != 5)
+        {
+            if ((flv[data] & 0x0F) != 2)
+            {
+                out.frames.clear();
+                return out;
+            }
+            out.frames.emplace_back(flv.begin() + static_cast<std::ptrdiff_t>(data + 1),
+                flv.begin() + static_cast<std::ptrdiff_t>(data + size));
+        }
+        at = data + size + 4;
+    }
+    return out;
+}
+
+void Sprite::videoFrame(int stream, int frame, const std::vector<uint8_t>& picture)
+{
+    appendTag(_tags, 61, videoFrameBody(stream, frame, picture)); // VideoFrame
+}
+
+int Writer::defineVideoStream(const VideoStream& video)
+{
+    if (video.frames.empty() || video.frames.size() > 65535 || video.width <= 0 || video.height <= 0 ||
+        video.width > 65535 || video.height > 65535)
+        return 0;
+    const int id = _nextId++;
+    Bits body;
+    body.u16(id);
+    body.u16(static_cast<int>(video.frames.size()));
+    body.u16(video.width);
+    body.u16(video.height);
+    body.u8(video.smoothing ? 1 : 0);
+    body.u8(video.codec);
+    tag(60, body.bytes); // DefineVideoStream
+    return id;
+}
+
+void Writer::videoFrame(int stream, int frame, const std::vector<uint8_t>& picture)
+{
+    tag(61, videoFrameBody(stream, frame, picture)); // VideoFrame
+}
+
 void Sprite::showFrame()
 {
     appendTag(_tags, 1, {});

@@ -13,6 +13,7 @@
 #include "../edit/html5_actionscript2.h"
 #include "../edit/html5_export.h"
 #include "../edit/swf_actionscript3.h"
+#include "../edit/video_item.h"
 #include "../play/script/class_path.h"
 #include "movie_hooks.h"
 
@@ -240,6 +241,36 @@ public:
         return index;
     }
 
+    int video(const std::string& name) override
+    {
+        const auto known = _videoIndex.find(name);
+        if (known != _videoIndex.end())
+            return known->second;
+        int index = -1;
+        const fla::Document::VideoInfo* info = fla::video::find(_document, name);
+        const fla::LazyBytes* data = info ? fla::video::dataOf(_document, *info) : nullptr;
+        // Formats that hold only pictures (loosePictures) have no place
+        // for a video.
+        if (data && !loosePictures && info->frames > 0 && info->fps > 0.0)
+        {
+            const std::vector<uint8_t>& bytes = data->get();
+            const int n = static_cast<int>(_videos.size());
+            const QString file = QString("%1/video%2.mp4").arg(_assets).arg(n);
+            if (!bytes.empty() &&
+                write(file, QByteArray(reinterpret_cast<const char*>(bytes.data()), static_cast<qsizetype>(bytes.size()))))
+            {
+                index = n;
+                _videos.push_back("{\"src\":" + fla::html5::quoted(file.toStdString()) + ",\"name\":" +
+                                  fla::html5::quoted(name) + ",\"w\":" + std::to_string(info->width) + ",\"h\":" +
+                                  std::to_string(info->height) + ",\"fps\":" +
+                                  QByteArray::number(info->fps, 'g', 8).toStdString() + ",\"n\":" +
+                                  std::to_string(info->frames) + "}");
+            }
+        }
+        _videoIndex[name] = index;
+        return index;
+    }
+
     std::string picture(const fla::Timeline& timeline, int from, int to, int frame) override
     {
         // A scene's stage, as a published movie shows it, or what a
@@ -308,6 +339,14 @@ public:
         std::string out;
         for (const std::string& sound : _sounds)
             out += (out.empty() ? "" : ",") + sound;
+        return "[" + out + "]";
+    }
+
+    std::string videos() override
+    {
+        std::string out;
+        for (const std::string& video : _videos)
+            out += (out.empty() ? "" : ",") + video;
         return "[" + out + "]";
     }
 
@@ -748,6 +787,8 @@ private:
     std::map<QByteArray, int> _frameIndex;
     std::vector<std::string> _sounds;
     std::map<std::string, int> _soundIndex;
+    std::vector<std::string> _videos;
+    std::map<std::string, int> _videoIndex;
     std::map<std::string, std::string> _soundLinkage;
 };
 

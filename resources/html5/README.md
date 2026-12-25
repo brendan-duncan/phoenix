@@ -316,6 +316,7 @@ face and is the host `avm1.js` asks:
              {"in": 7, "r": [x, y, w, h], "w", "h"},  // a part of image 7, a sheet
              {"src": "movie_assets/frames7.webp", "w", "h", "sheet": 1}],
   "sounds": [{"src": "movie_assets/sound0.mp3", "name": "...", "linkage": "..."}],
+  "videos": [{"src": "movie_assets/video0.mp4", "name": "...", "w", "h", "fps", "n": frames}],  // when it has any
   "art": [Shape, ...],                // shapes, by index
   "texts": [TextField, ...],          // text fields, by index
   "symbols": [Symbol, ...],           // by index
@@ -359,7 +360,14 @@ by drawing from the sheet.
   those scripts added on top).
 - `t` and `id`: what it is: `"s"` a symbol (`id` into `symbols`), `"a"` a
   shape (into `art`), `"x"` a text field (into `texts`), `"b"` a bitmap
-  (into `images`).
+  (into `images`), `"v"` a video (into `videos`).
+- `vf`: for a video, the frame of it shown (0 when left out), and `sz`:
+  `[width, height]` when it is not drawn at the video's own size. A video
+  element the page never shows plays the file, muted (its sound is a
+  stream sound of the timeline); `flash.media.Video` draws its frames.
+  While `vf` goes up by one a frame the element plays by itself, a little
+  faster or slower as it falls behind or gets ahead (and put right when
+  it is more than four frames out); otherwise it is held on `vf`.
 - `m`: its matrix `[a, b, c, d, tx, ty]`; none for the identity. Tweens
   are worked out frame by frame, so each frame has its own.
 - `ct`: its color transform `[rm, gm, bm, am, ro, go, bo, ao]`.
