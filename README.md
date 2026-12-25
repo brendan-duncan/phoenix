@@ -1,4 +1,4 @@
-# Phoenix Animation
+# Phoenix Animate
 
 Phoenix is a free, open source 2D animation app for people who love to make drawings move. Sketch with brushes that respond to pressure and tilt, animate frame by frame, or let tweens and bones do some of the heavy lifting. If you have a folder of old FLA files, bring those too: Phoenix can open them, so you can pick up where you left off. When your animation is ready to meet the world, export it as a video, GIF, or image sequence. Phoenix runs on Windows, macOS, and Linux.
 
