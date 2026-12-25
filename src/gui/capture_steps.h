@@ -16,6 +16,8 @@ namespace commands {
 ///   tool <name>                    the toolbox's tool
 ///   click <x,y> [shift] [ctrl] [alt]
 ///   drag <x,y> <x,y> [shift] [ctrl] [alt]
+///   drag widget:<name>@x,y <x,y> [shift] [ctrl] [alt]
+///                                  a drag over a widget, by its own points
 ///   stroke <x,y> <x,y>... [hold]    a drag through each point; with hold
 ///                                  the button stays down until release
 ///   release                        lets go of a held stroke

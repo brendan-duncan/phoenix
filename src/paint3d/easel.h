@@ -3,7 +3,9 @@
 #include "painted3d.h"
 
 #include <cstddef>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 /// Painting on a model by hand, apart from the window that shows it.
@@ -55,7 +57,9 @@ class Painting
 public:
     explicit Painting(const Model& model, std::vector<SurfaceStroke> strokes = {});
 
-    const std::vector<SurfaceStroke>& strokes() const { return _strokes; }
+    const std::vector<SurfaceStroke>& strokes() const { return *_strokes; }
+    /// The strokes as they are now, which stay so whatever is painted after.
+    std::shared_ptr<const std::vector<SurfaceStroke>> snapshot() const { return _strokes; }
 
     /// A stroke of the brush, seen from \a view: begin() with the pen's first
     /// sample, extend() with each one after and finish(). While it goes on,
@@ -72,7 +76,8 @@ public:
     /// what was on top before is rubbed out.
     void beginErase();
     int erase(const Camera& view, double x, double y);
-    void finishErase();
+    /// False when nothing was.
+    bool finishErase();
 
     /// The color at a point: the paint's, or the guide's where it is bare.
     bool colorAt(const Camera& view, double x, double y, Color& color) const;
@@ -102,9 +107,10 @@ private:
     };
     void did(Step step);
     void repaint();
+    std::vector<SurfaceStroke>& own();
 
     const Model& _model;
-    std::vector<SurfaceStroke> _strokes;
+    std::shared_ptr<std::vector<SurfaceStroke>> _strokes;
     std::vector<Step> _steps;
     size_t _done = 0;
     size_t _savedAt = 0;
@@ -117,6 +123,13 @@ private:
     std::vector<fla::BrushSample> _pen;
     std::vector<size_t> _rubbed;
 };
+
+/// Strokes as bytes, those rubbed out left out, and back again for the model
+/// they are on; and a model, its points as floats.
+std::string encodePainting(const std::vector<SurfaceStroke>& strokes, size_t triangles, const std::string& modelPath = {});
+bool decodePainting(std::string_view bytes, const Model& model, std::vector<SurfaceStroke>& strokes, std::string& error);
+std::string encodeModel(const Model& model);
+bool decodeModel(std::string_view bytes, Model& model, std::string& error);
 
 /// Brings a model of any units to a size the brush's allowances suit: ten
 /// across when it is under two or over twenty thousand. Left alone otherwise.

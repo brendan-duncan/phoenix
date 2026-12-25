@@ -554,6 +554,17 @@ void drawFilmCamera(QPainter& painter)
     painter.drawPolygon(QPolygonF{{11.5, 8.8}, {15, 7}, {15, 13.5}, {11.5, 11.7}});
 }
 
+void drawScene3D(QPainter& painter)
+{
+    // A box with a stroke of paint on its side.
+    painter.setPen(QPen(ink(), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPolygon(QPolygonF{{8, 1.5}, {14, 4.5}, {14, 11}, {8, 14.5}, {2, 11}, {2, 4.5}});
+    painter.drawPolyline(QPolygonF{{2, 4.5}, {8, 7.7}, {14, 4.5}});
+    painter.drawLine(QPointF(8, 7.7), QPointF(8, 14.5));
+    painter.setPen(QPen(ink(), 2.4, Qt::SolidLine, Qt::RoundCap));
+    painter.drawLine(QPointF(4.2, 8.6), QPointF(5.9, 10.4));
+}
+
 void drawMaskPair(QPainter& painter, bool masked)
 {
     // Fill the mask itself on the parent, the visible area on a child.
@@ -935,6 +946,7 @@ void LayersPanel::applyTheme()
         {LayerRole::Guided, {glyph(drawGuided), "Guided layer"}},
         {LayerRole::Sound, {glyph(drawSound), "Sound track"}},
         {LayerRole::Labels, {glyph(drawLabels), "Frame labels"}},
+        {LayerRole::Scene3D, {glyph(drawScene3D), "3D scene — press C to move its camera, and paint it with Insert > 3D Scene > Paint"}},
     };
     _folderIcon = glyph(drawFolderClosed);
     _openFolderIcon = glyph(drawFolderOpen);

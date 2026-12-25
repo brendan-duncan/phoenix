@@ -428,6 +428,21 @@ private slots:
     /// Insert > Camera: the scene's multiplane camera layer.
     void addCamera();
 
+    /// Insert > 3D Scene: a glTF model on a layer of its own, painted on in
+    /// a window and filmed by the layer's 3D camera (main_window_scene3d.cpp).
+    void add3DScene();
+    void paint3DScene();
+    static bool is3DModel(const QString& path);
+    bool import3DScene(const QString& path, QString& error);
+    /// The current layer when it shows a 3D scene, or null.
+    fla::Layer* currentScene3DLayer() const;
+    /// The painting window's view from the camera, and the camera from it.
+    void look3DFromCamera();
+    void set3DCameraHere();
+    /// Brings the painting window in line with the document, or closes it.
+    void sync3DPainting();
+    void close3DPainting();
+
     /// The Bone tool's bone: a new armature of the two instances on a pose
     /// layer above the first one's layer, or a bone more on the armature the
     /// first one is in, as one undo step.
@@ -850,6 +865,8 @@ private:
     std::unique_ptr<BrushTool> _inkBrushTool;
     /// Brush Properties, open beside the stage while it is shown.
     QPointer<BrushPropertiesDialog> _brushProperties;
+    QPointer<class Paint3DWindow> _paint3D;
+    fla::Layer* _paint3DLayer = nullptr;
     /// Window > Render Queue, made when first asked for and kept.
     QPointer<class RenderQueue> _renderQueue;
     QPointer<class CommandPalette> _commandPalette;

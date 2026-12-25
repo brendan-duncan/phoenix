@@ -16,6 +16,7 @@
 #include "motion_blur.h"
 #include "motion_object.h"
 #include "node_graph.h"
+#include "scene3d.h"
 #include "other_apps.h"
 #include "shape_operators.h"
 #include "swf_actionscript3.h"
@@ -489,6 +490,8 @@ std::vector<BakedRun> bakedRuns(const Timeline& timeline)
         const Layer* layer = layers[static_cast<size_t>(i)];
         if (!plain(i))
             continue;
+        if (scene3d::isScene(*layer))
+            add(i, i + 1, "a painted 3D scene");
         if (compositing::isAdjustment(*layer))
             add(i, n, "an adjustment layer");
         else if (compositing::layerModeOf(*layer) != compositing::LayerMode::Normal)

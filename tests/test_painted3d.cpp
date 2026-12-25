@@ -1,7 +1,7 @@
 #include "test_util.h"
 
-#include "../prototypes/painted3d/easel.h"
-#include "../prototypes/painted3d/painted3d.h"
+#include "../src/paint3d/easel.h"
+#include "../src/paint3d/painted3d.h"
 #include "../prototypes/painted3d/village.h"
 #include "../src/edit/vector_import.h"
 
@@ -135,6 +135,40 @@ TEST(painted3d_reads_gltf_with_embedded_data_and_node_transforms)
     CHECK_NEAR(model.positions[1].x, 7.0);
     CHECK_NEAR(model.positions[2].y, 2.0);
     CHECK_NEAR(model.normal(0).z, 1.0);
+
+    // With a material seen from both sides, a triangle for each.
+    std::ifstream in(path, std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    in.close();
+    const std::string cloth = "\"name\":\"cloth\",";
+    text.insert(text.find(cloth) + cloth.size(), "\"doubleSided\":true,");
+    std::ofstream(path, std::ios::binary) << text;
+    Model both;
+    CHECK(loadGltf(path, both, error));
+    CHECK(both.triangles.size() == 2);
+    if (both.triangles.size() == 2)
+        CHECK(std::fabs(both.normal(0).z - 1.0) < 1e-9 && std::fabs(both.normal(1).z + 1.0) < 1e-9);
+}
+
+TEST(painted3d_faces_seen_from_behind_are_not_there)
+{
+    // As looking into a room, or a sky, from outside: the wall between faces
+    // away, and the paint goes on the one beyond it and shows.
+    Model model = walls({{0.0, 3.0}, {2.0, 0.8}});
+    for (size_t i = 2; i < 4; ++i)
+        std::swap(model.triangles[i].b, model.triangles[i].c);
+    model.prepare();
+    const Camera view = cameraFrom({0, 0, 5});
+    const std::vector<SurfaceStroke> strokes = paintedOn(model, view);
+    CHECK(strokes.size() == 1 && strokes[0].part == 0);
+    CHECK(render(model, strokes, view, RenderSettings()).size() == 1);
+    // The guide shows what the brush would touch: from behind, only the
+    // small wall, which faces that way.
+    const Camera behind = cameraFrom({0, 0, -5});
+    const Picture guide = guidePicture(model, behind);
+    CHECK(alphaAt(guide, 160, 90) == 255);
+    CHECK(alphaAt(guide, 40, 90) == 0);
+    CHECK(alphaAt(guidePicture(model, view), 100, 90) == 255);
 }
 
 TEST(painted3d_refuses_damaged_models)

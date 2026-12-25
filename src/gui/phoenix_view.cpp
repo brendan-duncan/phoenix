@@ -5,6 +5,7 @@
 #include "brush_material.h"
 #include <QDataStream>
 #include "../edit/motion_blur.h"
+#include "scene3d_picture.h"
 #include "../edit/shape_operators.h"
 #include "../edit/adjustments.h"
 #include "../edit/swf_movie.h"
@@ -5179,6 +5180,12 @@ QTransform PhoenixView::parentingAt(const fla::Layer* layer, const fla::Frame* f
     return result;
 }
 
+void PhoenixView::setScene3DGuides(bool on)
+{
+    _scene3DGuides = on;
+    update();
+}
+
 void PhoenixView::setCameraView(bool on)
 {
     _cameraView = on;
@@ -5541,6 +5548,8 @@ void PhoenixView::drawLayer(QPainter& painter, const fla::Layer* layer, fla::Loo
         }
         const LayerFrame* savedState = _drawnState;
         _drawnState = &state;
+        if (fla::scene3d::isScene(*layer))
+            drawScene3D(painter, *layer, state);
         drawFrame(painter, state.frame, state.tweenFrame, state.tweenProgress);
         _drawnState = savedState;
         if (parented)
@@ -5548,6 +5557,82 @@ void PhoenixView::drawLayer(QPainter& painter, const fla::Layer* layer, fla::Loo
     }
 
     _outlineColor = previousOutline;
+}
+
+void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const LayerFrame& state)
+{
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    // Not in an SWF's captured art, nor over again for every onion skin.
+    if (!document || !painter.device() || _capture || _onlyElement || _outlineColor.isValid() || (_frameOverride >= 0 && !_exporting))
+        return;
+    // It takes its turn among what is drawn below, with and above the
+    // elements being moved.
+    if (_frameDepth == 0 && !_maskPass && _drawPhase != DrawPhase::All)
+    {
+        const int ordinal = _drawOrdinal++;
+        if (_drawPhase == DrawPhase::Scan || (_drawPhase == DrawPhase::Below && ordinal >= _firstMoving) ||
+            (_drawPhase == DrawPhase::Live && (ordinal < _firstMoving || ordinal > _lastMoving)) ||
+            (_drawPhase == DrawPhase::Above && ordinal <= _lastMoving))
+            return;
+    }
+    const QRectF stage(0.0, 0.0, std::max(1, document->width), std::max(1, document->height));
+    const QTransform device = painter.combinedTransform();
+    if (!device.mapRect(stage).intersects(QRectF(0, 0, painter.device()->width(), painter.device()->height())))
+        return;
+    const fla::scene3d::ScenePtr scene = fla::scene3d::find(*document, layer);
+    if (!scene)
+    {
+        if (!_exporting)
+        {
+            painter.save();
+            painter.setPen(QPen(QColor(200, 60, 60), 0));
+            painter.drawRect(stage);
+            painter.drawText(stage, Qt::AlignCenter, "The 3D scene is not in this document");
+            painter.restore();
+        }
+        return;
+    }
+
+    // As many pixels as it covers, up to what stays quick to draw.
+    const qreal ratio = painter.device()->devicePixelRatioF();
+    const double scale = std::max(std::hypot(device.m11(), device.m12()), std::hypot(device.m21(), device.m22())) * ratio;
+    const double most = 4096.0 / std::max(stage.width(), stage.height());
+    const double used = std::clamp(scale, 1.0 / std::min(stage.width(), stage.height()), most);
+    const QSize size(std::max(1, qRound(stage.width() * used)), std::max(1, qRound(stage.height() * used)));
+    painted3d::PictureOptions options;
+    options.guide = _scene3DGuides && !_exporting && !_movie && !_maskPass;
+    options.fine = _exporting;
+    const painted3d::RenderSettings air = fla::scene3d::airOf(layer);
+    const fla::scene3d::Shot shot = fla::scene3d::shotAt(layer, state.frame->index + state.offset + _subframe);
+    const QString how = QString("%1 %2 %3 %4 %5 %6").arg(options.guide).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
+                            .arg(air.haze.g).arg(air.haze.b);
+
+    QImage image;
+    for (size_t i = 0; i < _scene3DPictures.size(); ++i)
+    {
+        const Scene3DPicture& held = _scene3DPictures[i];
+        if (held.scene.lock() == scene && held.revision == scene->revision() && held.shot == shot && held.size == size &&
+            held.how == how)
+        {
+            image = held.image;
+            std::rotate(_scene3DPictures.begin(), _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i),
+                _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            break;
+        }
+    }
+    if (image.isNull())
+    {
+        image = scene3d_picture::draw(*scene, shot.camera(size.width(), size.height()), air, options);
+        if (image.isNull())
+            return;
+        _scene3DPictures.insert(_scene3DPictures.begin(), {scene, scene->revision(), shot, size, how, image});
+        if (_scene3DPictures.size() > 4)
+            _scene3DPictures.pop_back();
+    }
+    painter.save();
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    painter.drawImage(stage, image);
+    painter.restore();
 }
 
 void PhoenixView::tweenTurnOf(const fla::Frame& frame, fla::TweenRotation& rotation, int& turns)

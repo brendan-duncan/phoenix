@@ -1,6 +1,7 @@
 #include "xfl_content.h"
 
 #include "../edit/phoenix_features.h"
+#include "../edit/scene3d.h"
 
 #include "xfl_writer.h"
 
@@ -166,6 +167,9 @@ bool XFLContent::buildUnguarded(const Document& document, const std::string& pro
         // Tiles baked when the file was last written are made again.
         if (file.first.rfind(std::string("bin/") + XFLWriter::kBakedDataPrefix, 0) == 0)
             continue;
+        // Only Phoenix documents (.phx) keep painted 3D scenes.
+        if (scene3d::isSceneFile(file.first))
+            continue;
         XFLEntry entry;
         entry.path = file.first;
         entry.binary = &file.second.get();
@@ -223,6 +227,10 @@ std::vector<std::string> unsupportedContent(const Document& document)
         if (!known)
             unsupported.push_back("a feature of a newer Phoenix: " + feature);
     }
+    for (const features::Use& use : features::used(document))
+        if (use.feature->phxOnly)
+            unsupported.push_back(std::string(use.feature->title) + " (" + use.where +
+                "): only a Phoenix document (.phx) keeps them");
     if (!document.phxUnknownChunks.empty() || !document.phxUnknown.empty())
         unsupported.push_back("parts saved by a newer Phoenix");
 

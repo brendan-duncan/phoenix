@@ -2,7 +2,7 @@
 
 Import a 3D model as a guide, paint brush strokes on it, and film the strokes with an animated 3D camera. The strokes are rendered and the model is not. Start with painted environments that 2D characters move through; animated models come later.
 
-This is an idea, not a commitment. The prototype decides whether the rest goes ahead.
+Scenes are in the app: `Insert > 3D Scene`. How they are kept is in [docs/phx-format.md](../docs/phx-format.md#painted-3d-scenes).
 
 ## 1. Prototype
 
@@ -27,11 +27,14 @@ What it showed:
 
 ## 2. Scene and camera
 
-- [ ] Add a painted 3D scene item that sits on a layer, so 2D art and the multiplane camera work around it.
-- [ ] Add a 3D camera with keyframes for position, target, roll and field of view, with easing and motion paths.
-- [ ] Save models, strokes and cameras in the document, with undo.
+- [x] Add a painted 3D scene item that sits on a layer, so 2D art and the multiplane camera work around it.
+- [x] Add a 3D camera with keyframes for position, target, roll and field of view, with easing and a smooth path through the keys.
+- [ ] Show the camera's path in 3D and shape it by hand. Add its values to Function Curves.
+- [x] Save models, strokes and cameras in the document, with undo.
 - [ ] Place, turn and scale several models in one scene.
-- [ ] Show the guide shaded, as a wireframe or hidden. Never export it.
+- [x] Show the guide shaded or hidden. Never export it.
+- [ ] Show it as a wireframe, and in the model's own colors.
+- [ ] Copy a scene's layer into another document.
 
 ## 3. Painting
 
@@ -47,11 +50,13 @@ What it showed:
 
 Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them.
 
-- [ ] Say so when a document with a painted scene is saved as FLA or published as SWF, and what is left out.
-- [ ] Draw the scene on the stage with WebGPU, between the 2D layers.
-- [ ] Export image sequences and video through the normal movie export.
+- [x] Say so when a document with a painted scene is saved as FLA or published as SWF, and what is left out.
+- [x] Draw the scene on the stage with WebGPU, between the 2D layers. The picture is read back and drawn as an image, up to 4096 pixels across; zoomed in further, it is stretched.
+- [ ] Draw only the part in view when zoomed in, and hand the picture to the stage without reading it back.
+- [x] Export image sequences and video through the normal movie export.
 - [ ] Consider drawing strokes live with WebGPU in published HTML5.
-- [ ] Cache projected strokes while the camera and scene are still.
+- [x] Keep the picture while the camera and scene are still.
+- [ ] Start a stroke without copying the painting: 65 to 80 ms with 306,000 strokes, too little to notice with a few thousand.
 
 ## 5. Stylization
 

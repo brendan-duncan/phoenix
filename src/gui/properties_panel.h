@@ -165,6 +165,9 @@ signals:
     /// Something drawn was edited through the Object, Frame or Doc tab.
     void documentEdited();
 
+    /// Paint, on a 3D scene's keyframe.
+    void paint3DRequested();
+
     /// The Object tab's Edit for a gradient or bitmap fill: the Color panel
     /// takes \a fill to edit and apply back.
     void editFillRequested(const fla::FillStyle* fill);
@@ -258,6 +261,7 @@ private:
 
     /// The camera keyframe \a frame's sections: where it looks, its zoom
     /// and turn, and its color effect over the whole scene.
+    void addScene3DSections(QVBoxLayout* layout, fla::Layer* layer, fla::Frame* frame);
     void addCameraSections(QVBoxLayout* layout, fla::Frame* frame);
     /// The Tool tab's camera sections, while the Camera tool is in use: the
     /// camera's keyframe at the playhead.

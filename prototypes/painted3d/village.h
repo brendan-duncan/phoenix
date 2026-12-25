@@ -1,6 +1,6 @@
 #pragma once
 
-#include "painted3d.h"
+#include "../../src/paint3d/painted3d.h"
 
 /// The test scene of the painted 3D prototype: a village painted by a stand-in
 /// for an artist. It turns the view square to each surface of the guide and

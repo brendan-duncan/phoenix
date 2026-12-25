@@ -6,6 +6,7 @@
 #include "../edit/templates.h"
 #include "../edit/palettes.h"
 #include "../edit/three_d.h"
+#include "../edit/scene3d.h"
 #include "../edit/text_animators.h"
 
 #include "../data/color_transform.h"
@@ -326,6 +327,11 @@ public:
     /// has one. On by default; off shows the stage as drawn.
     void setCameraView(bool on);
     bool cameraView() const { return _cameraView; }
+
+    /// The models of painted 3D scenes, as clay under the paint while
+    /// editing. Never in an export.
+    void setScene3DGuides(bool on);
+    bool scene3DGuides() const { return _scene3DGuides; }
     bool editMultipleFrames() const { return _editMultiple; }
 
     /// Rulers along the top and left of the stage, in stage pixels.
@@ -2111,6 +2117,22 @@ private:
     /// through a camera; the identity otherwise.
     fla::ColorTransform cameraColor();
     bool _cameraView = true;
+
+    /// A painted 3D scene as its layer's camera sees it on the frame
+    /// shown, over the stage's area.
+    void drawScene3D(QPainter& painter, const fla::Layer& layer, const LayerFrame& state);
+    bool _scene3DGuides = true;
+    struct Scene3DPicture
+    {
+        std::weak_ptr<fla::scene3d::Scene> scene;
+        quint64 revision = 0;
+        fla::scene3d::Shot shot;
+        QSize size;
+        QString how;
+        QImage image;
+    };
+    /// The last few drawn, newest first.
+    std::vector<Scene3DPicture> _scene3DPictures;
 
     /// An element drawn with a transform other than its own (an object
     /// motion tween's), set while that element is drawn.

@@ -370,6 +370,17 @@ file with `std::ifstream`, checks the CRC, inflates and strips the header the
 first time something needs the bytes. Phoenix holds no handle on the file in
 between, so a save can replace it.
 
+### Painted 3D scenes
+
+A painted 3D scene ([src/edit/scene3d.h](../src/edit/scene3d.h)) is two package files and a layer that names them.
+
+- `bin/phoenix_scene3d_N.model` holds the guide model's points, triangles, objects and material colors. It never changes after the import.
+- `bin/phoenix_scene3d_N.paint` holds the strokes. Each dab names a triangle and a place on it. Erased strokes are not written.
+- The layer has `phoenixScene3D="phoenix_scene3d_N"`, and `phoenixScene3DAir="#RRGGBB distance"` for haze.
+- Each keyframe has `phoenixScene3DCamera` with eight numbers: the point looked at (x, y, z), distance, turn, rise, roll and vertical view angle.
+
+`encodeModel` and `encodePainting` in [src/paint3d/easel.cpp](../src/paint3d/easel.cpp) write the two files. Both begin with an eight-letter mark and a version digit, and are little-endian. Loading drops the files of a scene no layer shows. The FLA and XFL writers leave out the files and the attributes (`Feature::phxOnly`).
+
 ## Compatibility
 
 ### Versions

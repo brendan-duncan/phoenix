@@ -662,7 +662,7 @@ MainWindow::MainWindow(const QString& initialFile, QWidget* parent, bool startup
         if (!fla::camera::filmingOf(*scene))
             addCamera();
         return fla::camera::filmingOf(*scene);
-    });
+    }, [this] { return currentScene3DLayer(); });
     _brushTool = std::make_unique<BrushTool>(BrushTool::Kind::Fluid, _selection, stack, _drawingStyle);
     _classicBrushTool = std::make_unique<BrushTool>(BrushTool::Kind::Classic, _selection, stack, _drawingStyle);
     _inkBrushTool = std::make_unique<BrushTool>(BrushTool::Kind::Ink, _selection, stack, _drawingStyle);
@@ -894,7 +894,7 @@ void MainWindow::dropEvent(QDropEvent* event)
         // drop: what Phoenix takes is kept with the files it opens.
         const QString given = url.toLocalFile();
         const bool wanted = isDocumentPath(given) || isExtensionPackage(given) || MediaImport::isImage(given) ||
-            MediaImport::isSound(given) || MediaImport::isArtwork(given);
+            MediaImport::isSound(given) || MediaImport::isArtwork(given) || is3DModel(given);
         const QString path = wanted ? web_files::keepDropped(given) : QString();
         if (path.isEmpty())
             continue;
@@ -915,6 +915,14 @@ void MainWindow::dropEvent(QDropEvent* event)
         }
         if (MediaImport::isImage(path) || MediaImport::isSound(path) || MediaImport::isArtwork(path))
             media << path;
+        if (is3DModel(path) && _flaDocument && _flaDocument->document)
+        {
+            event->acceptProposedAction();
+            QString error;
+            if (!import3DScene(path, error))
+                modal::warning(this, "Add 3D Scene", error);
+            return;
+        }
     }
     if (media.isEmpty() || !_flaDocument || !_flaDocument->document)
         return;
@@ -939,6 +947,7 @@ void MainWindow::dropEvent(QDropEvent* event)
 
 void MainWindow::releaseDocument()
 {
+    close3DPainting();
     // Nothing a tool is in the middle of may outlive the document, nor a
     // field being typed in a panel.
     if (_flaDocument)
@@ -7831,6 +7840,13 @@ void MainWindow::setupMenus()
     QAction* cameraAction = insertMenu->addAction("Ca&mera");
     cameraAction->setStatusTip("A multiplane camera for the scene: pan, zoom and turn it, with layers at depths");
     connect(cameraAction, &QAction::triggered, this, &MainWindow::addCamera);
+    QMenu* scene3DMenu = insertMenu->addMenu("&3D Scene");
+    QAction* add3DAction = scene3DMenu->addAction("From &Model...");
+    add3DAction->setStatusTip("A 3D model (glTF) on a layer of its own, to paint on and film with a 3D camera; only the paint shows in the movie");
+    connect(add3DAction, &QAction::triggered, this, &MainWindow::add3DScene);
+    QAction* paint3DAction = scene3DMenu->addAction("&Paint...");
+    paint3DAction->setStatusTip("Turn the current layer's 3D model and paint brush strokes on it");
+    connect(paint3DAction, &QAction::triggered, this, &MainWindow::paint3DScene);
     QAction* separateAction = insertMenu->addAction("Color &Art Layer");
     separateAction->setStatusTip("Move the current layer's fills to a color art layer under it; the bucket there paints within its lines");
     connect(separateAction, &QAction::triggered, this, &MainWindow::separateLineAndColor);
@@ -8421,6 +8437,14 @@ void MainWindow::setupMenus()
     connect(cameraViewAction, &QAction::toggled, this, [this](bool on) {
         if (_phoenixView)
             _phoenixView->setCameraView(on);
+    });
+    QAction* guides3DAction = viewMenu->addAction("3D &Models");
+    guides3DAction->setCheckable(true);
+    guides3DAction->setChecked(true);
+    guides3DAction->setStatusTip("Show the models of 3D scenes under their paint; they are never in the movie");
+    connect(guides3DAction, &QAction::toggled, this, [this](bool on) {
+        if (_phoenixView)
+            _phoenixView->setScene3DGuides(on);
     });
     viewMenu->addSeparator();
 
@@ -9267,7 +9291,10 @@ void MainWindow::confirmPhoenixFeatures(std::function<void()> proceed)
         proceed();
         return;
     }
-    const std::vector<fla::features::Use> uses = fla::features::used(*_flaDocument->document);
+    std::vector<fla::features::Use> uses = fla::features::used(*_flaDocument->document);
+    // What the file does not keep at all is confirmLossySave()'s to say.
+    uses.erase(std::remove_if(uses.begin(), uses.end(), [](const fla::features::Use& use) { return use.feature->phxOnly; }),
+        uses.end());
     if (uses.empty())
     {
         proceed();
@@ -11385,6 +11412,8 @@ bool MainWindow::exportSwf(const QString& path, const QSize& size, QString& erro
     }
     else
     {
+        if (const std::string left = fla::swfmovie::leftOut(*document); !left.empty())
+            _swfNotes << QString::fromStdString(left);
         if (fla::swfmovie::hasScripts(*document))
             _swfNotes << QString("The movie's scripts are left out: it is drawn as frames of shapes for %1.")
                              .arg(QString::fromStdString(flat));
@@ -12126,6 +12155,8 @@ void MainWindow::updateEditState()
     }
     emit editStateChanged();
     refreshActions();
+    if (!_editContext.commandStack().isInMacro() && !_editContext.commandStack().isExecuting())
+        sync3DPainting();
     const fla::CommandStack& stack = _editContext.commandStack();
     if (AutoSave* autoSave = activeAutoSave())
         autoSave->noteChanged();
@@ -13704,6 +13735,7 @@ void MainWindow::setupPropertiesPanel()
 
     // The other tabs edit the document through the undo stack; the stage
     // and the timeline redraw from it.
+    connect(_propertiesPanel, &PropertiesPanel::paint3DRequested, this, &MainWindow::paint3DScene);
     connect(_propertiesPanel, &PropertiesPanel::documentEdited, this, [this]() {
         if (_phoenixView)
         {

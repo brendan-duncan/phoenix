@@ -22,6 +22,9 @@
 namespace fla {
 
 class PaintBrushLibrary;
+namespace scene3d {
+class Scene;
+}
 
 class Document : public DOMElement
 {
@@ -99,6 +102,10 @@ public:
     /// extraFiles, and the bytes they were read from (paintBrushesOf).
     mutable std::shared_ptr<const PaintBrushLibrary> paintBrushes;
     mutable const void* paintBrushesSource = nullptr;
+
+    /// The painted 3D scenes read from their files among extraFiles so far,
+    /// by name; null for one that can't be read (scene3d::find).
+    mutable std::map<std::string, std::shared_ptr<scene3d::Scene>> scenes3d;
 
     /// The library's sounds, as much as playing them needs: the name frames
     /// refer to them by, how the data is laid out, and where under the

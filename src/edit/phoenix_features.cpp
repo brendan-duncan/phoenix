@@ -108,6 +108,8 @@ const std::vector<Feature>& all()
         {"interactive-states", "Interactive states",
             "the scripts the states were turned into, which play the same, but no States panel to change them in",
             {"phoenixStates"}},
+        {"painted-3d", "Painted 3D scenes", "empty layers: neither the model nor the paint on it is in the file",
+            {"phoenixScene3D", "phoenixScene3DAir", "phoenixScene3DCamera"}, true},
     };
     return list;
 }

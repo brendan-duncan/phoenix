@@ -235,6 +235,9 @@ set(HEADERS
     src/gui/xsheet_panel.h
     src/gui/layer_depth_panel.h
     src/gui/camera_tool.h
+    src/gui/paint3d_canvas.h
+    src/gui/paint3d_window.h
+    src/gui/scene3d_picture.h
     src/gui/bone_tool.h
     src/gui/asset_warp_tool.h
     src/gui/three_d_tool.h
@@ -611,6 +614,10 @@ set(SOURCES
     src/gui/main_window_friendly.cpp
     src/gui/main_window_artist.cpp
     src/gui/main_window_animation.cpp
+    src/gui/main_window_scene3d.cpp
+    src/gui/paint3d_canvas.cpp
+    src/gui/paint3d_window.cpp
+    src/gui/scene3d_picture.cpp
     src/gui/stage_drawers.cpp
     src/gui/starter_templates.cpp
     src/gui/video_import.cpp
@@ -758,8 +765,8 @@ if(PHOENIX_GPU)
     list(APPEND HEADERS src/gpu/gpu_device.h src/gpu/rive_canvas.h)
     # The comparison of renderers (Phoenix gpu-bakeoff) is the desktop's.
     if(NOT PHOENIX_WEB)
-        list(APPEND SOURCES src/gpu/rive_backend.cpp src/gpu/gpu_bakeoff.cpp)
-        list(APPEND HEADERS src/gpu/vector_backend.h src/gpu/gpu_bakeoff.h)
+        list(APPEND SOURCES src/gpu/rive_backend.cpp src/gpu/gpu_bakeoff.cpp src/gpu/gpu_painter.cpp)
+        list(APPEND HEADERS src/gpu/vector_backend.h src/gpu/gpu_bakeoff.h src/gpu/gpu_painter.h)
     else()
         list(APPEND SOURCES src/gpu/web_stage.cpp)
         list(APPEND HEADERS src/gpu/web_stage.h)

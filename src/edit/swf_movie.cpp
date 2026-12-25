@@ -332,6 +332,14 @@ bool Drawer::shows(const Timeline& timeline, const Layer& layer) const
     return !scene || layer.isVisible();
 }
 
+std::string leftOut(const Document& document)
+{
+    for (const features::Use& use : features::used(document))
+        if (use.feature && std::strcmp(use.feature->id, "painted-3d") == 0)
+            return "Painted 3D scenes are left out (" + use.where + "): SWF has no place for them";
+    return std::string();
+}
+
 std::string unstructured(const Document& document)
 {
     // What Phoenix draws that a movie's own drawing of its clips cannot
@@ -2022,6 +2030,8 @@ Movie::Movie(const Document& document, swf::Writer& writer, Drawer& drawer, cons
         if (use.feature && (std::strcmp(use.feature->id, "shape-operators") == 0 ||
                                std::strcmp(use.feature->id, "text-animators") == 0))
             _state->animatedArt = true;
+    if (const std::string left = leftOut(document); !left.empty())
+        _state->problem(left);
 }
 
 Movie::~Movie() = default;

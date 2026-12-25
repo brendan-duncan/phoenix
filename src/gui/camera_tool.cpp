@@ -24,15 +24,16 @@ constexpr double kPi = 3.14159265358979323846;
 
 } // namespace
 
-CameraTool::CameraTool(fla::CommandStack& commands, std::function<fla::Layer*()> camera)
+CameraTool::CameraTool(fla::CommandStack& commands, std::function<fla::Layer*()> camera,
+    std::function<fla::Layer*()> scene3D)
     : _commands(commands)
     , _camera(std::move(camera))
+    , _scene3D(std::move(scene3D))
 {
 }
 
-fla::Frame* CameraTool::keyframe(PhoenixView& view)
+fla::Frame* CameraTool::keyframe(PhoenixView& view, fla::Layer* layer)
 {
-    fla::Layer* layer = _camera ? _camera() : nullptr;
     if (!layer)
         return nullptr;
     const int at = view.playheadFrame();
@@ -61,10 +62,30 @@ bool CameraTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF
         return false;
     const fla::FLADocument* fla = view.flaDocument();
     const fla::Document* document = fla ? fla->document : nullptr;
-    if (!document || view.inSymbol())
+    if (!document)
+        return true;
+    _madeKey = false;
+    if (fla::Layer* layer = _scene3D ? _scene3D() : nullptr)
+    {
+        if (layer->isLocked())
+            return true;
+        _startShot = fla::scene3d::shotAt(*layer, view.playheadFrame());
+        _commands.beginMacro("3D Camera");
+        _frame = keyframe(view, layer);
+        if (!_frame)
+        {
+            _commands.endMacro();
+            return true;
+        }
+        _before = _frame->extraAttributes;
+        _instance = nullptr;
+        _grab = documentPos;
+        _dragging = _in3D = true;
+        return true;
+    }
+    if (view.inSymbol())
         return true;
     _commands.beginMacro("Camera");
-    _madeKey = false;
     fla::Layer* layer = _camera ? _camera() : nullptr;
     const fla::Timeline* scene = document->currentScene();
     if (!layer || !scene)
@@ -74,7 +95,7 @@ bool CameraTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF
     }
     // Where the camera is now, tweened or not, is where the drag starts.
     _start = fla::camera::stateAt(*scene, view.playheadFrame(), document->width, document->height);
-    _frame = keyframe(view);
+    _frame = keyframe(view, layer);
     if (!_frame)
     {
         _commands.endMacro();
@@ -104,8 +125,36 @@ bool CameraTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF&
     const fla::Document* document = fla ? fla->document : nullptr;
     if (!document)
         return true;
-    fla::camera::State state = _start;
     const QPointF delta = documentPos - _grab;
+    if (_in3D)
+    {
+        // By the stage's height, so that it feels the same on any stage.
+        const double height = std::max(1, document->height);
+        fla::scene3d::Shot shot = _startShot;
+        if (event->modifiers() & Qt::ShiftModifier)
+            shot.distance = std::clamp(shot.distance * std::exp(delta.y() / height * 3.0), 0.05, 5000.0);
+        else if (event->modifiers() & Qt::AltModifier)
+        {
+            painted3d::Orbit orbit = shot.orbit();
+            orbit.pan(delta.x(), delta.y(), document->height);
+            shot = shot.from(orbit);
+        }
+        else if (event->modifiers() & (Qt::ControlModifier | Qt::MetaModifier))
+            shot = shot.looking(delta.x() / height * shot.fov, -delta.y() / height * shot.fov);
+        else
+        {
+            shot.turn -= delta.x() / height * 200.0;
+            shot.rise = std::clamp(shot.rise + delta.y() / height * 200.0, -89.0, 89.0);
+        }
+        if (delta.isNull())
+            _frame->extraAttributes = _before;
+        else
+            fla::scene3d::setShot(_frame->extraAttributes, shot);
+        view.clearCaches();
+        view.update();
+        return true;
+    }
+    fla::camera::State state = _start;
     if (event->modifiers() & Qt::ShiftModifier)
     {
         // Up moves in, down moves out.
@@ -160,6 +209,8 @@ void CameraTool::finish(PhoenixView& view, bool keep)
     if (!_dragging)
         return;
     _dragging = false;
+    const char* name = _in3D ? "3D Camera" : "Camera";
+    _in3D = false;
     if (_frame && _instance)
     {
         const fla::Transform after = _instance->transform;
@@ -174,7 +225,7 @@ void CameraTool::finish(PhoenixView& view, bool keep)
         _frame->extraAttributes = _before;
         if (keep && after != _before)
             _commands.push(fla::CommandPtr(new fla::SetPropertyCommand<std::vector<std::pair<std::string, std::string>>>(
-                _frame->extraAttributes, _before, after, "Camera")));
+                _frame->extraAttributes, _before, after, name)));
     }
     _commands.endMacro();
     // A keyframe made for a gesture that was called off goes with it.
@@ -206,10 +257,17 @@ void CameraTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale
     const fla::FLADocument* fla = view.flaDocument();
     const fla::Document* document = fla ? fla->document : nullptr;
     const fla::Timeline* scene = document ? document->currentScene() : nullptr;
-    if (!scene || view.inSymbol())
+    const fla::Layer* scene3D = _scene3D ? _scene3D() : nullptr;
+    if (!scene || (view.inSymbol() && !scene3D))
         return;
     const fla::camera::State state = fla::camera::stateAt(*scene, view.playheadFrame(), document->width, document->height);
-    const QString text = fla::camera::filmingOf(*scene)
+    const fla::scene3d::Shot shot = scene3D ? fla::scene3d::shotAt(*scene3D, view.playheadFrame()) : fla::scene3d::Shot();
+    const QString text = scene3D
+        ? QString("3D camera  %1 away   turn %2\u00b0   rise %3\u00b0      Drag: go round   Shift: nearer   Alt: slide   Ctrl: look round")
+              .arg(shot.distance, 0, 'f', 1)
+              .arg(shot.turn, 0, 'f', 0)
+              .arg(shot.rise, 0, 'f', 0)
+        : fla::camera::filmingOf(*scene)
         ? QString("Camera  %1, %2   %3%   %4\u00b0")
               .arg(state.x, 0, 'f', 0)
               .arg(state.y, 0, 'f', 0)

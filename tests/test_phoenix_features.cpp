@@ -2,6 +2,8 @@
 
 #include "../src/data/document.h"
 #include "../src/data/fla_document.h"
+#include "../src/data/layer.h"
+#include "../src/data/timeline.h"
 #include "../src/edit/phoenix_features.h"
 #include "../src/parser/fla_parser.h"
 #include "../src/phx/phx_document.h"
@@ -87,6 +89,9 @@ TEST(every_phoenix_feature_is_found)
     CHECK(document && document->document);
     if (!document || !document->document)
         return;
+    // Kept in Phoenix documents alone, so not in the sample, which goes
+    // through XFL.
+    document->document->timelines.front()->layers.back()->extraAttributes.emplace_back("phoenixScene3D", "phoenix_scene3d_1");
     const std::set<std::string> found = idsOf(*document->document);
     for (const fla::features::Feature& feature : fla::features::all())
     {

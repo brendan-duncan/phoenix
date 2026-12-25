@@ -164,6 +164,10 @@ set(PHOENIX_CORE_SOURCES
 
 set(PHOENIX_CORE_FILE_SOURCES
     edit/node_graph.cpp
+    edit/scene3d.cpp
+    paint3d/painted3d.cpp
+    paint3d/painter.cpp
+    paint3d/easel.cpp
     edit/psd_import.cpp
     edit/motion_object.cpp
     edit/ik_pose.cpp

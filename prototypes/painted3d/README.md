@@ -1,6 +1,6 @@
 # Painted 3D prototype
 
-Brush strokes painted on a 3D model and filmed by a 3D camera. The strokes are drawn and the model is not. This is stage 1 of the [painted 3D roadmap](../../TODO/painted-3d.md). It is kept apart from the app: only the tests and the program below build it.
+Brush strokes painted on a 3D model and filmed by a 3D camera. The strokes are drawn and the model is not. This is stage 1 of the [painted 3D roadmap](../../TODO/painted-3d.md). The code that paints and draws is in the app now ([src/paint3d](../../src/paint3d) and [src/gpu](../../src/gpu)); what is left here is the test village and two small programs.
 
 ## Try it
 
@@ -19,6 +19,7 @@ This writes the 18-second fly-through of the village as 433 PNG pictures. Useful
 - `--pick X,Y` says which stroke shows at a pixel.
 - `--gpu` draws with the graphics card through WebGPU, and `--fine` then smooths the edges further. The whole film takes seconds rather than minutes.
 - `--compare` draws both ways and says how far apart the pictures are. `--time` saves no pictures, for timing alone.
+- `--phx village.phx` saves the painted village as a Phoenix document, with the flight as camera keyframes, and draws nothing. The output folder can be left out.
 
 ## Paint by hand
 
@@ -27,7 +28,7 @@ cmake --build build --config Release --target painted3d_studio
 build/Release/painted3d_studio
 ```
 
-It opens the village unpainted; `--village` opens it painted, and a `.glb`, `.gltf` or saved `.paint3d` file can be named instead. It needs a graphics card.
+It opens the village unpainted; `--village` opens it painted, and a `.glb`, `.gltf` or saved `.paint3d` file can be named instead. Without a graphics card it is slow.
 
 - Left-drag paints. A pen's pressure sets the width, and its eraser end erases.
 - Right-drag or Alt-drag turns the view. Middle-drag moves it, the wheel zooms, F looks at what is under the pointer and Home shows everything.
@@ -44,11 +45,11 @@ The tests are `phoenix_tests painted3d`. Set `PHOENIX_PAINTED3D_OUT` to a folder
 
 ## How it works
 
-- [painted3d.h](painted3d.h) reads the glTF model, paints on it and draws it. `paint()` takes a pen gesture in a view, runs it through the app's own brush (`src/edit/brush_stroke.h`), and casts each dab onto the surface. A dab is kept as a triangle, a place on it, and a size and turn in the model's units.
+- [painted3d.h](../../src/paint3d/painted3d.h) reads the glTF model, paints on it and draws it. `paint()` takes a pen gesture in a view, runs it through the app's own brush (`src/edit/brush_stroke.h`), and casts each dab onto the surface. A dab is kept as a triangle, a place on it, and a size and turn in the model's units.
 - `render()` projects the dabs for a camera, hides those behind the model with a depth buffer, and sweeps each stroke into filled polygons with the app's own code. The result is vector shapes.
 - A stroke is painted once and stays on its surface: every frame draws the same strokes. Objects are drawn from the farthest to the nearest, except that two that touch always keep the same order, so their paint never restacks.
-- [gpu_painter.h](gpu_painter.h) does the work of `render()` in shaders. The strokes go to the graphics card once, and each frame sends only the camera and the order of the objects. It never makes outlines, so SVG comes from `render()` alone. A change to how strokes are projected or hidden belongs in both.
-- [easel.h](easel.h) is painting by hand without the window: strokes, erasing, undo, files and the turning view. [studio.cpp](studio.cpp) is the window.
+- [gpu_painter.h](../../src/gpu/gpu_painter.h) does the work of `render()` in shaders. The strokes go to the graphics card once, and each frame sends only the camera and the order of the objects. It never makes outlines, so SVG comes from `render()` alone. A change to how strokes are projected or hidden belongs in both.
+- [easel.h](../../src/paint3d/easel.h) is painting by hand without the window: strokes, erasing, undo, files and the turning view. [studio.cpp](studio.cpp) puts the app's painting window ([paint3d_window.h](../../src/gui/paint3d_window.h)) on files of its own.
 - [village.h](village.h) is a stand-in for an artist. It turns the view square to each surface and draws gestures over it, choosing brush and color by the material's name and the sun.
 - [make_village.py](make_village.py) builds the guide model.
 

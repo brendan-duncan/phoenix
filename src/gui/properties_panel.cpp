@@ -1452,6 +1452,17 @@ void PropertiesPanel::rebuildCameraToolSections()
     _cameraHolder->setVisible(camera);
     if (!camera)
         return;
+    // On a 3D scene's layer the tool moves that camera, which the frame's
+    // own tab shows.
+    const fla::Layer* current = _links.view ? _links.view->activeLayer() : nullptr;
+    if (current && fla::scene3d::isScene(*current))
+    {
+        QLabel* hint = new QLabel("Drag on the stage to move the 3D camera.", _cameraHolder);
+        hint->setContentsMargins(12, 4, 12, 8);
+        hint->setEnabled(false);
+        _cameraLayout->addWidget(hint);
+        return;
+    }
     fla::Document* doc = document();
     fla::Timeline* scene = doc ? doc->currentScene() : nullptr;
     fla::Layer* layer = scene ? fla::camera::cameraOf(*scene) : nullptr;
@@ -3994,6 +4005,91 @@ void PropertiesPanel::addTextSections(QVBoxLayout* page, const fla::StaticText& 
 // ---------------------------------------------------------------------------
 // Frame tab
 
+void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer, fla::Frame* frame)
+{
+    using Attributes = std::vector<std::pair<std::string, std::string>>;
+    using Shot = fla::scene3d::Shot;
+    PropertySection* camera = addSection(layout, "3D Camera");
+    auto before = std::make_shared<Attributes>();
+    // The camera on the keyframe: between keyframes it is tweened, and the
+    // Camera tool makes one.
+    const Shot shown = fla::scene3d::shotOf(*frame);
+    const auto field = [&](double value, double minimum, double maximum, int decimals, const QString& suffix,
+                           std::function<void(Shot&, double)> set) {
+        HotText* hot = makeHotText(minimum, maximum, decimals, suffix);
+        hot->setValue(value);
+        bindLive(hot,
+            [=]() { *before = frame->extraAttributes; },
+            [=, this](double to) {
+                Shot shot = fla::scene3d::shotOf(*frame);
+                set(shot, to);
+                fla::scene3d::setShot(frame->extraAttributes, shot);
+                if (_links.view)
+                    _links.view->clearCaches();
+                emit documentEdited();
+            },
+            [=, this]() {
+                const Attributes after = frame->extraAttributes;
+                frame->extraAttributes = *before;
+                push(std::make_unique<fla::SetPropertyCommand<Attributes>>(frame->extraAttributes, *before, after, "3D Camera"));
+            });
+        return hot;
+    };
+    const QString degrees = QString::fromUtf8("\u00b0");
+    camera->addField(0, 0, "Looks at X", field(shown.target.x, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.x = v; }));
+    camera->addField(0, 1, "Distance", field(shown.distance, 0.05, 5000.0, 2, "", [](Shot& s, double v) { s.distance = v; }));
+    camera->addField(1, 0, "Y", field(shown.target.y, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.y = v; }));
+    camera->addField(1, 1, "Turn", field(shown.turn, -36000.0, 36000.0, 1, degrees, [](Shot& s, double v) { s.turn = v; }));
+    camera->addField(2, 0, "Z", field(shown.target.z, -1e6, 1e6, 2, "", [](Shot& s, double v) { s.target.z = v; }));
+    camera->addField(2, 1, "Rise", field(shown.rise, -89.0, 89.0, 1, degrees, [](Shot& s, double v) { s.rise = v; }));
+    camera->addField(3, 0, "View", field(shown.fov, 1.0, 150.0, 1, degrees, [](Shot& s, double v) { s.fov = v; }));
+    camera->addField(3, 1, "Roll", field(shown.roll, -3600.0, 3600.0, 1, degrees, [](Shot& s, double v) { s.roll = v; }));
+
+    PropertySection* scene = addSection(layout, "3D Scene");
+    const painted3d::RenderSettings air = fla::scene3d::airOf(*layer);
+    const uint8_t haze[4] = {static_cast<uint8_t>(air.haze.r * 255.0f + 0.5f), static_cast<uint8_t>(air.haze.g * 255.0f + 0.5f),
+        static_cast<uint8_t>(air.haze.b * 255.0f + 0.5f), 255};
+    QToolButton* swatch = makeSwatch(haze, "The color far things fade toward");
+    connect(swatch, &QToolButton::clicked, this, [=, this]() {
+        SwatchPopup::getColor(swatch, document(), QColor(haze[0], haze[1], haze[2]), "Haze Color", false,
+            [=, this](const QColor& chosen) {
+                painted3d::RenderSettings now = fla::scene3d::airOf(*layer);
+                now.haze = {chosen.redF(), chosen.greenF(), chosen.blueF()};
+                Attributes after = layer->extraAttributes;
+                fla::scene3d::setAir(after, now);
+                push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, layer->extraAttributes, after, "Haze"));
+                if (_links.view)
+                    _links.view->clearCaches();
+                emit documentEdited();
+            });
+    });
+    scene->addField(0, 0, "Haze", swatch);
+    HotText* half = makeHotText(0.0, 1e6, 1);
+    half->setValue(air.hazeHalf);
+    half->setToolTip("How far off things are half gone into the haze; 0 for clear air");
+    bindLive(half,
+        [=]() { *before = layer->extraAttributes; },
+        [=, this](double to) {
+            painted3d::RenderSettings now = fla::scene3d::airOf(*layer);
+            now.hazeHalf = to;
+            fla::scene3d::setAir(layer->extraAttributes, now);
+            if (_links.view)
+                _links.view->clearCaches();
+            emit documentEdited();
+        },
+        [=, this]() {
+            const Attributes after = layer->extraAttributes;
+            layer->extraAttributes = *before;
+            push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, *before, after, "Haze"));
+        });
+    scene->addField(0, 1, "Half at", half);
+    auto* paint = new QPushButton("Paint...", this);
+    paint->setObjectName("paint3DButton");
+    paint->setToolTip("Turn the model and paint brush strokes on it");
+    connect(paint, &QPushButton::clicked, this, &PropertiesPanel::paint3DRequested);
+    scene->addWide(1, paint);
+}
+
 void PropertiesPanel::addCameraSections(QVBoxLayout* layout, fla::Frame* frame)
 {
     const fla::Document* doc = document();
@@ -4140,6 +4236,8 @@ void PropertiesPanel::rebuildFrameTab()
     // The multiplane camera's keyframe: where it looks, its zoom and turn,
     // and its color effect.
     const fla::Document* doc = document();
+    if (layer && doc && fla::scene3d::isScene(*layer))
+        addScene3DSections(page, const_cast<fla::Layer*>(layer), frame);
     if (layer && fla::camera::isCamera(*layer) && doc)
     {
         addCameraSections(page, frame);

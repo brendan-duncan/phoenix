@@ -1,0 +1,56 @@
+#include "scene3d_picture.h"
+
+#if defined(PHOENIX_GPU) && !defined(__EMSCRIPTEN__)
+#define PHOENIX_PAINT_ON_GPU
+#include "../gpu/gpu_painter.h"
+#endif
+
+#include <QtGlobal>
+
+namespace scene3d_picture {
+
+painted3d::Painter& painter(fla::scene3d::Scene& scene)
+{
+    const std::vector<painted3d::SurfaceStroke>& strokes = scene.painting.strokes();
+    std::string error;
+    if (scene.painter && scene.unseen < SIZE_MAX && !scene.painter->change(strokes, scene.unseen, error))
+    {
+        qWarning("3D scene: %s", error.c_str());
+        scene.painter = painted3d::makeCpuPainter(*scene.model, strokes);
+    }
+#ifdef PHOENIX_PAINT_ON_GPU
+    if (!scene.painter)
+    {
+        scene.painter = painted3d::GpuPainter::make(*scene.model, strokes, error);
+        if (!scene.painter)
+            qWarning("3D scene: %s", error.c_str());
+    }
+#endif
+    if (!scene.painter)
+        scene.painter = painted3d::makeCpuPainter(*scene.model, strokes);
+    scene.unseen = SIZE_MAX;
+    return *scene.painter;
+}
+
+QImage draw(fla::scene3d::Scene& scene, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
+    const painted3d::PictureOptions& options, const painted3d::Color* paper, painted3d::PictureStats* stats)
+{
+    std::string error;
+    auto picture = std::make_unique<painted3d::Picture>(painter(scene).render(camera, air, paper, options, error, stats));
+    if (picture->rgba.empty())
+    {
+        // The graphics card was lost, or has no room for one this large.
+        qWarning("3D scene: %s", error.c_str());
+        scene.painter = painted3d::makeCpuPainter(*scene.model, scene.painting.strokes());
+        *picture = scene.painter->render(camera, air, paper, options, error, stats);
+        if (picture->rgba.empty())
+            return QImage();
+    }
+    const int width = picture->width;
+    const int height = picture->height;
+    painted3d::Picture* held = picture.release();
+    return QImage(held->rgba.data(), width, height, width * 4, QImage::Format_RGBA8888_Premultiplied,
+        [](void* kept) { delete static_cast<painted3d::Picture*>(kept); }, held);
+}
+
+} // namespace scene3d_picture

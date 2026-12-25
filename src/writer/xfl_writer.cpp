@@ -25,6 +25,7 @@
 #include "../edit/brush_texture.h"
 #include "../edit/brush_material.h"
 #include "../edit/shape_tween.h"
+#include "../edit/scene3d.h"
 #include "../util/parallel.h"
 
 #include "../third_party/tinyxml2/tinyxml2.h"
@@ -120,7 +121,8 @@ void writeKept(XMLElement* node, const std::vector<std::pair<std::string, std::s
 {
     for (const auto& attribute : kept)
     {
-        if (!node->Attribute(attribute.first.c_str()))
+        // Painted 3D scenes stay out of FLA files, their files with them.
+        if (!node->Attribute(attribute.first.c_str()) && !scene3d::isSceneAttribute(attribute.first))
             node->SetAttribute(attribute.first.c_str(), attribute.second.c_str());
     }
 }

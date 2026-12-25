@@ -370,6 +370,16 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
                 return fail("no such tool");
             tool->trigger();
         }
+        else if (step == "drag" && first.startsWith("widget:"))
+        {
+            // From a point of a widget to another of its points.
+            QPointF from;
+            QPointF to;
+            QWidget* widget = window.findChild<QWidget*>(first.section('@', 0, 0).mid(7));
+            if (!widget || !point(first.section('@', 1), from) || words.size() < 3 || !point(words.at(2), to))
+                return fail("expected drag widget:<name>@x,y x,y");
+            dragIn(recording, widget, from, to, modifiersOf(words, 3));
+        }
         else if (step == "click" || step == "drag")
         {
             QPointF from;

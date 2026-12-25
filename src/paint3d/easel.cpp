@@ -12,6 +12,7 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr char kMark[8] = {'P', 'A', 'I', 'N', 'T', '3', 'D', '1'};
+constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '1'};
 
 Vec3 rayAt(const Camera& camera, double x, double y)
 {
@@ -29,7 +30,7 @@ void put(std::string& out, const T& value)
 /// Reads values off the front of a file's bytes, and none past the end.
 struct Reader
 {
-    const std::string& bytes;
+    std::string_view bytes;
     size_t at = 0;
     bool good = true;
 
@@ -71,7 +72,7 @@ bool readHead(Reader& reader, std::string& modelPath, std::string& error)
         error = "This is not a painting.";
         return false;
     }
-    modelPath = reader.bytes.substr(reader.at, length);
+    modelPath = std::string(reader.bytes.substr(reader.at, length));
     reader.at += length;
     return true;
 }
@@ -135,8 +136,16 @@ void settleSize(Model& model)
 
 Painting::Painting(const Model& model, std::vector<SurfaceStroke> strokes)
     : _model(model)
-    , _strokes(std::move(strokes))
+    , _strokes(std::make_shared<std::vector<SurfaceStroke>>(std::move(strokes)))
 {}
+
+/// The strokes to change: a copy of them when someone keeps them as they are.
+std::vector<SurfaceStroke>& Painting::own()
+{
+    if (_strokes.use_count() > 1)
+        _strokes = std::make_shared<std::vector<SurfaceStroke>>(*_strokes);
+    return *_strokes;
+}
 
 bool Painting::begin(const Camera& view, const HandBrush& brush, const fla::BrushSample& sample)
 {
@@ -145,7 +154,7 @@ bool Painting::begin(const Camera& view, const HandBrush& brush, const fla::Brus
     if (!_touched.found)
         return false;
     _painting = true;
-    _start = _strokes.size();
+    _start = _strokes->size();
     _view = view;
     _brush = brush;
     _pen = {sample};
@@ -166,10 +175,10 @@ void Painting::finish()
     if (!_painting)
         return;
     _painting = false;
-    if (_strokes.size() > _start)
+    if (_strokes->size() > _start)
     {
         Step step;
-        step.added = _strokes.size() - _start;
+        step.added = _strokes->size() - _start;
         did(std::move(step));
     }
 }
@@ -197,13 +206,14 @@ void Painting::repaint()
         options.liftEnd = 1.5 * wide;
     }
     std::vector<SurfaceStroke> made = paint(_model, _view, _pen, tip, options);
-    _strokes.resize(_start);
+    std::vector<SurfaceStroke>& strokes = own();
+    strokes.resize(_start);
     for (SurfaceStroke& stroke : made)
     {
         stroke.color = _brush.color;
         stroke.opacity = _brush.opacity;
         // By its number, so that its streaks stay as it is drawn.
-        stroke.seed = static_cast<uint32_t>(_strokes.size()) * 2654435761u + 1u;
+        stroke.seed = static_cast<uint32_t>(strokes.size()) * 2654435761u + 1u;
         if (_brush.kind == HandBrush::Kind::Bristle)
             stroke.bristles = 5;
         if (_brush.kind == HandBrush::Kind::Tuft)
@@ -215,7 +225,7 @@ void Painting::repaint()
             for (float* part : {&stroke.color.r, &stroke.color.g, &stroke.color.b})
                 *part = std::min(*part * tone, 1.0f);
         }
-        _strokes.push_back(std::move(stroke));
+        strokes.push_back(std::move(stroke));
     }
 }
 
@@ -229,31 +239,33 @@ int Painting::erase(const Camera& view, double x, double y)
 {
     // Strokes rubbed out already still count here: what is under them was
     // not on top. They are marked once the rub is over.
-    const int found = strokeAt(_model, _strokes, view, x, y);
+    const int found = strokeAt(_model, *_strokes, view, x, y);
     if (found < 0 || std::find(_rubbed.begin(), _rubbed.end(), static_cast<size_t>(found)) != _rubbed.end())
         return -1;
     _rubbed.push_back(static_cast<size_t>(found));
     return found;
 }
 
-void Painting::finishErase()
+bool Painting::finishErase()
 {
     if (_rubbed.empty())
-        return;
+        return false;
+    std::vector<SurfaceStroke>& strokes = own();
     for (const size_t i : _rubbed)
-        _strokes[i].hidden = true;
+        strokes[i].hidden = true;
     Step step;
     step.erased = std::move(_rubbed);
     _rubbed.clear();
     did(std::move(step));
+    return true;
 }
 
 bool Painting::colorAt(const Camera& view, double x, double y, Color& color) const
 {
-    const int stroke = strokeAt(_model, _strokes, view, x, y);
+    const int stroke = strokeAt(_model, *_strokes, view, x, y);
     if (stroke >= 0)
     {
-        color = _strokes[stroke].color;
+        color = (*_strokes)[stroke].color;
         return true;
     }
     const Hit hit = _model.raycast(view.eye, rayAt(view, x, y), view.nearest, 1e6, -1, true);
@@ -277,18 +289,19 @@ size_t Painting::undo()
 {
     finish();
     if (!canUndo())
-        return _strokes.size();
+        return _strokes->size();
     Step& step = _steps[--_done];
-    size_t first = _strokes.size();
+    std::vector<SurfaceStroke>& strokes = own();
+    size_t first = strokes.size();
     if (step.added > 0)
     {
         first -= step.added;
-        step.kept.assign(std::make_move_iterator(_strokes.begin() + first), std::make_move_iterator(_strokes.end()));
-        _strokes.resize(first);
+        step.kept.assign(std::make_move_iterator(strokes.begin() + first), std::make_move_iterator(strokes.end()));
+        strokes.resize(first);
     }
     for (const size_t i : step.erased)
     {
-        _strokes[i].hidden = false;
+        strokes[i].hidden = false;
         first = std::min(first, i);
     }
     return first;
@@ -298,14 +311,15 @@ size_t Painting::redo()
 {
     finish();
     if (!canRedo())
-        return _strokes.size();
+        return _strokes->size();
     Step& step = _steps[_done++];
-    size_t first = _strokes.size();
-    std::move(step.kept.begin(), step.kept.end(), std::back_inserter(_strokes));
+    std::vector<SurfaceStroke>& strokes = own();
+    size_t first = strokes.size();
+    std::move(step.kept.begin(), step.kept.end(), std::back_inserter(strokes));
     step.kept.clear();
     for (const size_t i : step.erased)
     {
-        _strokes[i].hidden = true;
+        strokes[i].hidden = true;
         first = std::min(first, i);
     }
     return first;
@@ -313,18 +327,22 @@ size_t Painting::redo()
 
 // Files --------------------------------------------------------------------
 
-bool Painting::save(const std::string& path, const std::string& modelPath, std::string& error)
+std::string encodePainting(const std::vector<SurfaceStroke>& strokes, size_t triangles, const std::string& modelPath)
 {
-    finish();
     std::string out(kMark, sizeof(kMark));
     put(out, static_cast<uint32_t>(modelPath.size()));
     out += modelPath;
-    put(out, static_cast<uint32_t>(_model.triangles.size()));
+    put(out, static_cast<uint32_t>(triangles));
     uint32_t count = 0;
-    for (const SurfaceStroke& stroke : _strokes)
+    size_t bytes = 0;
+    for (const SurfaceStroke& stroke : strokes)
+    {
         count += !stroke.hidden;
+        bytes += stroke.hidden ? 0 : 48 + stroke.dabs.size() * sizeof(SurfaceDab);
+    }
+    out.reserve(out.size() + 4 + bytes);
     put(out, count);
-    for (const SurfaceStroke& stroke : _strokes)
+    for (const SurfaceStroke& stroke : strokes)
     {
         if (stroke.hidden)
             continue;
@@ -340,6 +358,183 @@ bool Painting::save(const std::string& path, const std::string& modelPath, std::
         for (const SurfaceDab& dab : stroke.dabs)
             put(out, dab);
     }
+    return out;
+}
+
+bool decodePainting(std::string_view bytes, const Model& model, std::vector<SurfaceStroke>& strokes, std::string& error)
+{
+    Reader reader{bytes};
+    std::string modelPath;
+    if (!readHead(reader, modelPath, error))
+        return false;
+    if (reader.take<uint32_t>() != model.triangles.size())
+    {
+        error = "The painting is on another model, or the model has changed.";
+        return false;
+    }
+    const uint32_t count = reader.take<uint32_t>();
+    std::vector<SurfaceStroke> read;
+    for (uint32_t i = 0; i < count && reader.good; ++i)
+    {
+        SurfaceStroke stroke;
+        stroke.color = reader.take<Color>();
+        stroke.opacity = reader.take<float>();
+        const uint32_t bristles = reader.take<uint32_t>();
+        stroke.seed = reader.take<uint32_t>();
+        stroke.grain = reader.take<float>();
+        stroke.haze = reader.take<float>();
+        stroke.facing = reader.take<float>();
+        stroke.standing = reader.take<uint32_t>() != 0;
+        const uint32_t dabs = reader.take<uint32_t>();
+        bool sound = reader.good && dabs > 0 && dabs <= (bytes.size() - reader.at) / sizeof(SurfaceDab) && bristles <= 15;
+        for (const float v : {stroke.color.r, stroke.color.g, stroke.color.b, stroke.opacity, stroke.grain, stroke.haze, stroke.facing})
+            sound = sound && std::isfinite(v);
+        if (sound)
+            stroke.dabs.reserve(dabs);
+        for (uint32_t k = 0; sound && k < dabs; ++k)
+        {
+            const SurfaceDab dab = reader.take<SurfaceDab>();
+            sound = dab.triangle < model.triangles.size();
+            for (const float v : {dab.u, dab.v, dab.lift, dab.width, dab.height, dab.angle})
+                sound = sound && std::isfinite(v);
+            stroke.dabs.push_back(dab);
+        }
+        if (!sound)
+        {
+            reader.good = false;
+            break;
+        }
+        stroke.bristles = static_cast<int>(bristles);
+        stroke.part = model.triangles[stroke.dabs.front().triangle].part;
+        read.push_back(std::move(stroke));
+    }
+    if (!reader.good)
+    {
+        error = "The painting is damaged.";
+        return false;
+    }
+    strokes = std::move(read);
+    return true;
+}
+
+std::string encodeModel(const Model& model)
+{
+    std::string out(kModelMark, sizeof(kModelMark));
+    const auto name = [&out](const std::string& text) {
+        put(out, static_cast<uint32_t>(text.size()));
+        out += text;
+    };
+    for (const size_t count : {model.positions.size(), model.triangles.size(), model.parts.size(), model.materials.size()})
+        put(out, static_cast<uint32_t>(count));
+    for (const Material& material : model.materials)
+    {
+        name(material.name);
+        put(out, material.color);
+    }
+    for (const Part& part : model.parts)
+    {
+        name(part.name);
+        put(out, part.firstTriangle);
+        put(out, part.triangleCount);
+    }
+    for (const Vec3& p : model.positions)
+        for (const double v : {p.x, p.y, p.z})
+            put(out, static_cast<float>(v));
+    for (const Triangle& t : model.triangles)
+        for (const uint32_t v : {t.a, t.b, t.c, t.material})
+            put(out, v);
+    return out;
+}
+
+bool decodeModel(std::string_view bytes, Model& model, std::string& error)
+{
+    Reader reader{bytes};
+    char mark[8];
+    for (char& c : mark)
+        c = reader.take<char>();
+    bool sound = reader.good && std::memcmp(mark, kModelMark, sizeof(mark)) == 0;
+    const uint32_t points = reader.take<uint32_t>();
+    const uint32_t triangles = reader.take<uint32_t>();
+    const uint32_t parts = reader.take<uint32_t>();
+    const uint32_t materials = reader.take<uint32_t>();
+    // No more of anything than the bytes could hold, before room is made.
+    sound = sound && reader.good && points <= bytes.size() / 12 && triangles <= bytes.size() / 16 && parts <= bytes.size() / 12
+        && materials <= bytes.size() / 16;
+    const auto name = [&] {
+        const uint32_t length = reader.take<uint32_t>();
+        if (!reader.good || length > bytes.size() - reader.at)
+        {
+            reader.good = false;
+            return std::string();
+        }
+        std::string text(bytes.substr(reader.at, length));
+        reader.at += length;
+        return text;
+    };
+    Model read;
+    for (uint32_t i = 0; sound && reader.good && i < materials; ++i)
+    {
+        Material material;
+        material.name = name();
+        material.color = reader.take<Color>();
+        read.materials.push_back(std::move(material));
+    }
+    for (uint32_t i = 0; sound && reader.good && i < parts; ++i)
+    {
+        Part part;
+        part.name = name();
+        part.firstTriangle = reader.take<uint32_t>();
+        part.triangleCount = reader.take<uint32_t>();
+        sound = part.firstTriangle <= triangles && part.triangleCount <= triangles - part.firstTriangle;
+        read.parts.push_back(std::move(part));
+    }
+    if (sound && reader.good)
+    {
+        read.positions.reserve(points);
+        read.triangles.reserve(triangles);
+    }
+    for (uint32_t i = 0; sound && reader.good && i < points; ++i)
+    {
+        const float x = reader.take<float>();
+        const float y = reader.take<float>();
+        const float z = reader.take<float>();
+        sound = std::isfinite(x) && std::isfinite(y) && std::isfinite(z);
+        read.positions.push_back({x, y, z});
+    }
+    for (uint32_t i = 0; sound && reader.good && i < triangles; ++i)
+    {
+        Triangle t;
+        t.a = reader.take<uint32_t>();
+        t.b = reader.take<uint32_t>();
+        t.c = reader.take<uint32_t>();
+        t.material = reader.take<uint32_t>();
+        t.part = UINT32_MAX;
+        sound = t.a < points && t.b < points && t.c < points && t.material < materials;
+        read.triangles.push_back(t);
+    }
+    if (sound && reader.good)
+    {
+        for (uint32_t i = 0; i < parts; ++i)
+            for (uint32_t k = 0; k < read.parts[i].triangleCount; ++k)
+                read.triangles[read.parts[i].firstTriangle + k].part = i;
+        // Every triangle belongs to an object.
+        for (const Triangle& t : read.triangles)
+            sound = sound && t.part != UINT32_MAX;
+    }
+    if (!sound || !reader.good || triangles == 0)
+    {
+        error = "The 3D model is damaged.";
+        return false;
+    }
+    read.prepare();
+    model = std::move(read);
+    return true;
+}
+
+bool Painting::save(const std::string& path, const std::string& modelPath, std::string& error)
+{
+    finish();
+    const std::string out = encodePainting(*_strokes, _model.triangles.size(), modelPath);
     // Beside it first, so that a failure leaves the last one whole.
     const std::filesystem::path to = std::filesystem::u8path(path);
     std::filesystem::path beside = to;
@@ -377,58 +572,11 @@ bool Painting::modelOf(const std::string& path, std::string& modelPath, std::str
 bool Painting::open(const std::string& path, std::string& error)
 {
     std::string bytes;
-    if (!readAll(path, bytes, error))
-        return false;
-    Reader reader{bytes};
-    std::string modelPath;
-    if (!readHead(reader, modelPath, error))
-        return false;
-    if (reader.take<uint32_t>() != _model.triangles.size())
-    {
-        error = "The painting is on another model, or the model has changed.";
-        return false;
-    }
-    const uint32_t count = reader.take<uint32_t>();
     std::vector<SurfaceStroke> strokes;
-    for (uint32_t i = 0; i < count && reader.good; ++i)
-    {
-        SurfaceStroke stroke;
-        stroke.color = reader.take<Color>();
-        stroke.opacity = reader.take<float>();
-        const uint32_t bristles = reader.take<uint32_t>();
-        stroke.seed = reader.take<uint32_t>();
-        stroke.grain = reader.take<float>();
-        stroke.haze = reader.take<float>();
-        stroke.facing = reader.take<float>();
-        stroke.standing = reader.take<uint32_t>() != 0;
-        const uint32_t dabs = reader.take<uint32_t>();
-        bool sound = reader.good && dabs > 0 && dabs <= (bytes.size() - reader.at) / sizeof(SurfaceDab) && bristles <= 15;
-        for (const float v : {stroke.color.r, stroke.color.g, stroke.color.b, stroke.opacity, stroke.grain, stroke.haze, stroke.facing})
-            sound = sound && std::isfinite(v);
-        for (uint32_t k = 0; sound && k < dabs; ++k)
-        {
-            const SurfaceDab dab = reader.take<SurfaceDab>();
-            sound = dab.triangle < _model.triangles.size();
-            for (const float v : {dab.u, dab.v, dab.lift, dab.width, dab.height, dab.angle})
-                sound = sound && std::isfinite(v);
-            stroke.dabs.push_back(dab);
-        }
-        if (!sound)
-        {
-            reader.good = false;
-            break;
-        }
-        stroke.bristles = static_cast<int>(bristles);
-        stroke.part = _model.triangles[stroke.dabs.front().triangle].part;
-        strokes.push_back(std::move(stroke));
-    }
-    if (!reader.good)
-    {
-        error = "The painting is damaged.";
+    if (!readAll(path, bytes, error) || !decodePainting(bytes, _model, strokes, error))
         return false;
-    }
     finish();
-    _strokes = std::move(strokes);
+    _strokes = std::make_shared<std::vector<SurfaceStroke>>(std::move(strokes));
     _steps.clear();
     _done = _savedAt = 0;
     return true;

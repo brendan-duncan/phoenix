@@ -56,6 +56,15 @@ TEST(tool_hints_follow_the_faucet)
     CHECK(contains(hints::hintFor("Eraser", keys(false, false, false), faucet), "remove it whole"));
 }
 
+TEST(tool_hints_follow_a_3d_scene)
+{
+    hints::Context scene;
+    scene.scene3D = true;
+    CHECK(contains(hints::hintFor("Camera", keys(false, false, false)), "Drag to pan"));
+    CHECK(contains(hints::hintFor("Camera", keys(false, false, false), scene), "go round the model"));
+    CHECK(!contains(hints::hintFor("Camera", keys(false, false, false), scene), "Selection tool"));
+}
+
 TEST(every_toolbox_tool_has_a_hint)
 {
     for (const char* tool : {"Selection", "Subselection", "Free Transform", "Gradient Transform", "Lasso", "Polygon",

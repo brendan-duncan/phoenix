@@ -1,0 +1,160 @@
+#pragma once
+
+#include "command.h"
+
+#include "../data/lazy_bytes.h"
+#include "../paint3d/easel.h"
+#include "../paint3d/painter.h"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace fla {
+
+class CommandStack;
+class Document;
+class Frame;
+class Layer;
+class Timeline;
+
+/// Painted 3D scenes in a document. A scene is a model and the strokes
+/// painted on it, kept as two files of the document's; a layer shows it. The
+/// layer's keyframes are empty, and hold a 3D camera each: where it is, tweened
+/// from one to the next, is what the layer shows on a frame. Two layers may
+/// show one scene, each through a camera of its own. Only Phoenix documents
+/// (.phx) keep scenes; FLA and XFL files leave them out. Free of Qt.
+namespace scene3d {
+
+using Attributes = std::vector<std::pair<std::string, std::string>>;
+
+/// Where the 3D camera is: the point it looks at and where it stands from
+/// there, in the model's units and in degrees. Turn may go past 360, for a
+/// tween that goes round more than once.
+struct Shot
+{
+    painted3d::Vec3 target;
+    double distance = 10.0;
+    double turn = 30.0;
+    double rise = 20.0;
+    double roll = 0.0;
+    /// The vertical view angle.
+    double fov = 45.0;
+
+    painted3d::Camera camera(int width, int height) const;
+    painted3d::Orbit orbit() const;
+    /// Where \a orbit looks from, with this one's roll, turned the way
+    /// nearest to this one's turn.
+    Shot from(const painted3d::Orbit& orbit) const;
+    /// Turned where it stands, by degrees to the left and down.
+    Shot looking(double left, double down) const;
+    bool operator==(const Shot& other) const;
+    bool operator!=(const Shot& other) const { return !(*this == other); }
+};
+
+/// Whether \a layer shows a 3D scene, and the name of the scene.
+bool isScene(const Layer& layer);
+std::string nameOf(const Layer& layer);
+
+/// Whether a keyframe holds a camera, the camera it holds, and setting it.
+bool keyed(const Frame& frame);
+Shot shotOf(const Frame& frame);
+void setShot(Attributes& attributes, const Shot& shot);
+
+/// The camera on \a frame of a scene's layer: along a smooth path through
+/// the keyframes that are tweened, still where they are not.
+Shot shotAt(const Layer& layer, double frame);
+
+/// Puts the camera at \a shot on \a frame, as one step: on the keyframe
+/// there, or on a new one the span before is tweened to.
+void key(CommandStack& commands, Layer& layer, int frame, const Shot& shot);
+
+/// The air of a layer's scene: the color far things fade toward, by half
+/// every so many units (0 for clear air).
+painted3d::RenderSettings airOf(const Layer& layer);
+void setAir(Attributes& attributes, const painted3d::RenderSettings& air);
+
+/// A scene as it is worked on: shared by all that show or paint it.
+class Scene
+{
+public:
+    Scene(std::string name, std::shared_ptr<const painted3d::Model> model, std::vector<painted3d::SurfaceStroke> strokes = {});
+
+    const std::string name;
+    const std::shared_ptr<const painted3d::Model> model;
+    painted3d::Painting painting;
+
+    /// Says that the strokes from \a first on are not as they were.
+    void changed(size_t first);
+    /// Goes up with every change.
+    uint64_t revision() const { return _revision; }
+
+    /// What draws it, and the first stroke that has not been handed to it.
+    std::unique_ptr<painted3d::Painter> painter;
+    size_t unseen = 0;
+
+private:
+    uint64_t _revision = 1;
+};
+using ScenePtr = std::shared_ptr<Scene>;
+
+/// The scene \a name of \a document, read when first asked for. Null when
+/// it isn't there or can't be read.
+ScenePtr find(const Document& document, const std::string& name);
+/// The scene \a layer shows, or null.
+ScenePtr find(const Document& document, const Layer& layer);
+
+/// Whether a file of a document's is a scene's.
+bool isSceneFile(const std::string& path);
+/// The scenes' attributes, which FLA files leave out.
+bool isSceneAttribute(const std::string& name);
+/// Takes out the files of scenes no layer shows. Only for a document just
+/// read: undo could want them back.
+void dropUnused(Document& document);
+
+/// A layer for \a scene, \a frames long, that sees all of it. The caller owns it.
+Layer* newSceneLayer(const Timeline& timeline, const Scene& scene, int frames);
+
+/// A scene of \a document's own from a model, not in it yet; \a model is
+/// brought to a workable size and kept as it will be read back.
+ScenePtr make(const Document& document, painted3d::Model model, std::vector<painted3d::SurfaceStroke> strokes, std::string& error);
+
+/// Puts a scene's files in a document. The layer that shows it is added by
+/// a command of its own.
+class AddSceneCommand : public Command
+{
+public:
+    AddSceneCommand(Document* document, ScenePtr scene);
+    void redo() override;
+    void undo() override;
+    std::string name() const override { return "Add 3D Scene"; }
+
+private:
+    Document* _document;
+    ScenePtr _scene;
+    std::vector<std::pair<std::string, LazyBytes>> _files;
+};
+
+/// A stroke painted, or strokes rubbed out, already done in the scene's
+/// painting when it is pushed. Undo goes through the painting's own steps,
+/// so every step of the painting has to be pushed.
+class PaintSceneCommand : public Command
+{
+public:
+    PaintSceneCommand(Document* document, ScenePtr scene, const char* name);
+    void redo() override;
+    void undo() override;
+    std::string name() const override { return _name; }
+
+private:
+    Document* _document;
+    ScenePtr _scene;
+    std::string _name;
+    bool _done = true;
+};
+
+} // namespace scene3d
+
+} // namespace fla

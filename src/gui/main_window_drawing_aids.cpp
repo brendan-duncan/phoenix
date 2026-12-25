@@ -2,6 +2,7 @@
 
 #include "drawing_aids_view.h"
 #include "theme.h"
+#include "timeline_view.h"
 #include "tool_hint_label.h"
 
 #include "../data/document.h"
@@ -209,6 +210,7 @@ void MainWindow::createDrawingAids(QMenu* viewMenu)
     _toolHintLabel->setContext([this]() {
         fla::hints::Context context;
         context.faucet = _drawingStyle.faucet;
+        context.scene3D = currentScene3DLayer() != nullptr;
         return context;
     });
     if (_phoenixView->activeTool())
@@ -218,6 +220,8 @@ void MainWindow::createDrawingAids(QMenu* viewMenu)
         // The Drawing Guides tool shows the handles; the others do not.
         refreshDrawingAids();
     });
+    // The Camera tool does other things on a 3D scene's layer.
+    connect(_timelineView, &TimelineView::currentLayerChanged, _toolHintLabel, [this] { _toolHintLabel->refresh(); });
     QAction* hintsAction = viewMenu->addAction("Tool &Hints");
     hintsAction->setObjectName("viewToolHints");
     hintsAction->setCheckable(true);

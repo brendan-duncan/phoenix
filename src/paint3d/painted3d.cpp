@@ -1,8 +1,8 @@
 #include "painted3d.h"
 
-#include "../../src/util/json.h"
-#include "../../src/util/parallel.h"
-#include "../../src/util/png_writer.h"
+#include "../util/json.h"
+#include "../util/parallel.h"
+#include "../util/png_writer.h"
 
 #include <algorithm>
 #include <chrono>
@@ -549,6 +549,12 @@ private:
                 if (mirrored)
                     std::swap(t.b, t.c);
                 _model.triangles.push_back(t);
+                // Its other side is a face of its own, to be painted apart.
+                if (_root["materials"][material]["doubleSided"].toBool())
+                {
+                    std::swap(t.b, t.c);
+                    _model.triangles.push_back(t);
+                }
             }
         }
         part.triangleCount = static_cast<uint32_t>(_model.triangles.size()) - part.firstTriangle;
@@ -801,7 +807,7 @@ std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const s
 namespace {
 
 /// A triangle in the camera's axes, cut at the near plane and handed to
-/// \a pixel (index, 1 / depth) for each pixel its face covers.
+/// \a pixel (index, 1 / depth) for each pixel its front covers.
 template <typename Pixel>
 void coverTriangle(const Camera& camera, const Lens& lens, const Vec3 (&corner)[3], int top, int bottom, const Pixel& pixel)
 {
@@ -829,7 +835,8 @@ void coverTriangle(const Camera& camera, const Lens& lens, const Vec3 (&corner)[
             y[i] = lens.cy + points[i]->y * lens.focal * w[i];
         }
         const double area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-        if (std::fabs(area) < 1e-9)
+        // Seen from behind, a face hides nothing and takes no paint.
+        if (area > -1e-9)
             continue;
         const int x0 = static_cast<int>(std::max(0.0, std::floor(std::min({x[0], x[1], x[2]}) - 0.5)));
         const int x1 = static_cast<int>(std::min(camera.width - 1.0, std::ceil(std::max({x[0], x[1], x[2]}))));

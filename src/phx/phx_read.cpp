@@ -39,6 +39,7 @@
 #include "../data/video_instance.h"
 #include "../data/symbol_list.h"
 #include "../data/timeline.h"
+#include "../edit/scene3d.h"
 
 #include <algorithm>
 #include <filesystem>
@@ -1685,6 +1686,7 @@ fla::FLADocument* loadUnguarded(const std::string& path, std::string& error, std
         // Nothing to warn about: newer additions are kept as they are.
     }
     collectVideos(*document);
+    fla::scene3d::dropUnused(*document);
     return flaDocument;
 }
 } // namespace

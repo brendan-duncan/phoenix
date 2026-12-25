@@ -7,13 +7,14 @@
 #include "../edit/frame_sound.h"
 #include "../edit/layer_effects.h"
 #include "../edit/review_notes.h"
+#include "../edit/scene3d.h"
 
 /// The role shown beside a layer's name. Several roles share a layer type
 /// in the document, especially guides. A layer's name has no bearing on it.
 enum class LayerRole
 {
     Artwork, Folder, Camera, Adjustment, Matte, Effect, Notes, ColorArt,
-    Mask, Masked, Guide, Guided, Sound, Labels
+    Mask, Masked, Guide, Guided, Sound, Labels, Scene3D
 };
 
 inline LayerRole layerRole(const fla::Layer& layer)
@@ -31,6 +32,8 @@ inline LayerRole layerRole(const fla::Layer& layer)
         return LayerRole::Effect;
     if (fla::review::isNotesLayer(layer))
         return LayerRole::Notes;
+    if (fla::scene3d::isScene(layer) && layer.layerType == Type::Normal)
+        return LayerRole::Scene3D;
     if (layer.layerType == Type::Guide)
         return LayerRole::Guide;
     if (layer.layerType == Type::Mask)

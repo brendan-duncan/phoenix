@@ -1,7 +1,7 @@
 #include "gpu_painter.h"
 #include "gpu_painter.wgsl.h"
 
-#include "../../src/util/parallel.h"
+#include "../util/parallel.h"
 
 #include <webgpu/webgpu_cpp.h>
 
@@ -446,6 +446,8 @@ void GpuPainter::State::makePipelines()
         descriptor.vertex.bufferCount = 1;
         descriptor.vertex.buffers = &layout;
         descriptor.depthStencil = &nearer;
+        // Seen from behind, a face hides nothing and takes no paint.
+        descriptor.primitive.cullMode = wgpu::CullMode::Back;
         depth = device.CreateRenderPipeline(&descriptor);
     }
 
@@ -628,8 +630,8 @@ void GpuPainter::hide(size_t stroke, bool hidden)
     s.queue.WriteBuffer(s.strokes, stroke * sizeof(GpuStroke), &held, sizeof(held));
 }
 
-Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings, const Color& paper, const GpuView& view,
-    std::string& error, GpuStats* stats)
+Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings, const Color* paper, const PictureOptions& view,
+    std::string& error, PictureStats* stats)
 {
     State& s = *_state;
     const bool fine = view.fine;
@@ -721,7 +723,12 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         color.resolveTarget = s.picture.CreateView();
         color.loadOp = wgpu::LoadOp::Clear;
         color.storeOp = wgpu::StoreOp::Discard;
-        color.clearValue = {paper.r, paper.g, paper.b, 1.0};
+        // Over nothing, the color of an edge comes out multiplied by how
+        // much of the pixel is covered.
+        if (paper)
+            color.clearValue = {paper->r, paper->g, paper->b, 1.0};
+        else
+            color.clearValue = {0.0, 0.0, 0.0, 0.0};
         wgpu::RenderPassDepthStencilAttachment attachment;
         attachment.view = s.samplesDepth.CreateView();
         attachment.depthLoadOp = wgpu::LoadOp::Clear;

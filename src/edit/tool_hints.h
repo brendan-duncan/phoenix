@@ -26,6 +26,8 @@ struct Context
 {
     /// The eraser's Faucet is on: a click takes a whole fill or stroke.
     bool faucet = false;
+    /// The Camera tool has a 3D scene's layer to film.
+    bool scene3D = false;
 };
 
 /// The hint for the tool named \a tool (as the toolbox names it: "Brush",

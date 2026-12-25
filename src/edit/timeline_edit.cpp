@@ -1,6 +1,7 @@
 #include "timeline_edit.h"
 #include "../data/document.h"
 #include "motion_object.h"
+#include "scene3d.h"
 
 #include "element_clone.h"
 #include "frame_bake.h"
@@ -455,6 +456,10 @@ Frame* insertKeyframe(Layer& layer, int index, bool blank)
             return frame;
     }
 
+    // A 3D scene's camera is where it was, tweened or not.
+    const bool filmed = scene3d::isScene(layer);
+    const scene3d::Shot shot = filmed ? scene3d::shotAt(layer, index) : scene3d::Shot();
+
     Frame* span = spanAt(layer, index);
     const bool inside = span != nullptr;
     if (span)
@@ -542,6 +547,8 @@ Frame* insertKeyframe(Layer& layer, int index, bool blank)
             layer.frames.push_back(lead);
         }
     }
+    if (filmed)
+        scene3d::setShot(frame->extraAttributes, shot);
     layer.frames.push_back(frame);
     sortFrames(layer);
     updateExtent(layer);

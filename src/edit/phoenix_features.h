@@ -10,7 +10,7 @@ class Document;
 /// The features of Phoenix's own that an FLA has no place for. Phoenix keeps
 /// each in the file all the same, as attributes of its own (named phoenix...)
 /// that other FLA editors leave alone and Phoenix reads back, so FLA and XFL
-/// files keep them. What another editor makes of the file differs: it shows
+/// files keep them (but for the few marked phxOnly). What another editor makes of the file differs: it shows
 /// the artwork without them, and drops them if it saves the file again.
 ///
 /// This is the one list of them, for the warning before an FLA or XFL save,
@@ -27,6 +27,8 @@ struct Feature
     const char* elsewhere;
     /// The attributes that mark its use; one present means the feature is.
     std::vector<const char*> attributes;
+    /// Left out of FLA and XFL files altogether: only a .phx keeps it.
+    bool phxOnly = false;
 };
 
 /// Every Phoenix-only feature, in the order the warning lists them.

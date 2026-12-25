@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../../src/edit/brush_stroke.h"
+#include "../edit/brush_stroke.h"
 
 #include <cmath>
 #include <cstdint>
@@ -8,10 +8,9 @@
 #include <utility>
 #include <vector>
 
-/// The painted 3D prototype (TODO/painted-3d.md): brush strokes painted on
-/// a 3D model and filmed by a 3D camera, with the strokes drawn and the
-/// model not. Not part of the app; it is here to find out whether the look
-/// holds up in motion and what it costs. Free of Qt.
+/// Painted 3D (TODO/painted-3d.md): brush strokes painted on a 3D model and
+/// filmed by a 3D camera, with the strokes drawn and the model not. How a
+/// document keeps them is in edit/scene3d.h. Free of Qt.
 namespace painted3d {
 
 struct Vec3

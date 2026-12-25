@@ -20,6 +20,8 @@ src/
   writer/       writing: XFL XML, FLA zip, XFL folder, edge strings, document diffs
   phx/          the .phx format: container, wire encoding, read, write, dump
   edit/         commands, undo, selection, timeline edits, tweens, importers, exporters
+  paint3d/      painted 3D: models, strokes on them, cameras, drawing them
+  gpu/          drawing with WebGPU: the stage and painted 3D
   play/         Test Movie runtime: display list, ActionScript bindings, AVM1, canvas JS
   jsfl/         the JSFL engine (QuickJS) and its object model
   python/       Python scripting over the same object model
@@ -458,6 +460,11 @@ handles:
   `subselection_tool`, `free_transform_tool`, `pen_tool`, `pencil_tool`, `brush_tools`,
   `paint_tools`, `primitive_tool`, `text_tool`, `bone_tool`, `lasso_tool`, `three_d_tool`,
   `width_tool`, `camera_tool`, and `script_tool` (JSFL tools).
+- **Painted 3D.** A scene layer's picture comes from `drawScene3D`, which asks
+  [src/gui/scene3d_picture.h](../src/gui/scene3d_picture.h) for it. That draws with
+  `GpuPainter` ([src/gpu](../src/gpu/gpu_painter.h)), or on the processor where there is no
+  graphics card. The strokes and the undo of a painting live in one shared `scene3d::Scene`, which the
+  stage and the painting window both draw. `PaintSceneCommand` puts each of its steps on the document's stack.
 - **Rendering.** `paintEvent` → `drawDocument`/`drawStageContents` → `drawTimeline` →
   `drawLayer` → `drawFrame` → `drawElement` → `drawShape`, all with `QPainter`. Masks, layer
   effects, adjustment layers, blurs, onion skin, pegs, guides, rulers and safe zones each have their

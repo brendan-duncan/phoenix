@@ -141,6 +141,11 @@ std::string hintFor(const std::string& tool, const Modifiers& held, const Contex
     if (found == table().end())
         return std::string();
     Hint hint = found->second;
+    if (tool == "Camera" && context.scene3D)
+        hint = {"Drag to go round the model",
+            {{Shift, "Shift: drag to go nearer or farther"}, {Alt, "Alt: drag to slide the view"},
+                {Ctrl, "Ctrl: drag to look round"}},
+            true};
     if (tool == "Eraser" && context.faucet)
         hint.base = "Click a fill or a line to remove it whole";
     std::vector<Entry> entries = hint.entries;

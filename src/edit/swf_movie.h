@@ -103,6 +103,10 @@ public:
 /// empty when it can.
 std::string unstructured(const Document& document);
 
+/// What no movie shows, whichever way it goes out: empty, or a note for the
+/// person publishing.
+std::string leftOut(const Document& document);
+
 /// Whether \a document has scripts: frame scripts or handlers on instances.
 bool hasScripts(const Document& document);
 

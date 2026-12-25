@@ -1,11 +1,19 @@
-#include "painted3d.h"
+#include "../../src/paint3d/painted3d.h"
 #ifdef PHOENIX_GPU
-#include "gpu_painter.h"
+#include "../../src/gpu/gpu_painter.h"
 #endif
+#include "../../src/data/document.h"
+#include "../../src/data/frame.h"
+#include "../../src/data/layer.h"
+#include "../../src/data/timeline.h"
+#include "../../src/edit/scene3d.h"
+#include "../../src/edit/timeline_edit.h"
+#include "../../src/phx/phx_document.h"
 #include "village.h"
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -27,7 +35,61 @@
 /// --turntable circles the village instead of flying through it.
 /// --gpu draws with the graphics card, and --fine then smooths the edges
 /// further; --compare draws both ways and says how far apart they are.
+/// --phx saves the painted scene and its camera as a Phoenix document instead.
 /// --time saves no pictures, so that saving them does not slow the drawing.
+namespace {
+
+const painted3d::Color kPaper{0.42f, 0.38f, 0.36f};
+
+/// The village as a document: a 3D scene on a layer, its camera keyed twice
+/// a second along the flight.
+bool savePhx(const painted3d::Model& model, const std::vector<painted3d::SurfaceStroke>& strokes, const std::string& path, int width,
+    int height, double fps, std::string& error)
+{
+    using namespace fla;
+    Document document(nullptr);
+    document.width = width;
+    document.height = height;
+    document.frameRate = fps;
+    // The paper of the pictures, for where there is no paint.
+    for (int i = 0; i < 3; ++i)
+        document.backgroundColor[i] = static_cast<uint8_t>(std::lround((i == 0 ? kPaper.r : i == 1 ? kPaper.g : kPaper.b) * 255.0f));
+    auto* timeline = new Timeline(&document);
+    timeline->name = "Scene 1";
+    document.timelines.push_back(timeline);
+    const scene3d::ScenePtr scene = scene3d::make(document, model, strokes, error);
+    if (!scene)
+        return false;
+    scene3d::AddSceneCommand(&document, scene).redo();
+    const int frames = static_cast<int>(painted3d::villageFlightLength() * fps) + 1;
+    Layer* layer = scene3d::newSceneLayer(*timeline, *scene, frames);
+    layer->name = "Village";
+    scene3d::setAir(layer->extraAttributes, painted3d::villageAir());
+    timeline->layers.push_back(layer);
+    const std::vector<painted3d::CameraKey> flight = painted3d::villageFlight();
+    const int step = std::max(1, static_cast<int>(fps / 2.0));
+    scene3d::Shot last;
+    for (int at = 0; at < frames; at += step)
+    {
+        const painted3d::Camera camera = painted3d::cameraAt(flight, at / fps, width, height);
+        const painted3d::Vec3 away = camera.eye - camera.target;
+        painted3d::Orbit orbit;
+        orbit.target = camera.target;
+        orbit.distance = painted3d::length(away);
+        orbit.turn = std::atan2(away.x, away.z) * 180.0 / 3.14159265358979;
+        orbit.rise = std::asin(away.y / orbit.distance) * 180.0 / 3.14159265358979;
+        orbit.fov = camera.fov;
+        last = last.from(orbit);
+        last.roll = camera.roll;
+        Frame* key = timeline::insertKeyframe(*layer, at, false);
+        scene3d::setShot(key->extraAttributes, last);
+        key->tweenType = TweenType::Motion;
+    }
+    return phx::save(document, path, {}, error);
+}
+
+} // namespace
+
 int main(int argc, char** argv)
 {
     using namespace painted3d;
@@ -46,6 +108,7 @@ int main(int argc, char** argv)
     bool compare = false;
     bool timing = false;
     std::vector<std::pair<int, int>> picks;
+    std::string phx;
     for (int i = 1; i < argc; ++i)
     {
         const std::string arg = argv[i];
@@ -67,6 +130,8 @@ int main(int argc, char** argv)
                 picks.push_back(at);
             ++i;
         }
+        else if (arg == "--phx")
+            phx = value, ++i;
         else if (arg == "--svg")
             svg = true;
         else if (arg == "--turntable")
@@ -84,9 +149,9 @@ int main(int argc, char** argv)
         else
             folder = arg;
     }
-    if (folder.empty() || width < 16 || height < 16 || width > 16384 || height > 16384 || !(fps > 0.0) || !(density > 0.0))
+    if ((folder.empty() && phx.empty()) || width < 16 || height < 16 || width > 16384 || height > 16384 || !(fps > 0.0) || !(density > 0.0))
     {
-        std::printf("painted3d <model.glb> <out folder> [--size WxH] [--fps N] [--frame N] [--density N] [--guide] [--svg] [--turntable] [--gpu] [--fine] [--compare] [--time]\n");
+        std::printf("painted3d <model.glb> <out folder> [--size WxH] [--fps N] [--frame N] [--density N] [--guide] [--svg] [--turntable] [--gpu] [--fine] [--compare] [--time] [--phx <file>]\n");
         return 2;
     }
 
@@ -99,7 +164,8 @@ int main(int argc, char** argv)
         std::printf("%s\n", error.c_str());
         return 1;
     }
-    std::filesystem::create_directories(folder);
+    if (!folder.empty())
+        std::filesystem::create_directories(folder);
     auto since = clock();
     VillagePaint paintSettings;
     paintSettings.density = density;
@@ -111,6 +177,17 @@ int main(int argc, char** argv)
         model.triangles.size(), strokes.size(), dabs, (dabs * sizeof(SurfaceDab) + strokes.size() * sizeof(SurfaceStroke)) >> 20,
         ms(since) / 1000.0);
 
+    if (!phx.empty())
+    {
+        since = clock();
+        if (!savePhx(model, strokes, phx, width, height, fps, error))
+        {
+            std::printf("%s\n", error.c_str());
+            return 1;
+        }
+        std::printf("Saved in %.1f s\n", ms(since) / 1000.0);
+        return 0;
+    }
     gpu = gpu || compare;
 #ifdef PHOENIX_GPU
     std::unique_ptr<GpuPainter> painter;
@@ -136,7 +213,7 @@ int main(int argc, char** argv)
     const std::vector<CameraKey> flight = villageFlight();
     const double seconds = turntable ? 12.0 : villageFlightLength();
     const int frames = static_cast<int>(seconds * fps) + 1;
-    const Color paper{0.42f, 0.38f, 0.36f};
+    const Color paper = kPaper;
     double total = 0.0;
     double worst = 0.0;
     std::vector<double> times;
@@ -177,8 +254,8 @@ int main(int argc, char** argv)
 #ifdef PHOENIX_GPU
         if (painter)
         {
-            GpuStats gpuStats;
-            Picture fast = painter->render(camera, villageAir(), paper, {fine, false}, error, &gpuStats);
+            PictureStats gpuStats;
+            Picture fast = painter->render(camera, villageAir(), &paper, {fine, false}, error, &gpuStats);
             if (fast.rgba.empty())
             {
                 std::printf("%s\n", error.c_str());

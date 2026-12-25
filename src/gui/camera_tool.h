@@ -3,6 +3,7 @@
 #include "tool.h"
 
 #include "../edit/camera.h"
+#include "../edit/scene3d.h"
 
 #include <QPointF>
 
@@ -25,12 +26,16 @@ class SymbolInstance;
 /// there is none. The scene gets its camera on the first use. A scene
 /// filmed by the FLA's own camera layer has that moved: its keyframes'
 /// camera instance.
+/// With a painted 3D scene's layer current it moves that layer's 3D camera
+/// instead: drag to go round the model, Shift-drag to go nearer or farther,
+/// Alt-drag to slide the view, Ctrl-drag to look round from where it stands.
 class CameraTool : public Tool
 {
 public:
     /// \a camera gives the scene's camera layer, adding one when there is
     /// none (null when there is no scene): Phoenix's, or the FLA's own.
-    CameraTool(fla::CommandStack& commands, std::function<fla::Layer*()> camera);
+    /// \a scene3D gives the current layer when it shows a 3D scene, or null.
+    CameraTool(fla::CommandStack& commands, std::function<fla::Layer*()> camera, std::function<fla::Layer*()> scene3D);
 
     QString name() const override { return "Camera"; }
     QCursor cursor() const override { return Qt::SizeAllCursor; }
@@ -41,17 +46,23 @@ public:
     bool keyPress(PhoenixView& view, QKeyEvent* event) override;
     void paintOverlay(PhoenixView& view, QPainter& painter, double scale) override;
     bool showsSelectionBounds() const override { return false; }
+    /// Ctrl looks round in a 3D scene.
+    bool usesControlKey() const override { return _scene3D && _scene3D(); }
     void deactivate(PhoenixView& view) override;
 
 private:
     /// The camera keyframe on the frame shown, made when there is none.
-    fla::Frame* keyframe(PhoenixView& view);
+    fla::Frame* keyframe(PhoenixView& view, fla::Layer* layer);
     void finish(PhoenixView& view, bool keep);
     /// Keys \a state on the keyframe being dragged.
     void key(const fla::camera::State& state);
 
     fla::CommandStack& _commands;
     std::function<fla::Layer*()> _camera;
+    std::function<fla::Layer*()> _scene3D;
+    /// Moving a 3D scene's camera, from where it was.
+    bool _in3D = false;
+    fla::scene3d::Shot _startShot;
 
     bool _dragging = false;
     bool _madeKey = false;

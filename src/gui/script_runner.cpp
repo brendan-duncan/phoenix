@@ -815,6 +815,14 @@ public:
                 error = problems.isEmpty() ? text(QFileInfo(file).fileName()) + " could not be imported." : std::string();
             return imported;
         }
+        // A 3D model goes on a layer of its own, never in the library.
+        if (MainWindow::is3DModel(file))
+        {
+            QString why;
+            if (!_window.import3DScene(file, why))
+                error = text(why);
+            return error.empty();
+        }
         if (!MediaImport::isImage(file) && !MediaImport::isSound(file) && !MediaImport::isArtwork(file))
         {
             error = text(QFileInfo(file).fileName()) + " is not a file Phoenix imports.";
