@@ -11290,8 +11290,14 @@ void PhoenixView::commitDrop(const PendingDrop& pending)
     // it was drawn and what it cut is as it left it.
     const bool untouched = pending.placed && _commandStack->topCommand() == pending.placed &&
         !_commandStack->isInMacro() && !_commandStack->canRedo();
+    // A fill lifted out by a selection and let go where it came from is still
+    // inside the outline it left there.
+    const fla::Transform& now = pending.shape->transform;
+    const bool atHome = pending.home && pending.home->m11 == now.m11 && pending.home->m12 == now.m12 &&
+        pending.home->m21 == now.m21 && pending.home->m22 == now.m22 && pending.home->tx == now.tx &&
+        pending.home->ty == now.ty;
     commitPendingMerge(*this, *_commandStack, *_selection, pending.shape, pending.frame,
-        pending.keepStrokes, untouched ? &pending.uncut : nullptr);
+        pending.keepStrokes || atHome, untouched ? &pending.uncut : nullptr);
 }
 
 void PhoenixView::markShapeEdited(fla::Shape* shape)
@@ -11397,7 +11403,7 @@ bool PhoenixView::isFloatingRegion(const fla::Element* element) const
     return floatingFor(element) != nullptr;
 }
 
-void PhoenixView::settleFloating()
+void PhoenixView::settleFloating(bool evenSelected)
 {
     if (_floating.empty() || !_selection || !_commandStack)
         return;
@@ -11408,12 +11414,16 @@ void PhoenixView::settleFloating()
     if (_commandStack->isExecuting())
         return;
 
+    // The last lifted goes back first: only the split on top of the history
+    // can be taken back.
     std::vector<FloatingRegion> keep;
-    for (const FloatingRegion& region : _floating)
+    const std::vector<FloatingRegion> regions = _floating;
+    for (auto it = regions.rbegin(); it != regions.rend(); ++it)
     {
-        if (_selection->contains(region.piece))
+        const FloatingRegion& region = *it;
+        if (!evenSelected && _selection->contains(region.piece))
         {
-            keep.push_back(region);
+            keep.insert(keep.begin(), region);
             continue;
         }
 
@@ -11503,6 +11513,7 @@ bool PhoenixView::selectRegionAt(const HitResult& hit, const QPointF& documentPo
 
     _floating.push_back({shape, piece, frame, _commandStack->topCommand()});
     setPendingMerge(piece, frame);
+    _pending.back().home = piece->transform;
     clearCaches();
 
     if (additive)
@@ -11609,6 +11620,7 @@ bool PhoenixView::selectRegionsIn(const QPainterPath& area, bool additive, const
 
         _floating.push_back({shape, piece, frame, _commandStack->topCommand()});
         setPendingMerge(piece, frame);
+        _pending.back().home = piece->transform;
         picked.push_back(piece);
     }
 
@@ -11626,6 +11638,16 @@ bool PhoenixView::selectRegionsIn(const QPainterPath& area, bool additive, const
 
     update();
     return !picked.empty();
+}
+
+void PhoenixView::settleSelection()
+{
+    if (!_selection || !_commandStack || _committingMerge)
+        return;
+    _committingMerge = true;
+    settleFloating(true);
+    _committingMerge = false;
+    flushPendingMerge();
 }
 
 void PhoenixView::flushPendingMerge()
@@ -12843,7 +12865,7 @@ bool PhoenixView::enterSymbol(fla::SymbolInstance* instance, const QTransform* h
         return false;
 
     // Whatever was floating in the outer scope goes in before leaving it.
-    flushPendingMerge();
+    settleSelection();
     if (_selection)
         _selection->clear();
 
@@ -12867,7 +12889,7 @@ bool PhoenixView::editSymbol(const fla::Symbol* symbol)
     if (!symbol || symbol->timelines.empty())
         return false;
     exitToDepth(0);
-    flushPendingMerge();
+    settleSelection();
     if (_selection)
         _selection->clear();
     const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
@@ -13492,7 +13514,7 @@ bool PhoenixView::enterGroup(fla::Group* group)
         std::find(frame->elements.begin(), frame->elements.end(), group) == frame->elements.end())
         return false;
 
-    flushPendingMerge();
+    settleSelection();
     if (_selection)
         _selection->clear();
 
@@ -13548,7 +13570,7 @@ bool PhoenixView::exitScope()
     if (_scope.empty())
         return false;
 
-    flushPendingMerge();
+    settleSelection();
     if (_scope.back().group)
     {
         // What the frame holds that was not there before goes back into a
@@ -14571,14 +14593,14 @@ PhoenixView::ElementBox PhoenixView::shownElementBox(const fla::Element* element
         return {getElementBounds(element), {}};
     const LayerFrame state = resolveLayerFrame(layer, fla::LoopType::PlayOnce, 0);
     if (state.frame != frame)
-        return {getElementBounds(element), {}};
+        return {getElementBounds(element), layerPlacementOf(element)};
     const auto found = std::find(frame->elements.begin(), frame->elements.end(), element);
     if (found == frame->elements.end() || element->elementType() == fla::Element::Type::Group)
-        return {getElementBounds(element), {}};
+        return {getElementBounds(element), layerPlacementOf(element)};
     ElapsedScope elapsed(_elapsed, state.offset);
     const QRectF local = shownLocalBounds(element, 0);
     if (!local.isValid())
-        return {getElementBounds(element), {}};
+        return {getElementBounds(element), layerPlacementOf(element)};
     const size_t index = static_cast<size_t>(found - frame->elements.begin());
     const QTransform parent = parentTransform(layer, frame, fla::LoopType::PlayOnce, 0);
     // Behaviors that repeat it: the box round every copy.

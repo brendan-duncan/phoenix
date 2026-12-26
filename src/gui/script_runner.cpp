@@ -336,7 +336,7 @@ public:
         if (shown && _window._phoenixView)
         {
             _window._phoenixView->exitGroups();
-            _window._phoenixView->flushPendingMerge();
+            _window._phoenixView->settleSelection();
         }
         if (tab.autoSave)
             tab.autoSave->waitForWrite();
@@ -1102,7 +1102,7 @@ jsfl::PanelScript::Result ScriptRunner::evaluate(jsfl::PanelScript& script, cons
     }
     _window.settleGestures();
     if (_window._phoenixView)
-        _window._phoenixView->flushPendingMerge();
+        _window._phoenixView->settleSelection();
     LongRun watch(_window, *_host, name, [&script]() { script.stop(); });
     result = script.evaluate(code.toStdString(), [&watch]() { watch.poll(); });
     if (!result.ok)
@@ -1263,7 +1263,7 @@ bool ScriptRunner::runFile(const QString& path)
     // What is being typed or drawn goes into the document first.
     _window.settleGestures();
     if (_window._phoenixView)
-        _window._phoenixView->flushPendingMerge();
+        _window._phoenixView->settleSelection();
 
     jsfl::RunOptions options;
     options.undoName = QFileInfo(path).completeBaseName().toStdString();

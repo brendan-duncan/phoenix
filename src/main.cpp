@@ -20,6 +20,7 @@
 #include "writer/xfl_folder_writer.h"
 #include <QApplication>
 #include <QImage>
+#include <QMessageBox>
 #include <QProxyStyle>
 #include <QStyleOptionMenuItem>
 #include <QTimer>
@@ -87,6 +88,63 @@ private:
     }
 
     std::function<void(const QString&)> _open;
+};
+
+/// An error no one caught ends one action, not Phoenix with the work in it.
+class PhoenixApplication : public QApplication
+{
+public:
+    using QApplication::QApplication;
+
+    bool notify(QObject* receiver, QEvent* event) override
+    {
+        try
+        {
+            return QApplication::notify(receiver, event);
+        }
+        catch (const std::exception& error)
+        {
+            failed(QString::fromUtf8(error.what()));
+        }
+        catch (...)
+        {
+            failed("Unknown error");
+        }
+        return false;
+    }
+
+private:
+    void failed(const QString& what)
+    {
+        std::fprintf(stderr, "Unexpected error: %s\n", qPrintable(what));
+        // An error as this one is handled, or one a moment after it, as
+        // painting gives, is not another message.
+        if (_handling)
+            return;
+        _handling = true;
+        try
+        {
+            for (QWidget* widget : QApplication::topLevelWidgets())
+                if (MainWindow* window = qobject_cast<MainWindow*>(widget))
+                    window->settleAfterError();
+        }
+        catch (...)
+        {
+        }
+        if (platformName() == "offscreen")
+        {
+            _handling = false;
+            return;
+        }
+        QMessageBox* box = new QMessageBox(QMessageBox::Warning, "Phoenix",
+            "Something went wrong, and the last action may not have finished. A recovery copy of the document was "
+            "written; save your work and restart Phoenix.\n\n" + what);
+        box->setAttribute(Qt::WA_DeleteOnClose);
+        QObject::connect(box, &QMessageBox::finished, this, [this]() { _handling = false; });
+        box->open();
+    }
+
+    bool _handling = false;
 };
 
 /// The platform's style, with room between a menu item's name and its
@@ -254,9 +312,9 @@ int main(int argc, char *argv[])
     // (see its end), so the application outlives it, and the count of
     // arguments it keeps a reference to with it.
     static int webArgc = argc;
-    QApplication& a = *new QApplication(webArgc, argv);
+    QApplication& a = *new PhoenixApplication(webArgc, argv);
 #else
-    QApplication a(argc, argv);
+    PhoenixApplication a(argc, argv);
 #endif
     // PHOENIX_FONTS_DIR: fonts to use besides the system's, such as a
     // library of them a page Phoenix runs in hands over.

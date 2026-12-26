@@ -1736,7 +1736,7 @@ void MainWindow::startDrafts()
         if (!_flaDocument || !_flaDocument->document || !hasUnsavedWork())
             return;
         if (_phoenixView)
-            _phoenixView->flushPendingMerge();
+            _phoenixView->settleSelection();
         // Written beside the document, never over it: a draft is not a save.
         const QString draft = QDir(QFileInfo(_documentPath).absolutePath()).filePath(".draft.phx");
         QString error;
@@ -4496,7 +4496,7 @@ void MainWindow::separateLineAndColor()
     if (!line || line->layerType == fla::Layer::Type::Folder || fla::colorart::isColorArt(*line))
         return;
     if (_phoenixView)
-        _phoenixView->flushPendingMerge();
+        _phoenixView->settleSelection();
     _selection.clear();
     fla::CommandStack& stack = _editContext.commandStack();
     stack.beginMacro("Color Art Layer");
@@ -9400,27 +9400,9 @@ bool MainWindow::writeDocumentFile(const fla::Document& document, const QString&
     }
     else if (filePath.endsWith(".fla", Qt::CaseInsensitive))
     {
-        // Written beside the original and moved into place once complete,
-        // so a save that fails part way leaves the original untouched.
-        const QString temporary = filePath + ".saving";
         fla::FLAWriter writer;
-        if (!writer.write(document, temporary.toStdString()))
-        {
+        if (!writer.write(document, filePath.toStdString()))
             error = QString::fromStdString(writer.errorString());
-            QFile::remove(temporary);
-        }
-        else
-        {
-            std::error_code moveError;
-            std::filesystem::rename(std::filesystem::path(temporary.toStdWString()),
-                std::filesystem::path(filePath.toStdWString()), moveError);
-            if (moveError)
-            {
-                error = QString("could not replace the file: %1")
-                    .arg(QString::fromStdString(moveError.message()));
-                QFile::remove(temporary);
-            }
-        }
     }
     else
     {
@@ -9453,7 +9435,7 @@ void MainWindow::saveToPath(const QString& filePath, std::function<void()> saved
     // saving with one selected and saving just after letting it go produce the
     // same file rather than two shapes in one case and one in the other.
     if (_phoenixView)
-        _phoenixView->flushPendingMerge();
+        _phoenixView->settleSelection();
 
     // The questions an FLA or XFL save asks come first; the document is
     // written once they are answered.
@@ -9856,6 +9838,7 @@ void MainWindow::checkDocument()
             return;
         // The repair reshapes the document under the history, which is
         // let go; the document is unsaved until saved.
+        settleGestures();
         if (_phoenixView)
             _phoenixView->exitToDepth(0);
         _selection.clear();
@@ -9958,6 +9941,7 @@ void MainWindow::updateLinked(const QStringList& requested)
 
 void MainWindow::updateLinkedNow(const QStringList& names)
 {
+    settleGestures();
     fla::Document& target = *_flaDocument->document;
     if (_phoenixView)
         _phoenixView->exitToDepth(0);
@@ -12104,6 +12088,15 @@ void MainWindow::redo()
     pruneToDocument();
 }
 
+void MainWindow::settleAfterError()
+{
+    fla::CommandStack& stack = _editContext.commandStack();
+    while (stack.isInMacro())
+        stack.endMacro();
+    if (AutoSave* autoSave = activeAutoSave())
+        autoSave->saveNow();
+}
+
 void MainWindow::settleGestures()
 {
     // Whatever a tool or a panel is in the middle of points into the
@@ -12848,7 +12841,6 @@ bool MainWindow::paintSelectedStrokes(const fla::swatches::Gradient& gradient)
     const std::vector<fla::Shape*> shapes = selectedShapes();
     if (!_phoenixView || shapes.empty())
         return false;
-    _phoenixView->flushPendingMerge();
     fla::CommandStack& stack = _editContext.commandStack();
     stack.beginMacro("Stroke Color");
     for (fla::Shape* shape : shapes)
@@ -12884,7 +12876,6 @@ void MainWindow::removeFromSelection(bool stroke)
     const char* name = stroke ? "No Stroke" : "No Fill";
     if (!changes.empty())
     {
-        _phoenixView->flushPendingMerge();
         fla::CommandStack& stack = _editContext.commandStack();
         stack.beginMacro(name);
         for (const auto& change : changes)
@@ -12920,7 +12911,6 @@ void MainWindow::recolorSelection(bool stroke)
             applyFillToSelection();
         return;
     }
-    _phoenixView->flushPendingMerge();
     fla::CommandStack& stack = _editContext.commandStack();
     stack.beginMacro("Stroke Color");
     for (fla::Shape* shape : shapes)
@@ -14741,7 +14731,13 @@ void MainWindow::importArtwork(const QString& path, bool toStage, const QPointF*
                         static_cast<size_t>(source.width) * 4);
             }
             else if (!source.href.empty())
-                pixels.load(folder.filePath(QUrl::fromPercentEncoding(QByteArray::fromStdString(source.href))));
+            {
+                // A picture on this computer: a file from elsewhere must not
+                // make Phoenix sign in to another one by naming it.
+                const QString named = QUrl::fromPercentEncoding(QByteArray::fromStdString(source.href));
+                if (!QDir::fromNativeSeparators(named).startsWith("//"))
+                    pixels.load(folder.filePath(named));
+            }
             if (pixels.isNull())
             {
                 missingImage = true;
@@ -15065,8 +15061,17 @@ void MainWindow::scriptEvent(const char* type)
     }
     if (_scripts)
         _scripts->dispatchEvent(type);
+    // A listener may have the tools loaded again: only those still there.
+    std::vector<ScriptTool*> tools;
     for (const auto& tool : _scriptTools)
-        tool->dispatch(type);
+        tools.push_back(tool.get());
+    for (ScriptTool* told : tools)
+        for (const auto& tool : _scriptTools)
+            if (tool.get() == told)
+            {
+                tool->dispatch(type);
+                break;
+            }
 }
 
 ToolIcons::Tool MainWindow::iconForTool(const Tool* tool) const
@@ -17025,7 +17030,7 @@ void MainWindow::testMovie()
     if (!_flaDocument || !_flaDocument->document || !_flaDocument->document->currentScene())
         return;
     if (_phoenixView)
-        _phoenixView->flushPendingMerge();
+        _phoenixView->settleSelection();
     // What the scripts trace, and the errors they stop on, in the Output
     // panel, shown when there is something in it.
     OutputPanel* output = _scripts ? _scripts->output() : nullptr;
@@ -18144,7 +18149,6 @@ void MainWindow::transformSelection(const char* name, const QTransform& change)
 {
     if (!_phoenixView)
         return;
-    _phoenixView->flushPendingMerge();
     const std::vector<fla::Element*> elements = selectedElements();
     QRectF bounds;
     for (fla::Element* element : elements)
@@ -18219,7 +18223,6 @@ void MainWindow::removeTransform()
 {
     if (!_phoenixView)
         return;
-    _phoenixView->flushPendingMerge();
     const std::vector<fla::Element*> elements = selectedElements();
     if (elements.empty())
         return;
@@ -18319,10 +18322,11 @@ void MainWindow::editSymbolsOrDocument()
 
 void MainWindow::lockSelection()
 {
+    // What merges goes in first: the pieces picked out of it are gone then.
+    _phoenixView->flushPendingMerge();
     const std::vector<fla::Element*> elements = selectedElements();
     if (elements.empty())
         return;
-    _phoenixView->flushPendingMerge();
     _selection.clear();
     fla::CommandStack& stack = _editContext.commandStack();
     stack.beginMacro("Lock");
@@ -18889,7 +18893,6 @@ void MainWindow::applyFillToStrokes()
         statusBar()->showMessage("Select shapes with strokes.", 3000);
         return;
     }
-    _phoenixView->flushPendingMerge();
     fla::CommandStack& stack = _editContext.commandStack();
     stack.beginMacro("Apply to Strokes");
     for (fla::Shape* shape : shapes)
@@ -18940,7 +18943,6 @@ void MainWindow::fillSelection(const char* name, bool quiet)
         statusBar()->showMessage("Select shapes to fill.", 3000);
         return;
     }
-    _phoenixView->flushPendingMerge();
     fla::CommandStack& stack = _editContext.commandStack();
     stack.beginMacro(name);
     for (fla::Shape* shape : shapes)

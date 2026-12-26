@@ -70,7 +70,6 @@ void transformAll(const ArrangeLinks& links, const std::vector<fla::Element*>& e
     fla::CommandStack* stack = links.commands ? links.commands() : nullptr;
     if (!stack || !links.view || elements.empty())
         return;
-    links.view->flushPendingMerge();
     stack->beginMacro(name);
     for (fla::Element* element : elements)
     {

@@ -1480,6 +1480,13 @@ private:
     /// redo moves the history under it.
     void settleGestures();
 
+public:
+    /// After an error nothing caught: closes any undo step it left open and
+    /// writes a recovery copy.
+    void settleAfterError();
+
+private:
+
     /// After an undo or redo: lets go of whatever the document no longer
     /// holds (stage scope, selection, outliner, explorer and search results).
     void pruneToDocument();

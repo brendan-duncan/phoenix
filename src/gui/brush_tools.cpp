@@ -2232,7 +2232,7 @@ void EraserTool::finish(PhoenixView& view)
         // Anything floating goes in first, so the eraser works on the artwork
         // as it will be. Drawing objects lose what the eraser covers too, and
         // stay objects.
-        view.flushPendingMerge();
+        view.settleSelection();
         targets = arrangeShapesIn(view, boundsOf(*cutter), true);
         break;
 

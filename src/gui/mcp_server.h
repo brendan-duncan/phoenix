@@ -123,12 +123,17 @@ private:
     /// The answer to a request from a client already let in.
     QJsonObject respond(const QJsonValue& requestId, const QString& method, const QJsonObject& params, int client);
     void showActivity(const QString& what);
+    /// Closes the edit \a client left open as it went, or anyone's for 0,
+    /// so it can be undone and saved like any other.
+    void endEditOf(int client);
     void stopAll();
     void log(const QString& client, const QString& tool, const QJsonObject& arguments, bool ok);
     QJsonObject callTool(const QJsonObject& params, int client);
 
     MainWindow* _window;
     std::unique_ptr<ScriptApi> _api;
+    /// The client that last opened an edit (begin_edit); 0 for none.
+    int _editClient = 0;
     std::vector<Client> _clients;
     std::atomic<int> _nextClient{1};
     QSet<QString> _allowedNames;
@@ -142,7 +147,12 @@ private:
     QString _sessionToken;
     std::thread _accepting;
     /// The socket readers, guarded by the shared mutex.
-    std::vector<std::thread> _readers;
+    struct Reader
+    {
+        std::thread thread;
+        std::shared_ptr<std::atomic<bool>> done;
+    };
+    std::vector<Reader> _readers;
 
     bool _stdio = false;
     std::thread _stdioReader;

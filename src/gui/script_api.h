@@ -66,6 +66,10 @@ public:
     /// drag, a script) is turned away rather than folded into it.
     bool fromOutside = false;
 
+    /// Closes the edit begin_edit opened, when nobody is left to: what was
+    /// done in it becomes a step of the history.
+    void endAbandonedEdit();
+
 private:
     void add(const QString& name, const QString& title, const QString& description, const QJsonObject& properties,
         const QStringList& required, bool writes, std::function<Result(const QJsonObject&)> run);

@@ -324,7 +324,7 @@ bool PaintBucketTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
 
     // A line just drawn is part of the artwork as far as the bucket is
     // concerned, so anything still floating goes in first.
-    view.flushPendingMerge();
+    view.settleSelection();
 
     // Scribble and Lasso: the regions are gathered as the drag goes, and
     // painted on the release.
@@ -1006,7 +1006,7 @@ bool InkBottleTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPoi
     if (event->button() != Qt::LeftButton || !_style.hasStroke)
         return false;
 
-    view.flushPendingMerge();
+    view.settleSelection();
 
     for (fla::Shape* shape : shapesNear(view, documentPos))
     {

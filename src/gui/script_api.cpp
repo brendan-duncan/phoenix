@@ -588,6 +588,19 @@ ScriptApi::Result ScriptApi::call(const QString& name, const QJsonObject& argume
     }
 }
 
+void ScriptApi::endAbandonedEdit()
+{
+    if (_group.isEmpty())
+        return;
+    const bool sound = groupTrouble().isEmpty();
+    _group.clear();
+    if (!sound)
+        return;
+    fla::CommandStack& stack = _window._editContext.commandStack();
+    stack.endMacro();
+    stack.breakMergeChain();
+}
+
 QString ScriptApi::groupTrouble() const
 {
     if (_group.isEmpty())

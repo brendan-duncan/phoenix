@@ -60,6 +60,7 @@ class RiveCanvas;
 #include "tool.h"
 #include "../edit/transform_blend.h"
 
+#include <optional>
 #include <vector>
 #include <QPolygonF>
 #include <functional>
@@ -707,6 +708,12 @@ public:
     /// Starting another drawing does this, so the waiting one merges into what
     /// was under it rather than into the drawing about to be laid on top.
     void flushPendingMerge();
+
+    /// flushPendingMerge for when the selection need not survive: a fill or
+    /// line selected but not touched goes back into its shape as if it had
+    /// never been picked, rather than being merged over its own outline.
+    /// Elements taken from the selection before this may be gone after it.
+    void settleSelection();
 
     /// Commits a waiting drawing if the selection has moved off it.
     ///
@@ -1584,6 +1591,8 @@ private:
         /// was before. Only compared, never followed.
         const fla::Command* placed = nullptr;
         std::vector<UncutShape> uncut;
+        /// For a region a selection lifted out: where it came from.
+        std::optional<fla::Transform> home = std::nullopt;
     };
 
     /// Commits one waiting drop, merging into what it cut as it was before
@@ -1609,7 +1618,7 @@ private:
 
     /// Puts back every floating region that is no longer selected and was
     /// never touched, and forgets the ones that were.
-    void settleFloating();
+    void settleFloating(bool evenSelected = false);
 
     const FloatingRegion* floatingFor(const fla::Element* element) const;
 

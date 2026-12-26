@@ -9,7 +9,6 @@
 #include "../edit/element_commands.h"
 #include "../edit/selection.h"
 #include "../edit/shape_merge.h"
-#include "../edit/shape_transform.h"
 #include "../edit/property_command.h"
 
 #include <memory>
@@ -66,6 +65,14 @@ std::vector<fla::Shape*> shapesUnder(PhoenixView& view, fla::Frame& frame,
     return found;
 }
 
+/// Brings a shape's transform down into its points, on the history: cutting
+/// and merging read the points as they are.
+void bake(fla::CommandStack& commandStack, fla::Shape& shape)
+{
+    if (fla::BakeTransformCommand::needed(shape))
+        commandStack.push(fla::CommandPtr(new fla::BakeTransformCommand(&shape)));
+}
+
 } // namespace
 
 void placeDrawnElement(PhoenixView& view, fla::CommandStack& commandStack,
@@ -87,7 +94,7 @@ void placeDrawnElement(PhoenixView& view, fla::CommandStack& commandStack,
     // Anything still waiting from a previous drawing is committed first, so it
     // merges into the artwork that was under it rather than into the drawing
     // about to be added above it.
-    view.flushPendingMerge();
+    view.settleSelection();
 
     const std::string name = gestureName.toStdString();
 
@@ -130,7 +137,7 @@ void placeDrawnElement(PhoenixView& view, fla::CommandStack& commandStack,
         {
             // Cutting reads raw edge coordinates, so a target that carries its
             // position in a transform has to be brought down into its geometry.
-            fla::bakeTransform(*target);
+            bake(commandStack, *target);
 
             // Kept for letting go of the drawing where it was drawn.
             uncut.push_back({target, std::shared_ptr<const fla::Shape>(fla::cloneShape(*target, nullptr))});
@@ -182,7 +189,7 @@ void PhoenixView::refineBrushShape(fla::Shape& shape, const fla::Shape& replacem
         std::vector<UncutShape> uncut;
         for (fla::Shape* target : shapesUnder(*this, *drop.frame, shape))
         {
-            fla::bakeTransform(*target);
+            bake(*_commandStack, *target);
             uncut.push_back({target, std::shared_ptr<const fla::Shape>(fla::cloneShape(*target, nullptr))});
             _commandStack->push(fla::CommandPtr(new fla::SubtractShapeCommand(target, shape, name, options)));
         }
@@ -221,15 +228,15 @@ bool commitPendingMerge(PhoenixView& view, fla::CommandStack& commandStack,
     if (below.empty())
         return false;
 
+    // One undo step for the whole drop.
+    commandStack.beginMacro("Merge Shape");
+
     // Merging reads raw edge coordinates, so everything involved has to be in
     // the same space first. A shape that was dragged carries the move in its
     // transform, and what it landed on may carry one of its own.
-    fla::bakeTransform(*addition);
+    bake(commandStack, *addition);
     for (fla::Shape* target : below)
-        fla::bakeTransform(*target);
-
-    // One undo step for the whole drop.
-    commandStack.beginMacro("Merge Shape");
+        bake(commandStack, *target);
 
     // What a shape was before the drawing cut it, when the drawing is being
     // let go where it was drawn.

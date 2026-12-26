@@ -110,7 +110,7 @@ bool MainWindow::writeDraftOf(const QString& path, const QString& to)
         if (!_flaDocument || !_flaDocument->document || !_editContext.isModified())
             return false;
         if (_phoenixView)
-            _phoenixView->flushPendingMerge();
+            _phoenixView->settleSelection();
         return writeDocumentFile(*_flaDocument->document, to, error) && error.isEmpty();
     }
     // One waiting in a tab.
@@ -273,7 +273,7 @@ void MainWindow::saveCopyToCloud()
              if (!self || !self->_flaDocument || !self->_flaDocument->document)
                  return;
              if (self->_phoenixView)
-                 self->_phoenixView->flushPendingMerge();
+                 self->_phoenixView->settleSelection();
              // Written as a .phx in a folder of its own, then up it goes.
              QTemporaryDir folder;
              const QString file = QDir(folder.path()).filePath("copy.phx");

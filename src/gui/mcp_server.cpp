@@ -102,12 +102,19 @@ sockaddr_in loopback(int port)
     return address;
 }
 
+/// A client that has gone is a failed send, not a signal that ends Phoenix.
+#ifdef MSG_NOSIGNAL
+constexpr int kSendFlags = MSG_NOSIGNAL;
+#else
+constexpr int kSendFlags = 0;
+#endif
+
 bool sendAll(Socket socket, const std::string& data)
 {
     size_t sent = 0;
     while (sent < data.size())
     {
-        const int n = send(socket, data.data() + sent, static_cast<int>(data.size() - sent), 0);
+        const int n = send(socket, data.data() + sent, static_cast<int>(data.size() - sent), kSendFlags);
         if (n <= 0)
             return false;
         sent += static_cast<size_t>(n);
@@ -312,18 +319,36 @@ bool McpServer::listen(int port)
             const Socket client = accept(listener, nullptr, nullptr);
             if (client == kNoSocket)
                 break;
+#ifdef SO_NOSIGPIPE
+            int quiet = 1;
+            setsockopt(client, SOL_SOCKET, SO_NOSIGPIPE, &quiet, sizeof(quiet));
+#endif
             std::lock_guard<std::mutex> lock(shared->mutex);
             if (shared->stopping)
             {
                 closeSocket(client);
                 break;
             }
+            // The threads of clients that went are done with.
+            for (auto reader = _readers.begin(); reader != _readers.end();)
+            {
+                if (!*reader->done)
+                {
+                    ++reader;
+                    continue;
+                }
+                reader->thread.join();
+                reader = _readers.erase(reader);
+            }
             shared->sockets.push_back(static_cast<std::intptr_t>(client));
             const int id = _nextClient++;
             McpServer* server = this;
-            _readers.emplace_back([shared, server, client, id]() {
-                serveSocket(shared, server, static_cast<std::intptr_t>(client), id);
-            });
+            const auto done = std::make_shared<std::atomic<bool>>(false);
+            _readers.push_back({std::thread([shared, server, client, id, done]() {
+                                    serveSocket(shared, server, static_cast<std::intptr_t>(client), id);
+                                    *done = true;
+                                }),
+                done});
         }
     });
     return true;
@@ -341,7 +366,7 @@ void McpServer::stopListening()
     }
     if (_accepting.joinable())
         _accepting.join();
-    std::vector<std::thread> readers;
+    std::vector<Reader> readers;
     {
         std::lock_guard<std::mutex> lock(_shared->mutex);
         for (std::intptr_t socket : _shared->sockets)
@@ -350,11 +375,14 @@ void McpServer::stopListening()
     }
     // No reader waits on this thread (a reply it waits for gives up at the
     // stop), and their sockets are shut, so each ends soon.
-    for (std::thread& reader : readers)
+    for (Reader& reader : readers)
     {
-        if (reader.joinable())
-            reader.join();
+        if (reader.thread.joinable())
+            reader.thread.join();
     }
+    // Closing, the window it was on may be gone already.
+    if (!_shared->closing)
+        endEditOf(0);
 }
 
 void McpServer::serveSocket(const std::shared_ptr<Shared>& shared, McpServer* server, std::intptr_t handle, int client)
@@ -366,6 +394,10 @@ void McpServer::serveSocket(const std::shared_ptr<Shared>& shared, McpServer* se
     {
         if (line.empty())
             continue;
+        // Every message is a JSON object. Anything else is not a client of
+        // this protocol: a web page's request, say, whose body could hold one.
+        if (line[line.find_first_not_of(" \t") == std::string::npos ? 0 : line.find_first_not_of(" \t")] != '{')
+            break;
         const std::string reply = dispatch(shared, server, line, client, false);
         if (!reply.empty() && !sendAll(socket, reply + "\n"))
             break;
@@ -380,6 +412,7 @@ void McpServer::serveSocket(const std::shared_ptr<Shared>& shared, McpServer* se
                 server->_clients.erase(std::remove_if(server->_clients.begin(), server->_clients.end(),
                                            [client](const Client& c) { return c.id == client; }),
                     server->_clients.end());
+                server->endEditOf(client);
                 server->showActivity(QString());
             }, Qt::QueuedConnection);
         }
@@ -429,6 +462,7 @@ void McpServer::serveStdio()
         if (!shared->closing)
             QMetaObject::invokeMethod(server, [server]() {
                 server->_clients.clear();
+                server->endEditOf(0);
                 server->showActivity(QString());
             }, Qt::QueuedConnection);
     });
@@ -669,6 +703,8 @@ QJsonObject McpServer::callTool(const QJsonObject& params, int id)
     showActivity(title);
     const ScriptApi::Result result = _api->call(name, arguments);
     log(who, name, arguments, result.ok());
+    if (result.ok() && name == "begin_edit")
+        _editClient = id;
     if (!result.ok())
         return QJsonObject{{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", result.error}}}},
             {"isError", true}};
@@ -687,6 +723,14 @@ QJsonObject McpServer::callTool(const QJsonObject& params, int id)
             {"mimeType", "image/png"}});
     }
     return QJsonObject{{"content", content}, {"isError", false}};
+}
+
+void McpServer::endEditOf(int client)
+{
+    if (_editClient == 0 || (client != 0 && client != _editClient))
+        return;
+    _editClient = 0;
+    _api->endAbandonedEdit();
 }
 
 void McpServer::showActivity(const QString& what)
@@ -725,6 +769,7 @@ void McpServer::stopAll()
             shutdownSocket(static_cast<Socket>(socket));
     }
     _clients.clear();
+    endEditOf(0);
     showActivity(QString());
     _window->statusBar()->showMessage("The AI assistant was disconnected.", 5000);
 }
