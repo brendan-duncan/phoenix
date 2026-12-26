@@ -675,6 +675,18 @@ int tryBoth()
     settings = {};
     settings.nearer = 6.4;
     same("a part: only what is near", settings);
+    settings = {};
+    settings.nearer = 6.4;
+    settings.objects = {RenderSettings::Object::Whole, RenderSettings::Object::Nearer};
+    same("a part: all of an object", settings);
+    settings.objects = {RenderSettings::Object::Whole, RenderSettings::Object::None};
+    same("a part: without an object", settings);
+    settings.nearer = 8.0;
+    settings.objects = {RenderSettings::Object::Nearer, RenderSettings::Object::Whole};
+    const Picture front = makeCpuPainter(model, mixed)->render(view, settings, nullptr, {false, Guide::Materials}, error);
+    const double left = unlike(front, card->render(view, settings, nullptr, {false, Guide::Materials}, error), 130);
+    std::printf("%s: a part: and its materials (%.2f%% off)\n", left < 0.03 ? "ok" : "FAILED", left * 100.0);
+    failed += left >= 0.03;
     if (!card->change(painting.strokes(), 0, error))
         return failed + 1;
     // The middle of a picture four times as large, and all of that.

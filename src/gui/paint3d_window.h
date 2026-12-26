@@ -39,6 +39,8 @@ public:
         std::function<void()> duplicate;
         std::function<void()> join;
         std::function<void()> separate;
+        /// Has another file's model in place of the one picked last.
+        std::function<void()> replace;
         /// Gives them paint of their own instead of shared.
         std::function<void()> unshare;
         /// Has them share the paint of the one picked last.

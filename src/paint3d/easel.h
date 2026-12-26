@@ -125,6 +125,10 @@ public:
     /// \a erased, by their place, are rubbed out; not when things are gone.
     void arrange(std::vector<SurfaceStroke> added, Gone gone, std::vector<size_t> erased = {});
 
+    /// Another step: has \a strokes in place of all there are, on a model
+    /// that is to be taken as after arrange().
+    void exchange(std::vector<SurfaceStroke> strokes);
+
     bool canUndo() const { return _done > 0; }
     bool canRedo() const { return _done < _steps.size(); }
     /// Give the first stroke that is different after it, to hand over again.
@@ -154,6 +158,9 @@ private:
         Gone gone;
         std::vector<std::pair<size_t, SurfaceStroke>> taken;
         std::vector<std::pair<size_t, SurfaceStroke>> cut;
+        /// All the strokes there were, or while it is undone will be.
+        std::vector<SurfaceStroke> all;
+        bool whole = false;
     };
     void takeOut(Step& step);
     void putBack(Step& step);

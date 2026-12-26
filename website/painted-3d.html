@@ -238,6 +238,7 @@
   <dt>Rename (<kbd>F2</kbd>)</dt><dd>Gives the model you picked last another name.</dd>
   <dt>Drop onto What Is Below (<kbd>End</kbd>)</dt><dd>Sets each model down on what is under it, or lifts it out of the ground.</dd>
   <dt>Join into One, Separate into Objects</dt><dd>Separate makes a model of each object in a file, so you can take a single tree out of a whole scene you brought in. Models that are animated or have keyframes can't be joined or separated.</dd>
+  <dt>Replace Model...</dt><dd>Puts another file's model in place of the one you picked last. Use it when you have changed the model in your 3D program. It keeps its place, its keyframes and its paint, and copies that <a href="#share-paint">share its paint</a> change with it. Each stroke goes to the object of the same name, at the nearest spot on its surface. Strokes with nothing near them any more are taken out, and the status bar says how many. You can also build a scene from plain boxes first and replace them later.</dd>
   <dt>Lock (<kbd>L</kbd>)</dt><dd>Clicks pass a locked model by. Lock the ground, so that you don't drag it along. Click the padlock in the <a href="#models-list">list of models</a> to unlock it. <kbd>Shift</kbd>+<kbd>L</kbd> unlocks everything.</dd>
   <dt>Hide (<kbd>H</kbd>)</dt><dd>Leaves the models and their paint out of the picture. Click the red cross in the <a href="#models-list">list of models</a> to bring them back.</dd>
   <dt>Delete (<kbd>Delete</kbd>)</dt><dd>Takes the models out of the scene for good, with their paint. 2D layers pinned to them stay where they were.</dd>
@@ -313,18 +314,32 @@
 
 <dl class="defs">
   <dt>Grows as it comes nearer</dt><dd>Changes the art's size with its distance from the camera. Turn it off for a label that should always be the same size.</dd>
-  <dt>Hides behind models</dt><dd>Fades the layer out as its place goes behind a model. The layer fades as a whole: it is not cut along the model's edge. Models count here even where they have no paint, so if art inside or behind one disappears, pin it to the surface in front or turn this off.</dd>
+  <dt>Behind things</dt><dd>What becomes of the art when something in the scene stands between its place and the camera. <strong>Goes behind it</strong> lets the paint in front cover the art, stroke by stroke. <strong>Fades out</strong> hides the whole layer while its place is out of sight; models count here even where they have no paint. <strong>Stays in front</strong> always shows all of it.</dd>
   <dt>Move Pin...</dt><dd>Lets you click another place. The art stays where it is on the current frame.</dd>
   <dt>Unpin</dt><dd>Takes the pin away. The art goes back to where it was drawn on the stage.</dd>
 </dl>
 
 <p>You can draw on a pinned layer on any frame it shows on. The art lands under the pointer and goes with the place from there. Brush, line and text sizes are the layer's own, so they look larger or smaller as the place comes nearer or goes farther. The ring at the pointer shows how wide the brush paints; to keep it the same size on screen, turn on <a href="drawing-tools.html">Size follows the camera</a> in the brush's properties.</p>
 
+<h3 id="characters-in-3d">A 2D character among the models</h3>
+
+<p>A drawn character can stand in a painted forest, with trees in front of it and behind it:</p>
+
+<ol>
+  <li>Keep the character's layer above the scene's layer, and draw or place the character where it should stand.</li>
+  <li>Choose <span class="menu-path">Insert &rsaquo; 3D Scene &rsaquo; Pin Layer...</span> and click the ground at its feet.</li>
+  <li>Leave <strong>Behind things</strong> at <strong>Goes behind it</strong>.</li>
+</ol>
+
+<p>What is nearer to the camera than its feet covers it, and what is farther away is behind it, on every frame of the camera's move. The object you clicked never covers the art. So click the ground for a character that stands on it, and the wall for a sign that hangs on it.</p>
+
+<p>To have the character walk between the trees, let a model carry it. Add a small box to the scene and leave it unpainted, so it doesn't show. Place it at the character's feet and pin the layer to it. Then <a href="#moving-models">move the box with keyframes</a>, and the character goes along, in front of some trees and behind others.</p>
+
 <h2 id="files">Files, exports and limits</h2>
 
 <ul>
   <li>Only a Phoenix document (.phx) keeps the scene and the pins in it. FLA and XFL files leave it out, and Phoenix says so before it saves one. SWF movies leave it out too, but art pinned in it still moves as it does here.</li>
-  <li>Images, image sequences, GIFs and video show the paint. An HTML5 page gets the layer as a picture for each frame, which makes a long shot large.</li>
+  <li>Images, image sequences, GIFs and video show the paint. An HTML5 page gets the layer as a picture for each frame, which makes a long shot large. Art that goes behind things in the scene is saved as pictures there as well.</li>
   <li>A face counts only from its front. Seen from behind it is not there, so you can look into a room or a sky dome from outside and paint its far wall. If the model's material is double-sided, each side takes paint of its own.</li>
   <li>Of a glTF material, the base color and its texture are used (PNG or JPEG), and the colors of a model's points. The transparent parts of a cut-out texture, such as the space around painted leaves, are left out. Half-transparent surfaces, bumps, metal and shine are not, and neither are the file's lights.</li>
   <li>A graphics card draws the paint quickly, in the web editor too if your browser has WebGPU. Without one, a scene with many strokes is slow.</li>

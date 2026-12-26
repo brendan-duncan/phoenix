@@ -5600,6 +5600,23 @@ bool PhoenixView::drawTimedLayer(QPainter& painter, const fla::Layer* layer, fla
     return true;
 }
 
+namespace {
+
+void putScene3D(QPainter& painter, const QRectF& place, const scene3d_picture::Shown& shown, const scene3d_picture::Lines& lines)
+{
+    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+    scene3d_picture::put(painter, place, shown);
+    if (lines.empty())
+        return;
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.translate(place.topLeft());
+    painter.scale(place.width() / shown.width(), place.height() / shown.height());
+    for (const auto& [path, color] : lines)
+        painter.fillPath(path, color);
+}
+
+} // namespace
+
 void PhoenixView::drawLayer(QPainter& painter, const fla::Layer* layer, fla::LoopType loopType, int firstFrame, const QPixmap* maskPixmap)
 {
     if (drawTimedLayer(painter, layer, loopType, firstFrame, maskPixmap))
@@ -5665,23 +5682,152 @@ void PhoenixView::drawLayer(QPainter& painter, const fla::Layer* layer, fla::Loo
         // an element drawn on its own for a bitmap stays in its layer's.
         const QTransform parent = _onlyElement && _onlyElement->parent == state.frame
             ? QTransform() : parentTransform(layer, state.frame, loopType, firstFrame);
-        const bool parented = !parent.isIdentity();
-        if (parented)
-        {
-            painter.save();
-            painter.setTransform(parent, true);
-        }
         const LayerFrame* savedState = _drawnState;
         _drawnState = &state;
-        if (fla::scene3d::isScene(*layer))
-            drawScene3D(painter, *layer, state);
-        drawFrame(painter, state.frame, state.tweenFrame, state.tweenProgress);
-        _drawnState = savedState;
-        if (parented)
+        const auto draw = [&](QPainter& on) {
+            if (!parent.isIdentity())
+            {
+                on.save();
+                on.setTransform(parent, true);
+            }
+            if (fla::scene3d::isScene(*layer))
+                drawScene3D(on, *layer, state);
+            drawFrame(on, state.frame, state.tweenFrame, state.tweenProgress);
+            if (!parent.isIdentity())
+                on.restore();
+        };
+        QRectF place;
+        QTransform placed;
+        // Drawn by itself, and what is before its place in a 3D scene taken
+        // out of that.
+        const Scene3DPicture* before = beforePinned(painter, layer, state.frame, loopType, firstFrame, place, placed);
+        QImage picture = before ? QImage(devicePixels(painter.device()), QImage::Format_ARGB32_Premultiplied) : QImage();
+        if (before && !picture.isNull())
+        {
+            const scene3d_picture::Shown front = before->shown;
+            const scene3d_picture::Lines lines = before->lines;
+            picture.setDevicePixelRatio(painter.device()->devicePixelRatioF());
+            picture.fill(Qt::transparent);
+            {
+                QPainter into(&picture);
+                into.setRenderHints(painter.renderHints());
+                into.setPen(painter.pen());
+                into.setTransform(painter.transform());
+                into.save();
+                draw(into);
+                into.restore();
+                into.setCompositionMode(QPainter::CompositionMode_DestinationOut);
+                into.setTransform(placed, true);
+                putScene3D(into, place, front, lines);
+            }
+            painter.save();
+            painter.resetTransform();
+            painter.drawImage(0, 0, picture);
             painter.restore();
+        }
+        else
+        {
+            draw(painter);
+        }
+        _drawnState = savedState;
     }
 
     _outlineColor = previousOutline;
+}
+
+const PhoenixView::Scene3DPicture* PhoenixView::pictureOfScene3D(QPainter& painter, const fla::Layer& layer, const fla::scene3d::ScenePtr& scene,
+    double at, const painted3d::RenderSettings& settings, painted3d::Guide guide, bool onCard, bool skinned, QRectF& place)
+{
+    const fla::Document* document = _flaDocument->document;
+    const QRectF stage(0.0, 0.0, std::max(1, document->width), std::max(1, document->height));
+    const QTransform device = painter.combinedTransform();
+    if (!device.mapRect(stage).intersects(QRectF(0, 0, painter.device()->width(), painter.device()->height())))
+        return nullptr;
+    // As many pixels as it covers. Zoomed in, only the part in view is
+    // drawn, and some way round it so that the stage can be moved.
+    const qreal ratio = painter.device()->devicePixelRatioF();
+    const double scale = std::max(std::hypot(device.m11(), device.m12()), std::hypot(device.m21(), device.m22())) * ratio;
+    const double most = 65536.0 / std::max(stage.width(), stage.height());
+    const double used = std::clamp(scale, 1.0 / std::min(stage.width(), stage.height()), most);
+    const QSize size(std::max(1, qRound(stage.width() * used)), std::max(1, qRound(stage.height() * used)));
+    constexpr int kMost = 4096;
+    const QRect whole(QPoint(0, 0), size);
+    const QRectF seen = device.inverted().mapRect(QRectF(0, 0, painter.device()->width(), painter.device()->height())) & stage;
+    QRect needed = QRectF(seen.x() * size.width() / stage.width(), seen.y() * size.height() / stage.height(),
+        seen.width() * size.width() / stage.width(), seen.height() * size.height() / stage.height()).toAlignedRect() & whole;
+    QRect part = whole;
+    if (_exporting || needed.isEmpty() || (std::max(size.width(), size.height()) <= kMost && needed.width() * 3 > size.width() * 2 && needed.height() * 3 > size.height() * 2))
+        needed = whole;
+    else
+    {
+        const int roundX = std::clamp((kMost - needed.width()) / 2, 0, needed.width() / 6 + 8);
+        const int roundY = std::clamp((kMost - needed.height()) / 2, 0, needed.height() / 6 + 8);
+        part = needed.adjusted(-roundX, -roundY, roundX, roundY) & whole;
+    }
+    // A stage larger than that is drawn less finely, whole.
+    double coarse = 1.0;
+    if (std::max(part.width(), part.height()) > kMost)
+        coarse = static_cast<double>(kMost) / std::max(part.width(), part.height());
+    painted3d::PictureOptions options;
+    options.guide = guide;
+    options.fine = _exporting;
+    const fla::scene3d::LineStyle style = fla::scene3d::lineStyleOf(layer);
+    const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), at);
+    const painted3d::Pose pose = fla::scene3d::poseAt(layer, *scene->model, at, document->frameRate, &scene->held);
+    const QString how = QString("%1 %2 %3 %4").arg(static_cast<int>(options.guide)).arg(options.fine).arg(skinned).arg(scene3d_picture::epoch());
+
+    const bool card = onCard && scene3d_picture::onCard(painter, *scene);
+    const Scene3DPicture* shown = nullptr;
+    for (size_t i = 0; i < _scene3DPictures.size(); ++i)
+    {
+        const Scene3DPicture& held = _scene3DPictures[i];
+        if (held.scene.lock() == scene && held.revision == scene->revision() && held.shot == shot && held.pose == pose && held.size == size &&
+            held.part.contains(needed) && held.how == how && held.settings == settings && held.style == style && (held.shown.card != nullptr) == card)
+        {
+            std::rotate(_scene3DPictures.begin(), _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i),
+                _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            shown = &_scene3DPictures.front();
+            break;
+        }
+    }
+    if (!shown)
+    {
+        const auto less = [&](int length) { return std::max(1, qRound(length * coarse)); };
+        painted3d::Camera camera = shot.camera(less(size.width()), less(size.height()));
+        if (part != whole)
+            camera = camera.part(qRound(part.x() * coarse), qRound(part.y() * coarse), less(part.width()), less(part.height()));
+        Scene3DPicture made{scene, scene->revision(), shot, pose, size, part, how, settings, style, {}, {}, {}, false};
+        made.shown = scene3d_picture::show(*scene, pose, camera, settings, options, card);
+        if (made.shown.isNull())
+            return nullptr;
+        made.lines = scene3d_picture::linesOf(*document, *scene, pose, camera, style, settings);
+        if (!onCard)
+        {
+            made.empty = made.lines.empty();
+            const QImage& image = made.shown.image;
+            for (int y = 0; made.empty && y < image.height(); ++y)
+            {
+                const auto* row = reinterpret_cast<const QRgb*>(image.constScanLine(y));
+                made.empty = std::all_of(row, row + image.width(), [](QRgb pixel) { return qAlpha(pixel) == 0; });
+            }
+        }
+        if (skinned)
+            for (const uint32_t other : {fla::scene3d::drawingBefore(layer, at), fla::scene3d::drawingAfter(layer, at)})
+                if (other != 0 && other != settings.drawing)
+                {
+                    painted3d::RenderSettings alone = settings;
+                    alone.drawing = other;
+                    alone.alone = true;
+                    made.skins.push_back(scene3d_picture::show(*scene, pose, camera, alone, {}, card));
+                }
+        _scene3DPictures.insert(_scene3DPictures.begin(), std::move(made));
+        shown = &_scene3DPictures.front();
+        if (_scene3DPictures.size() > 8)
+            _scene3DPictures.pop_back();
+    }
+    place = QRectF(shown->part.x() * stage.width() / size.width(), shown->part.y() * stage.height() / size.height(),
+        shown->part.width() * stage.width() / size.width(), shown->part.height() * stage.height() / size.height());
+    return shown;
 }
 
 void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const LayerFrame& state)
@@ -5718,107 +5864,66 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
         return;
     }
 
-    // As many pixels as it covers. Zoomed in, only the part in view is
-    // drawn, and some way round it so that the stage can be moved.
-    const qreal ratio = painter.device()->devicePixelRatioF();
-    const double scale = std::max(std::hypot(device.m11(), device.m12()), std::hypot(device.m21(), device.m22())) * ratio;
-    const double most = 65536.0 / std::max(stage.width(), stage.height());
-    const double used = std::clamp(scale, 1.0 / std::min(stage.width(), stage.height()), most);
-    const QSize size(std::max(1, qRound(stage.width() * used)), std::max(1, qRound(stage.height() * used)));
-    constexpr int kMost = 4096;
-    const QRect whole(QPoint(0, 0), size);
-    const QRectF seen = device.inverted().mapRect(QRectF(0, 0, painter.device()->width(), painter.device()->height())) & stage;
-    QRect needed = QRectF(seen.x() * size.width() / stage.width(), seen.y() * size.height() / stage.height(),
-        seen.width() * size.width() / stage.width(), seen.height() * size.height() / stage.height()).toAlignedRect() & whole;
-    QRect part = whole;
-    if (_exporting || needed.isEmpty() || (std::max(size.width(), size.height()) <= kMost && needed.width() * 3 > size.width() * 2 && needed.height() * 3 > size.height() * 2))
-        needed = whole;
-    else
-    {
-        const int roundX = std::clamp((kMost - needed.width()) / 2, 0, needed.width() / 6 + 8);
-        const int roundY = std::clamp((kMost - needed.height()) / 2, 0, needed.height() / 6 + 8);
-        part = needed.adjusted(-roundX, -roundY, roundX, roundY) & whole;
-    }
-    // A stage larger than that is drawn less finely, whole.
-    double coarse = 1.0;
-    if (std::max(part.width(), part.height()) > kMost)
-        coarse = static_cast<double>(kMost) / std::max(part.width(), part.height());
-    painted3d::PictureOptions options;
     const fla::scene3d::ModelLook look = fla::scene3d::lookOf(layer);
+    painted3d::Guide guide = painted3d::Guide::None;
     if (look == fla::scene3d::ModelLook::Drawn)
-        options.guide = painted3d::Guide::Materials;
+        guide = painted3d::Guide::Materials;
     else if (_scene3DGuides && !_exporting && !_movie && !_maskPass)
-        options.guide = look == fla::scene3d::ModelLook::Materials ? painted3d::Guide::Materials : painted3d::Guide::Clay;
-    options.fine = _exporting;
+        guide = look == fla::scene3d::ModelLook::Materials ? painted3d::Guide::Materials : painted3d::Guide::Clay;
     const double at = state.frame->index + state.offset + _subframe;
-    const painted3d::RenderSettings settings = fla::scene3d::settingsAt(layer, at);
-    const fla::scene3d::LineStyle style = fla::scene3d::lineStyleOf(layer);
     const bool skinned = _onionSkin && !_exporting && !_movie && !_maskPass && !(_player && _player->isPlaying());
-    const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), at);
-    const painted3d::Pose pose = fla::scene3d::poseAt(layer, *scene->model, at, document->frameRate, &scene->held);
-    const QString how = QString("%1 %2 %3 %4").arg(static_cast<int>(options.guide)).arg(options.fine).arg(skinned).arg(scene3d_picture::epoch());
-
-    const bool card = scene3d_picture::onCard(painter, *scene);
-    const Scene3DPicture* shown = nullptr;
-    for (size_t i = 0; i < _scene3DPictures.size(); ++i)
-    {
-        const Scene3DPicture& held = _scene3DPictures[i];
-        if (held.scene.lock() == scene && held.revision == scene->revision() && held.shot == shot && held.pose == pose && held.size == size &&
-            held.part.contains(needed) && held.how == how && held.settings == settings && held.style == style && (held.shown.card != nullptr) == card)
-        {
-            std::rotate(_scene3DPictures.begin(), _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i),
-                _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i) + 1);
-            shown = &_scene3DPictures.front();
-            break;
-        }
-    }
+    QRectF place;
+    const Scene3DPicture* shown = pictureOfScene3D(painter, layer, scene, at, fla::scene3d::settingsAt(layer, at), guide, true, skinned, place);
     if (!shown)
-    {
-        const auto less = [&](int length) { return std::max(1, qRound(length * coarse)); };
-        painted3d::Camera camera = shot.camera(less(size.width()), less(size.height()));
-        if (part != whole)
-            camera = camera.part(qRound(part.x() * coarse), qRound(part.y() * coarse), less(part.width()), less(part.height()));
-        Scene3DPicture made{scene, scene->revision(), shot, pose, size, part, how, settings, style, {}, {}, {}};
-        made.shown = scene3d_picture::show(*scene, pose, camera, settings, options, card);
-        if (made.shown.isNull())
-            return;
-        made.lines = scene3d_picture::linesOf(*document, *scene, pose, camera, style, settings);
-        if (skinned)
-            for (const uint32_t other : {fla::scene3d::drawingBefore(layer, at), fla::scene3d::drawingAfter(layer, at)})
-                if (other != 0 && other != settings.drawing)
-                {
-                    painted3d::RenderSettings alone = settings;
-                    alone.drawing = other;
-                    alone.alone = true;
-                    made.skins.push_back(scene3d_picture::show(*scene, pose, camera, alone, {}, card));
-                }
-        _scene3DPictures.insert(_scene3DPictures.begin(), std::move(made));
-        shown = &_scene3DPictures.front();
-        if (_scene3DPictures.size() > 4)
-            _scene3DPictures.pop_back();
-    }
+        return;
     painter.save();
-    painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    const QRectF place(shown->part.x() * stage.width() / size.width(), shown->part.y() * stage.height() / size.height(),
-        shown->part.width() * stage.width() / size.width(), shown->part.height() * stage.height() / size.height());
-    scene3d_picture::put(painter, place, shown->shown);
     if (!shown->skins.empty())
     {
+        painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
+        scene3d_picture::put(painter, place, shown->shown);
         const double opacity = painter.opacity();
         painter.setOpacity(opacity * _onionOpacity * 0.7);
         for (const scene3d_picture::Shown& skin : shown->skins)
             scene3d_picture::put(painter, place, skin);
         painter.setOpacity(opacity);
     }
-    if (!shown->lines.empty())
-    {
-        painter.setRenderHint(QPainter::Antialiasing, true);
-        painter.translate(place.topLeft());
-        painter.scale(place.width() / shown->shown.width(), place.height() / shown->shown.height());
-        for (const auto& [path, color] : shown->lines)
-            painter.fillPath(path, color);
-    }
+    putScene3D(painter, place, shown->shown, shown->lines);
     painter.restore();
+}
+
+const PhoenixView::Scene3DPicture* PhoenixView::beforePinned(QPainter& painter, const fla::Layer* layer, const fla::Frame* frame,
+    fla::LoopType loopType, int firstFrame, QRectF& place, QTransform& placed)
+{
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    // The whole layer is drawn uncut where a scene is not drawn either.
+    if (!document || !painter.device() || _maskPass || _capture || _withoutScene3D || _onlyElement || _outlineColor.isValid()
+        || _drawPhase == DrawPhase::Scan || (_frameOverride >= 0 && !_exporting))
+        return nullptr;
+    // Or what it follows is: a figure is pinned by one of its parts.
+    for (int depth = 0; layer && frame && depth <= 16 && !fla::scene3d::cutsPinned(*layer); ++depth)
+    {
+        layer = rigParentOf(layer, frame);
+        frame = layer ? resolveLayerFrame(layer, loopType, firstFrame).frame : nullptr;
+    }
+    const fla::Layer* in = layer && frame ? fla::scene3d::pinnedIn(*layer) : nullptr;
+    if (!in || !fla::scene3d::cutsPinned(*layer) || !in->isVisible())
+        return nullptr;
+    const fla::scene3d::ScenePtr scene = fla::scene3d::find(*document, *in);
+    const LayerFrame state = resolveLayerFrame(in, loopType, firstFrame);
+    if (!scene || !state.frame)
+        return nullptr;
+    const double at = state.frame->index + state.offset + _subframe;
+    painted3d::RenderSettings settings = fla::scene3d::settingsAt(*in, at);
+    if (!fla::scene3d::beforePlace(*document, *layer, timelineFrameOf(layer, frame, loopType, firstFrame), settings))
+        return nullptr;
+    placed = parentTransform(in, state.frame, loopType, firstFrame);
+    painter.save();
+    painter.setTransform(placed, true);
+    const bool drawn = fla::scene3d::lookOf(*in) == fla::scene3d::ModelLook::Drawn;
+    const Scene3DPicture* shown = pictureOfScene3D(painter, *in, scene, at, settings, drawn ? painted3d::Guide::Materials : painted3d::Guide::None,
+        false, false, place);
+    painter.restore();
+    return shown && !shown->empty ? shown : nullptr;
 }
 
 void PhoenixView::tweenTurnOf(const fla::Frame& frame, fla::TweenRotation& rotation, int& turns)

@@ -583,6 +583,11 @@ size_t Painting::add(std::vector<SurfaceStroke> added)
 /// the first of them.
 size_t Painting::swap(Step& step)
 {
+    if (step.whole)
+    {
+        std::swap(own(), step.all);
+        return 0;
+    }
     size_t first = _strokes->size();
     if (step.replaced.empty())
         return first;
@@ -621,6 +626,16 @@ void Painting::arrange(std::vector<SurfaceStroke> added, Gone gone, std::vector<
     std::move(added.begin(), added.end(), std::back_inserter(strokes));
     step.gone = std::move(gone);
     takeOut(step);
+    did(std::move(step));
+}
+
+void Painting::exchange(std::vector<SurfaceStroke> strokes)
+{
+    finish();
+    Step step;
+    step.whole = true;
+    step.all = std::move(strokes);
+    swap(step);
     did(std::move(step));
 }
 

@@ -351,6 +351,8 @@ struct Pin
     double size = 1.0;
     /// Whether it goes when a model hides the place.
     bool hides = true;
+    /// The layer is cut along what is drawn in front of the place instead.
+    bool cut = false;
 };
 bool pinOf(const Layer& layer, Pin& pin);
 /// Pins a layer, or with null takes that away.
@@ -369,6 +371,13 @@ struct Pinned
     double shows = 1.0;
 };
 Pinned pinnedAt(const Document& document, const Layer& layer, double frame);
+/// Whether \a layer is cut along what is before its place.
+bool cutsPinned(const Layer& layer);
+/// Has \a settings show only what is before that place on \a frame, object
+/// by object, but for what the place is on: that and what it stands in the
+/// middle of go by how near each stroke is, or not at all. False when the
+/// place is behind the camera.
+bool beforePlace(const Document& document, const Layer& layer, double frame, painted3d::RenderSettings& settings);
 /// Has \a pin hold to what shows at \a at on the scene's stage on
 /// \a frame, or where nothing does to the point there as far off as what
 /// the camera looks at. The layer stays as \a now has it on that frame.
@@ -530,6 +539,13 @@ bool canRegroup(const Document& document, const Scene& scene, size_t item);
 std::vector<size_t> join(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items);
 std::vector<size_t> separate(CommandStack& commands, Document& document, const ScenePtr& scene, size_t item);
 
+/// Has \a added, an edited version of an item or something else, in place of
+/// it and of those that share its paint, with their placements and keyframes.
+/// The paint and what is pinned there go over to it; \a lost says how many
+/// strokes had nothing near them any more. False when it can't be used.
+bool replaceModel(CommandStack& commands, Document& document, const ScenePtr& scene, size_t item, const painted3d::Model& added,
+    size_t& lost, std::string& error);
+
 /// Rearranges a scene's model, and the paint with it.
 class ArrangeSceneCommand : public Command
 {
@@ -547,6 +563,7 @@ private:
     std::vector<painted3d::SurfaceStroke> _paint;
     painted3d::Gone _gone;
     std::vector<size_t> _erased;
+    bool _whole = false;
     std::string _name;
     bool _made = false;
 };

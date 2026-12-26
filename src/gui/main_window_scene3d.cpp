@@ -284,6 +284,42 @@ void MainWindow::regroup3DModels(bool join)
     added3DModels(made);
 }
 
+void MainWindow::replace3DModel()
+{
+    if (!laidOut3DScene() || _paint3D->canvas()->picked().empty())
+        return;
+    const fla::FLADocument* asked = _flaDocument;
+    const std::weak_ptr<fla::scene3d::Scene> of = _paint3D->canvas()->scene();
+    const size_t item = _paint3D->canvas()->picked().back();
+    file_pick::open(this, "Replace Model", QSettings().value("importFolder").toString(), "3D Models (*.glb *.gltf)",
+        [this, asked, of, item](const QString& path) {
+            const fla::scene3d::ScenePtr scene = of.lock();
+            if (_flaDocument != asked || !scene || laidOut3DScene() != scene)
+                return;
+            QSettings().setValue("importFolder", QFileInfo(path).absolutePath());
+            painted3d::Model added;
+            std::string error;
+            size_t lost = 0;
+            if (!painted3d::loadGltf(path.toStdString(), added, error))
+            {
+                modal::warning(this, "Replace Model",
+                    QFileInfo(path).fileName() + " could not be read. " + QString::fromStdString(error));
+                return;
+            }
+            fla::CommandStack& stack = _editContext.commandStack();
+            if (!fla::scene3d::replaceModel(stack, *_flaDocument->document, scene, item, added, lost, error))
+            {
+                modal::warning(this, "Replace Model", QString::fromStdString(error));
+                return;
+            }
+            stack.breakMergeChain();
+            added3DModels({item});
+            _paint3D->statusBar()->showMessage(lost == 0 ? QString("The model is replaced, with all its paint.")
+                                                         : QString("The model is replaced. %1 of its strokes had nothing near them any more and are gone.").arg(lost),
+                10000);
+        });
+}
+
 void MainWindow::unshare3DPaint()
 {
     const fla::scene3d::ScenePtr scene = laidOut3DScene();
@@ -752,7 +788,7 @@ void MainWindow::paint3DScene()
                     _timelineView->setCurrentLayer(_paint3DLayer);
                 add3DModel();
             }, [this] { duplicate3DModels(); },
-            [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { unshare3DPaint(); }, [this] { share3DPaint(); },
+            [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { replace3DModel(); }, [this] { unshare3DPaint(); }, [this] { share3DPaint(); },
             [this] { delete3DModels(); }, [this](const std::vector<size_t>& items, bool on) { show3DModels(items, on); },
             [this](const std::vector<size_t>& items, bool on) { lock3DModels(items, on); },
             [this] {
@@ -958,6 +994,7 @@ void MainWindow::pin3DLayer()
             return;
         }
         fla::scene3d::Pin pin;
+        pin.cut = true;
         fla::scene3d::pinOf(*layer, pin);
         const std::vector<const fla::Layer*> scenes = fla::scene3d::pinnable(*layer);
         // The first scene with a model there, or else with only air.

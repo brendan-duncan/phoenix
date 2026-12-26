@@ -94,6 +94,8 @@ struct Arranged
     std::vector<Moved> moved;
     /// The strokes, by their place in the painting, that are to go.
     std::vector<size_t> erased;
+    /// The paint is all there is, in place of what there was.
+    bool whole = false;
 };
 /// \a model with \a made put after what is there and the items \a removed
 /// taken out. Those stay as items with nothing in them, so that the others
@@ -107,6 +109,15 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
 /// Whether two items are the same model, so that the paint on one lies on the
 /// other as well.
 bool alike(const Model& model, size_t one, size_t other);
+
+/// \a model with the first item of \a added, an edited version or another one,
+/// in place of \a item and of those that share its paint. The others keep
+/// their numbers and all stay where they are. The paint goes over to it as far
+/// as there is something near it: \a of says which of the \a strokes each was,
+/// and \a lost how many are gone. What is of quite another size, or somewhere
+/// else, is brought to the size and place of what it replaces.
+Arranged replaced(const Model& model, const std::vector<SurfaceStroke>& strokes, size_t item, const Model& added,
+    std::vector<size_t>& of, size_t& lost);
 
 /// Whether there is anything in an item: it wasn't taken out.
 inline bool present(const Item& item) { return item.partCount > 0; }

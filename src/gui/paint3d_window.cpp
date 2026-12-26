@@ -471,6 +471,7 @@ void Paint3DWindow::setLayout3D(Layout layout)
     });
     item("paint3DJoin", "Join into One", QKeySequence(Qt::CTRL | Qt::Key_J), [this] { _layout3D.join(); });
     item("paint3DSeparate", "Separate into Objects", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_J), [this] { _layout3D.separate(); });
+    item("paint3DReplace", "Replace Model...", QKeySequence(), [this] { _layout3D.replace(); });
     item("paint3DUnshare", "Give Its Own Paint", Qt::Key_U, [this] { _layout3D.unshare(); });
     item("paint3DSharePaint", "Share Paint of the Last Picked", QKeySequence(Qt::SHIFT | Qt::Key_U), [this] { _layout3D.share(); });
     _sharePaint = _needPicked.back();

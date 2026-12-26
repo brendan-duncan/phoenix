@@ -1294,7 +1294,7 @@ void GpuPainter::State::makeRoom(const std::vector<Shown>& shown)
         if (startBytes > 0)
             queue.WriteBuffer(room.starts, 0, starts.data(), startBytes);
         if (!room.project)
-            room.project = group(project.GetBindGroupLayout(0), {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}, {10, room.table}, {11, cornersRead ? corners : noCorners}, {12, room.starts}},
+            room.project = group(project.GetBindGroupLayout(0), {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}, {10, room.table}, {11, cornersRead ? corners : noCorners}, {12, room.starts}, {13, places}},
                 modelDepth.CreateView());
         if (!roundsNew || round.pieces.empty())
             continue;
@@ -1917,7 +1917,8 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     uint64_t next = 0;
     for (const uint32_t part : objectOrder(*s.model, camera.eye))
     {
-        places[part] = static_cast<uint32_t>(next);
+        places[part] = settings.leavesOut(part) ? UINT32_MAX
+            : static_cast<uint32_t>(next) | (settings.ofObject(part) == RenderSettings::Object::Whole ? 0x80000000u : 0u);
         next += s.countOf[part] + (copyOf[part] == UINT32_MAX ? 0 : s.restOf[copyOf[part]]);
     }
     if (next > kMostStrokes)
@@ -1974,26 +1975,52 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     if (materials)
     {
         // Before the paint, whose depths are its places in the painting.
-        wgpu::RenderPassDepthStencilAttachment depths;
-        depths.view = s.samplesDepth.CreateView();
-        depths.depthLoadOp = wgpu::LoadOp::Clear;
-        depths.depthStoreOp = wgpu::StoreOp::Discard;
-        depths.depthClearValue = 0.0f;
-        wgpu::RenderPassDescriptor descriptor;
-        descriptor.colorAttachmentCount = 1;
-        descriptor.colorAttachments = &color;
-        descriptor.depthStencilAttachment = &depths;
-        wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
-        pass.SetPipeline(s.look);
-        pass.SetVertexBuffer(0, s.corners);
-        pass.SetVertexBuffer(1, s.lookCorners);
-        for (const State::LookRun& run : s.runs)
+        const auto look = [&](RenderSettings::Object which, bool first, bool last) {
+            wgpu::RenderPassDepthStencilAttachment depths;
+            depths.view = s.samplesDepth.CreateView();
+            depths.depthLoadOp = first ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
+            depths.depthStoreOp = last ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
+            depths.depthClearValue = 0.0f;
+            wgpu::RenderPassDescriptor descriptor;
+            descriptor.colorAttachmentCount = 1;
+            descriptor.colorAttachments = &color;
+            descriptor.depthStencilAttachment = &depths;
+            wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+            pass.SetPipeline(s.look);
+            pass.SetVertexBuffer(0, s.corners);
+            pass.SetVertexBuffer(1, s.lookCorners);
+            for (const State::LookRun& run : s.runs)
+            {
+                pass.SetBindGroup(0, run.group);
+                if (settings.objects.empty())
+                {
+                    pass.Draw(run.count, 1, run.first);
+                    continue;
+                }
+                for (uint32_t p = 0; p < s.model->parts.size(); ++p)
+                {
+                    const Part& part = s.model->parts[p];
+                    const uint32_t from = std::max(run.first, part.firstTriangle * 3);
+                    const uint32_t to = std::min(run.first + run.count, (part.firstTriangle + part.triangleCount) * 3);
+                    if (from < to && settings.ofObject(p) == which)
+                        pass.Draw(to - from, 1, from);
+                }
+            }
+            pass.End();
+            color.loadOp = wgpu::LoadOp::Load;
+        };
+        const bool split = settings.nearer > 0.0 && std::count(settings.objects.begin(), settings.objects.end(), RenderSettings::Object::Whole) > 0;
+        look(RenderSettings::Object::Nearer, true, !split);
+        if (split)
         {
-            pass.SetBindGroup(0, run.group);
-            pass.Draw(run.count, 1, run.first);
+            // Those that are there however far off, and back again.
+            const wgpu::Buffer far = s.buffer(8, wgpu::BufferUsage::CopySrc);
+            const float both[] = {0.0f, frame.nearer};
+            s.queue.WriteBuffer(far, 0, both, sizeof(both));
+            encoder.CopyBufferToBuffer(far, 0, s.frame, offsetof(Frame, nearer), 4);
+            look(RenderSettings::Object::Whole, false, true);
+            encoder.CopyBufferToBuffer(far, 4, s.frame, offsetof(Frame, nearer), 4);
         }
-        pass.End();
-        color.loadOp = wgpu::LoadOp::Load;
     }
     for (size_t r = 0; r < s.rounds.size(); ++r)
     {

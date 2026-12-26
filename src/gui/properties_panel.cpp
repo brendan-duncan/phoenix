@@ -4373,16 +4373,19 @@ void PropertiesPanel::addPin3DSection(QVBoxLayout* layout, fla::Layer* layer, in
             change(&to, "Pin Size");
         });
         section->addWide(row++, grows);
-        auto* hides = new QCheckBox("Hides behind models", this);
-        hides->setObjectName("pin3DHides");
-        hides->setToolTip("The whole layer fades out when a model comes between the place and the camera, and back in after");
-        hides->setChecked(pin.hides);
-        connect(hides, &QCheckBox::toggled, this, [=](bool on) {
+        auto* behind = new QComboBox(this);
+        behind->setObjectName("pin3DBehind");
+        behind->addItems({"Goes behind it", "Fades out", "Stays in front"});
+        behind->setToolTip("What becomes of the layer when something in the scene comes between its place and the camera: what is painted there covers it, "
+                           "the whole layer fades out and back in after, or it shows all the same");
+        behind->setCurrentIndex(pin.cut ? 0 : pin.hides ? 1 : 2);
+        connect(behind, &QComboBox::activated, this, [=](int index) {
             fla::scene3d::Pin to = pin;
-            to.hides = on;
+            to.cut = index == 0;
+            to.hides = index < 2;
             change(&to, "Pin Hiding");
         });
-        section->addWide(row++, hides);
+        section->addLong(row++, "Behind things", behind);
     }
     auto* pick = new QPushButton(pinned ? "Move Pin..." : "Pin Layer...", this);
     pick->setObjectName("pin3DPick");

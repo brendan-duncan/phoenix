@@ -444,6 +444,25 @@ bool uncarriedEffects(const Layer& layer)
     return false;
 }
 
+/// Whether \a layer, or one it follows on any of its frames, is pinned in a
+/// 3D scene and cut along what is before it there.
+bool cutIn3d(const Layer& layer, int depth = 0)
+{
+    if (scene3d::cutsPinned(layer))
+        return true;
+    const auto* timeline = dynamic_cast<const Timeline*>(layer.parent);
+    if (depth > 16 || !timeline)
+        return false;
+    std::set<std::string> followed;
+    for (const Frame* frame : layer.frames)
+        if (const std::string rig = frame ? attributeOf(frame->extraAttributes, "parentLayerIndex") : std::string(); !rig.empty())
+            followed.insert(rig);
+    for (const Layer* each : followed.empty() ? std::vector<Layer*>() : timeline->layers)
+        if (each && each != &layer && followed.count(attributeOf(each->extraAttributes, "layerRiggingIndex")) && cutIn3d(*each, depth + 1))
+            return true;
+    return false;
+}
+
 } // namespace
 
 std::vector<BakedRun> bakedRuns(const Timeline& timeline)
@@ -492,6 +511,8 @@ std::vector<BakedRun> bakedRuns(const Timeline& timeline)
             continue;
         if (scene3d::isScene(*layer))
             add(i, i + 1, "a painted 3D scene");
+        if (cutIn3d(*layer))
+            add(i, i + 1, "art that goes behind things in a 3D scene");
         if (compositing::isAdjustment(*layer))
             add(i, n, "an adjustment layer");
         else if (compositing::layerModeOf(*layer) != compositing::LayerMode::Normal)

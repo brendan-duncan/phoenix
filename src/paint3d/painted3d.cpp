@@ -2123,7 +2123,7 @@ private:
         const Vec3 u = _lens.turned((along * cosine + across * sine) * (dab.width * 0.5));
         const Vec3 v = _lens.turned((across * cosine - along * sine) * (dab.height * 0.5));
         // With all of it nearer than what it is to be in front of.
-        if (_settings.nearer > 0.0 && seen.z + std::hypot(u.z, v.z) > _settings.nearer)
+        if (const double nearer = _settings.nearerOn(stroke.part); nearer > 0.0 && seen.z + std::hypot(u.z, v.z) > nearer)
         {
             beside = true;
             return false;
@@ -2398,9 +2398,11 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
     {
         if (strokes[i].hidden)
             continue;
-        order.emplace_back(i, strokes[i].part);
+        if (!settings.leavesOut(strokes[i].part))
+            order.emplace_back(i, strokes[i].part);
         for (const uint32_t copy : model.copies(strokes[i].part))
-            order.emplace_back(i, copy);
+            if (!settings.leavesOut(copy))
+                order.emplace_back(i, copy);
     }
     std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return place[a.second] < place[b.second]; });
 
@@ -2658,7 +2660,10 @@ Picture guidePicture(const Model& model, const Camera& camera, Guide look, const
         for (int x = 0; x < camera.width; ++x)
         {
             const size_t i = static_cast<size_t>(y) * camera.width + x;
-            if (!faces[i] || (air.nearer > 0.0 && 1.0 / depths[i] > air.nearer))
+            if (!faces[i])
+                continue;
+            const uint32_t on = model.triangles[faces[i] - 1].part;
+            if (air.leavesOut(on) || (air.nearerOn(on) > 0.0 && 1.0 / depths[i] > air.nearerOn(on)))
                 continue;
             const uint32_t face = faces[i] - 1;
             // How much of an edge is on the pixel, as wireFragment() has it.

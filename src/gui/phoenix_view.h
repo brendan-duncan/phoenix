@@ -2188,6 +2188,15 @@ private:
     /// A painted 3D scene as its layer's camera sees it on the frame
     /// shown, over the stage's area.
     void drawScene3D(QPainter& painter, const fla::Layer& layer, const LayerFrame& state);
+    /// That picture as it goes on \a painter's device, and where on the stage
+    /// it does, from those kept or drawn anew; null when none of it shows.
+    struct Scene3DPicture;
+    const Scene3DPicture* pictureOfScene3D(QPainter& painter, const fla::Layer& layer, const fla::scene3d::ScenePtr& scene, double at,
+        const painted3d::RenderSettings& settings, painted3d::Guide guide, bool onCard, bool skinned, QRectF& place);
+    /// What of a painted 3D scene is before a layer that is pinned in it and
+    /// cut along that: null when there is nothing, and the scene's layer.
+    const Scene3DPicture* beforePinned(QPainter& painter, const fla::Layer* layer, const fla::Frame* frame, fla::LoopType loopType,
+        int firstFrame, QRectF& place, QTransform& placed);
     bool _scene3DGuides = true;
     /// While frames are recorded as vectors for an SWF, which has no 3D scenes.
     bool _withoutScene3D = false;
@@ -2207,6 +2216,8 @@ private:
         scene3d_picture::Lines lines;
         /// The drawings before and after, while onion skins show.
         std::vector<scene3d_picture::Shown> skins;
+        /// Nothing at all is on it.
+        bool empty = false;
     };
     /// The last few drawn, newest first.
     std::vector<Scene3DPicture> _scene3DPictures;

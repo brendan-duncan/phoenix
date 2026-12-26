@@ -1874,6 +1874,12 @@ struct Sight
     double scale = 0.0;
     double angle = 0.0;
     double shows = 0.0;
+    double depth = 0.0;
+    painted3d::Vec3 place;
+    painted3d::Camera camera;
+    /// The objects it is on, so many from the first.
+    uint32_t on = 0;
+    uint32_t onCount = 0;
 };
 
 /// The turn on the stage of what is level in the scene.
@@ -1884,6 +1890,12 @@ double levelAngle(const painted3d::Camera& camera)
     const painted3d::CameraAxes axes = painted3d::cameraAxes(camera);
     const painted3d::Vec3 level = painted3d::cameraAxes(upright).right;
     return std::atan2(painted3d::dot(level, axes.down), painted3d::dot(level, axes.right)) * 180.0 / kPi;
+}
+
+/// Whether something stands up more than it spreads out.
+bool compact(const painted3d::Bounds& box)
+{
+    return box.high.y - box.low.y > 0.4 * std::max(box.high.x - box.low.x, box.high.z - box.low.z);
 }
 
 /// Where a pin is and how it is seen; the scene's model is left posed as on
@@ -1905,7 +1917,12 @@ bool sightOf(const Document& document, const Layer& layer, const Pin& pin, doubl
         const painted3d::Triangle& t = model.triangles[pin.triangle];
         const painted3d::Vec3& a = model.positions[t.a];
         at = a + (model.positions[t.b] - a) * pin.u + (model.positions[t.c] - a) * pin.v;
+        const painted3d::Item& item = model.items[model.itemOf(t.part)];
         there = pose[model.itemOf(t.part)].place.shown;
+        // A body or a tree is one thing, and a village many.
+        const bool one = item.rig || compact(model.bounds(item));
+        sight.on = one ? item.firstPart : t.part;
+        sight.onCount = one ? item.partCount : 1;
     }
     const painted3d::Camera camera = shotAt(cameraLayer(layer), frame).camera(std::max(1, document.width), std::max(1, document.height));
     const painted3d::CameraAxes axes = painted3d::cameraAxes(camera);
@@ -1918,7 +1935,10 @@ bool sightOf(const Document& document, const Layer& layer, const Pin& pin, doubl
     sight.at = {camera.width * 0.5 + painted3d::dot(away, axes.right) * sight.scale,
         camera.height * 0.5 + painted3d::dot(away, axes.down) * sight.scale};
     sight.shows = there ? 1.0 : 0.0;
-    if (!there || !pin.hides)
+    sight.depth = depth;
+    sight.place = at;
+    sight.camera = camera;
+    if (!there || !pin.hides || pin.cut)
         return true;
     // Looked for at a few spots beside and above the place, so that it goes
     // and comes over some frames. None below, which would be in the ground.
@@ -1974,6 +1994,7 @@ bool pinOf(const Layer& layer, Pin& pin)
     }
     read.grows = grows != 0;
     read.hides = hides != 0;
+    read.cut = hides == 2;
     pin = read;
     return true;
 }
@@ -1992,7 +2013,7 @@ void setPin(Attributes& attributes, const Pin* pin)
         std::snprintf(place, sizeof(place), "p %.9g %.9g %.9g", pin->at.x, pin->at.y, pin->at.z);
     char rest[160];
     std::snprintf(rest, sizeof(rest), " %.9g %.9g %.9g %.7g %d %d", pin->from.x, pin->from.y, pin->size, pin->angle, pin->grows ? 1 : 0,
-        pin->hides ? 1 : 0);
+        pin->cut ? 2 : pin->hides ? 1 : 0);
     put(attributes, kPin, pin->layer);
     put(attributes, kPinAt, std::string(place) + rest);
 }
@@ -2023,6 +2044,76 @@ std::vector<const Layer*> pinnable(const Layer& layer)
     }
     below.insert(below.end(), above.rbegin(), above.rend());
     return below;
+}
+
+bool cutsPinned(const Layer& layer)
+{
+    Pin pin;
+    return pinOf(layer, pin) && pin.cut && pinnedIn(layer);
+}
+
+bool beforePlace(const Document& document, const Layer& layer, double frame, painted3d::RenderSettings& settings)
+{
+    Pin pin;
+    const Layer* in = pinOf(layer, pin) ? pinnedIn(layer) : nullptr;
+    const ScenePtr scene = in ? find(document, *in) : nullptr;
+    Sight sight;
+    if (!scene || !sightOf(document, *in, pin, frame, sight) || sight.depth <= 0.0)
+        return false;
+    using Object = painted3d::RenderSettings::Object;
+    const painted3d::Model& model = *scene->model;
+    const painted3d::Vec3 ahead = painted3d::cameraAxes(sight.camera).forward;
+    const painted3d::Vec3& eye = sight.camera.eye;
+    settings.nearer = sight.depth;
+    settings.objects.assign(model.parts.size(), Object::Nearer);
+    for (uint32_t p = 0; p < model.parts.size(); ++p)
+    {
+        if (p - sight.on < sight.onCount)
+        {
+            settings.objects[p] = Object::None;
+            continue;
+        }
+        const painted3d::Bounds& box = model.parts[p].bounds;
+        const painted3d::Vec3 middle = painted3d::mix(box.low, box.high, 0.5);
+        if (sight.place.x > box.low.x && sight.place.x < box.high.x && sight.place.z > box.low.z && sight.place.z < box.high.z)
+        {
+            // On the ground or in a room, which are before the place and
+            // behind it, or under the boughs of a tree, which is one of the
+            // two: by what is met on the way to the place and beyond.
+            int near = 0;
+            int far = 0;
+            const double tall = box.high.y - box.low.y;
+            for (const double up : {0.02, 0.2, 0.45})
+            {
+                const painted3d::Vec3 to = sight.place + painted3d::Vec3{0.0, up * tall, 0.0} - eye;
+                const double off = painted3d::length(to);
+                const painted3d::Vec3 way = to * (1.0 / off);
+                near += model.raycast(eye, way, sight.camera.nearest, off * 0.999, static_cast<int>(p), true).found;
+                far += model.raycast(eye, way, off * 1.001, 1e6, static_cast<int>(p), true).found;
+            }
+            if ((near > 0) != (far > 0))
+                settings.objects[p] = near > 0 ? Object::Whole : Object::None;
+            else if (near == 0 && compact(box))
+                settings.objects[p] = painted3d::dot(middle - eye, ahead) < sight.depth ? Object::Whole : Object::None;
+            continue;
+        }
+        // Parted from the place by a side of its box, it is before the place
+        // when it is on the camera's side of that.
+        bool before = false;
+        bool behind = false;
+        const auto side = [&](double at, double from, double low, double high) {
+            if (at < low)
+                (from < low ? behind : before) = true;
+            else if (at > high)
+                (from > high ? behind : before) = true;
+        };
+        side(sight.place.x, eye.x, box.low.x, box.high.x);
+        side(sight.place.z, eye.z, box.low.z, box.high.z);
+        if (before == behind)
+            before = painted3d::dot(middle - eye, ahead) < sight.depth;
+        settings.objects[p] = before ? Object::Whole : Object::None;
+    }
+    return true;
 }
 
 Pinned pinnedAt(const Document& document, const Layer& layer, double frame)
@@ -2428,6 +2519,15 @@ bool unsharePaint(CommandStack& commands, Document& document, const ScenePtr& sc
 
 namespace {
 
+/// Has a pin stay at the point in the air where what it is on was.
+void leave(const painted3d::Model& model, Pin& pin)
+{
+    const painted3d::Triangle& t = model.triangles[pin.triangle];
+    const painted3d::Vec3 a = model.positions[t.a];
+    pin.at = a + (model.positions[t.b] - a) * pin.u + (model.positions[t.c] - a) * pin.v;
+    pin.onModel = false;
+}
+
 /// Puts items in place of others, with whatever is said of those or pinned
 /// to them.
 void regroup(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<painted3d::NewItem>& made,
@@ -2447,13 +2547,7 @@ void regroup(CommandStack& commands, Document& document, const ScenePtr& scene, 
                 now = moved.to + (pin.triangle - moved.first);
         const int64_t after = painted3d::Gone::after(arranged.gone.triangles, now);
         if (after < 0)
-        {
-            // It stays at the point in the air where that was.
-            const painted3d::Triangle& t = model->triangles[pin.triangle];
-            const painted3d::Vec3 a = model->positions[t.a];
-            pin.at = a + (model->positions[t.b] - a) * pin.u + (model->positions[t.c] - a) * pin.v;
-            pin.onModel = false;
-        }
+            leave(*model, pin);
         else if (after == pin.triangle)
             return;
         else
@@ -2560,6 +2654,92 @@ std::vector<size_t> separate(CommandStack& commands, Document& document, const S
     return numbers;
 }
 
+bool replaceModel(CommandStack& commands, Document& document, const ScenePtr& scene, size_t item, const painted3d::Model& added,
+    size_t& lost, std::string& error)
+{
+    const std::shared_ptr<const painted3d::Model> model = scene->model;
+    if (item >= model->items.size() || !painted3d::present(model->items[item]))
+    {
+        error = "The model is not in the scene.";
+        return false;
+    }
+    if (added.triangles.empty())
+    {
+        error = "The model has nothing to paint on.";
+        return false;
+    }
+    const auto firstOf = [](const painted3d::Model& in, size_t i) { return in.parts[in.items[i].firstPart].firstTriangle; };
+    const auto rootOf = [&](size_t i) { return model->items[i].like >= 0 ? static_cast<size_t>(model->items[i].like) : i; };
+    // What is pinned goes over as a dab would.
+    struct Held
+    {
+        Layer* layer;
+        Pin pin;
+        size_t on;
+    };
+    std::vector<painted3d::SurfaceStroke> all = scene->painting.strokes();
+    const size_t painted = all.size();
+    std::vector<Held> pins;
+    eachLayer(document, [&](Layer& layer) {
+        Pin pin;
+        const Layer* in = pinOf(layer, pin) && pin.onModel ? pinnedIn(layer) : nullptr;
+        if (!in || nameOf(*in) != scene->name || pin.triangle >= model->triangles.size())
+            return;
+        const size_t on = model->itemOf(model->triangles[pin.triangle].part);
+        painted3d::SurfaceDab dab;
+        dab.triangle = pin.triangle - firstOf(*model, on) + firstOf(*model, rootOf(on));
+        dab.u = static_cast<float>(pin.u);
+        dab.v = static_cast<float>(pin.v);
+        painted3d::SurfaceStroke stroke;
+        stroke.part = model->triangles[dab.triangle].part;
+        stroke.dabs = painted3d::SurfaceDabs({dab});
+        all.push_back(std::move(stroke));
+        pins.push_back({&layer, pin, on});
+    });
+    std::vector<size_t> of;
+    painted3d::Arranged arranged = painted3d::replaced(*model, all, item, added, of, lost);
+    const std::shared_ptr<painted3d::Model> kept = asRead(arranged.model, error);
+    if (!kept)
+        return false;
+    arranged.model = std::move(*kept);
+
+    const char* const name = "Replace 3D Model";
+    commands.beginMacro(name);
+    size_t left = pins.size();
+    std::vector<bool> found(pins.size(), false);
+    while (!of.empty() && of.back() >= painted)
+    {
+        const size_t k = of.back() - painted;
+        const painted3d::SurfaceDab dab = arranged.paint.back().dabs.front();
+        Held& held = pins[k];
+        held.pin.triangle = dab.triangle - firstOf(arranged.model, rootOf(held.on)) + firstOf(arranged.model, held.on);
+        // As exactly as it was where nothing is different.
+        if (rootOf(held.on) == rootOf(item))
+        {
+            held.pin.u = dab.u;
+            held.pin.v = dab.v;
+        }
+        found[k] = true;
+        --left;
+        of.pop_back();
+        arranged.paint.pop_back();
+    }
+    lost -= std::min(lost, left);
+    for (size_t k = 0; k < pins.size(); ++k)
+    {
+        if (!found[k])
+            leave(*model, pins[k].pin);
+        Attributes& attributes = pins[k].layer->extraAttributes;
+        Attributes after = attributes;
+        setPin(after, &pins[k].pin);
+        if (after != attributes)
+            commands.push(CommandPtr(new SetPropertyCommand<Attributes>(attributes, attributes, after, name)));
+    }
+    commands.push(CommandPtr(new ArrangeSceneCommand(&document, scene, std::move(arranged), name)));
+    commands.endMacro();
+    return true;
+}
+
 ArrangeSceneCommand::ArrangeSceneCommand(Document* document, ScenePtr scene, painted3d::Arranged arranged, const char* name)
     : _document(document)
     , _scene(std::move(scene))
@@ -2568,6 +2748,7 @@ ArrangeSceneCommand::ArrangeSceneCommand(Document* document, ScenePtr scene, pai
     , _paint(std::move(arranged.paint))
     , _gone(std::move(arranged.gone))
     , _erased(std::move(arranged.erased))
+    , _whole(arranged.whole)
     , _name(name)
 {}
 
@@ -2575,6 +2756,8 @@ void ArrangeSceneCommand::redo()
 {
     if (_made)
         _scene->painting.redo();
+    else if (_whole)
+        _scene->painting.exchange(std::move(_paint));
     else
         _scene->painting.arrange(std::move(_paint), std::move(_gone), std::move(_erased));
     _made = true;

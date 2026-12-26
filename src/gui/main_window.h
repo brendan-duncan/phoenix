@@ -468,6 +468,7 @@ private slots:
     void duplicate3DModels();
     void stamp3DModels(const std::vector<fla::scene3d::Copy>& copies);
     void regroup3DModels(bool join);
+    void replace3DModel();
     void unshare3DPaint();
     void share3DPaint();
     void delete3DModels();

@@ -1,5 +1,7 @@
 #include "arrange.h"
 
+#include "fill.h"
+
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -300,6 +302,102 @@ bool alike(const Model& model, size_t one, size_t other)
             [](const Rig::Clip& x, const Rig::Clip& y) { return x.name == y.name && x.length == y.length && x.tracks.size() == y.tracks.size(); });
 }
 
+namespace {
+
+/// Puts a model together from what another has.
+struct Copying
+{
+    const Model& model;
+    Model& all;
+
+    /// A point and all there is on it.
+    void point(uint32_t from, const Vec3& at)
+    {
+        all.positions.push_back(at);
+        if (!model.spots.empty())
+            all.spots.insert(all.spots.end(), {model.spots[from * size_t(2)], model.spots[from * size_t(2) + 1]});
+        if (!model.tints.empty())
+            all.tints.push_back(model.tints[from]);
+    }
+
+    template <typename Number>
+    void object(const Part& from, const Number& number)
+    {
+        const uint32_t part = static_cast<uint32_t>(all.parts.size());
+        all.parts.push_back({from.name, static_cast<uint32_t>(all.triangles.size()), from.triangleCount, {}, {}, {}});
+        for (uint32_t t = from.firstTriangle; t < from.firstTriangle + from.triangleCount; ++t)
+        {
+            const Triangle& one = model.triangles[t];
+            all.triangles.push_back({number(one.a), number(one.b), number(one.c), one.material, part});
+        }
+    }
+
+    /// All that \a from has, as \a item.
+    void whole(const Item& from, Item item)
+    {
+        const uint32_t first = static_cast<uint32_t>(all.positions.size());
+        item.firstPart = static_cast<uint32_t>(all.parts.size());
+        item.partCount = from.partCount;
+        item.firstPosition = first;
+        item.positionCount = from.positionCount;
+        for (uint32_t i = 0; i < from.positionCount; ++i)
+            point(from.firstPosition + i, model.atRest()[from.firstPosition + i]);
+        for (uint32_t p = 0; p < from.partCount; ++p)
+            object(model.parts[from.firstPart + p], [&](uint32_t corner) { return corner - from.firstPosition + first; });
+        all.items.push_back(std::move(item));
+    }
+
+    void finish()
+    {
+        // Only the materials and pictures something still has.
+        constexpr uint32_t kUnused = UINT32_MAX;
+        std::vector<uint32_t> material(model.materials.size(), kUnused);
+        std::vector<int32_t> image(model.images.size(), -1);
+        for (const Triangle& t : all.triangles)
+            material[t.material] = 0;
+        for (size_t m = 0; m < material.size(); ++m)
+        {
+            if (material[m] == kUnused)
+                continue;
+            material[m] = static_cast<uint32_t>(all.materials.size());
+            Material kept = model.materials[m];
+            if (kept.image >= 0)
+            {
+                int32_t& at = image[static_cast<size_t>(kept.image)];
+                if (at < 0)
+                {
+                    at = static_cast<int32_t>(all.images.size());
+                    all.images.push_back(model.images[static_cast<size_t>(kept.image)]);
+                }
+                kept.image = at;
+            }
+            all.materials.push_back(std::move(kept));
+        }
+        for (Triangle& t : all.triangles)
+            t.material = material[t.material];
+        all.prepare();
+    }
+};
+
+uint32_t firstTriangleOf(const Model& model, const Item& item)
+{
+    return present(item) ? model.parts[item.firstPart].firstTriangle : 0;
+}
+
+/// An item by itself, as it was made.
+Model alone(const Model& model, size_t item)
+{
+    Model one;
+    Copying copying{model, one};
+    Item its = model.items[item];
+    its.like = -1;
+    copying.whole(model.items[item], std::move(its));
+    copying.finish();
+    return one;
+}
+
+} // namespace
+
 Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes, const std::vector<NewItem>& made,
     const std::vector<size_t>& removed, const std::vector<size_t>& apart,
     int64_t with)
@@ -326,33 +424,8 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
             heir[from] = static_cast<int64_t>(i);
         like[i] = leaves(from) ? static_cast<size_t>(heir[from]) : from;
     }
-    // Points and all there is on them, one after another.
-    const auto point = [&](uint32_t from, const Vec3& at) {
-        all.positions.push_back(at);
-        if (!model.spots.empty())
-            all.spots.insert(all.spots.end(), {model.spots[from * size_t(2)], model.spots[from * size_t(2) + 1]});
-        if (!model.tints.empty())
-            all.tints.push_back(model.tints[from]);
-    };
-    const auto object = [&](const Part& from, const auto& number) {
-        const uint32_t part = static_cast<uint32_t>(all.parts.size());
-        all.parts.push_back({from.name, static_cast<uint32_t>(all.triangles.size()), from.triangleCount, {}, {}, {}});
-        for (uint32_t t = from.firstTriangle; t < from.firstTriangle + from.triangleCount; ++t)
-        {
-            const Triangle& one = model.triangles[t];
-            all.triangles.push_back({number(one.a), number(one.b), number(one.c), one.material, part});
-        }
-    };
-    const auto whole = [&](const Item& from, Item item) {
-        const uint32_t first = static_cast<uint32_t>(all.positions.size());
-        item.firstPart = static_cast<uint32_t>(all.parts.size());
-        item.firstPosition = first;
-        for (uint32_t i = 0; i < from.positionCount; ++i)
-            point(from.firstPosition + i, rest[from.firstPosition + i]);
-        for (uint32_t p = 0; p < from.partCount; ++p)
-            object(model.parts[from.firstPart + p], [&](uint32_t corner) { return corner - from.firstPosition + first; });
-        all.items.push_back(std::move(item));
-    };
+    Copying copying{model, all};
+    const auto whole = [&](const Item& from, Item item) { copying.whole(from, std::move(item)); };
     for (size_t i = 0; i < model.items.size(); ++i)
     {
         Item item = model.items[i];
@@ -481,13 +554,13 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
             if (fresh)
             {
                 const Vec3 at = model.positions[corner] - one.origin;
-                point(corner, {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)});
+                copying.point(corner, {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)});
             }
             return found->second;
         };
         for (const uint32_t p : one.parts)
         {
-            object(model.parts[p], number);
+            copying.object(model.parts[p], number);
             out.moved.push_back({model.parts[p].firstTriangle, model.parts[p].triangleCount, nextTriangle});
             paint(p, true);
         }
@@ -495,33 +568,127 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
         all.items.push_back(std::move(item));
     }
 
-    // Only the materials and pictures something still has.
-    constexpr uint32_t kUnused = UINT32_MAX;
-    std::vector<uint32_t> material(model.materials.size(), kUnused);
-    std::vector<int32_t> image(model.images.size(), -1);
-    for (const Triangle& t : all.triangles)
-        material[t.material] = 0;
-    for (size_t m = 0; m < material.size(); ++m)
+    copying.finish();
+    return out;
+}
+
+Arranged replaced(const Model& model, const std::vector<SurfaceStroke>& strokes, size_t item, const Model& added,
+    std::vector<size_t>& of, size_t& lost)
+{
+    const size_t root = model.items[item].like >= 0 ? static_cast<size_t>(model.items[item].like) : item;
+    const Item& old = model.items[root];
+    const Model before = alone(model, root);
+
+    // In the units that the one before was brought to.
+    Model fresh = alone(added, 0);
+    const auto boxOf = [](const Model& one) {
+        Bounds box;
+        for (const Vec3& p : one.atRest())
+            box.add(p);
+        return box;
+    };
+    const auto footOf = [](const Bounds& box) { return Vec3{(box.low.x + box.high.x) * 0.5, box.low.y, (box.low.z + box.high.z) * 0.5}; };
+    const auto change = [&](double by, const Vec3& to) {
+        std::vector<Vec3> points = fresh.atRest();
+        for (Vec3& p : points)
+            p = p * by + to;
+        fresh.positions = std::move(points);
+        fresh.items.front().unit *= by;
+        fresh.prepare();
+    };
+    change(old.unit, {});
+    const Bounds was = boxOf(before);
+    const Bounds is = boxOf(fresh);
+    const double size = length(was.high - was.low);
+    const double ratio = length(is.high - is.low) / std::max(size, 1e-12);
+    const bool meets = is.low.x <= was.high.x && was.low.x <= is.high.x && is.low.y <= was.high.y && was.low.y <= is.high.y
+        && is.low.z <= was.high.z && was.low.z <= is.high.z;
+    const bool another = ratio > 5.0 || ratio < 0.2;
+    if ((another || !meets) && ratio > 0.0)
     {
-        if (material[m] == kUnused)
-            continue;
-        material[m] = static_cast<uint32_t>(all.materials.size());
-        Material kept = model.materials[m];
-        if (kept.image >= 0)
-        {
-            int32_t& at = image[static_cast<size_t>(kept.image)];
-            if (at < 0)
-            {
-                at = static_cast<int32_t>(all.images.size());
-                all.images.push_back(model.images[static_cast<size_t>(kept.image)]);
-            }
-            kept.image = at;
-        }
-        all.materials.push_back(std::move(kept));
+        const double by = another ? 1.0 / ratio : 1.0;
+        // One that its clips move stays about its own origin.
+        change(by, fresh.items.front().rig ? Vec3{} : footOf(was) - footOf(is) * by);
     }
-    for (Triangle& t : all.triangles)
-        t.material = material[t.material];
-    all.prepare();
+
+    Arranged out;
+    out.whole = true;
+    const Model both = joined(model, fresh, {});
+    const Item& next = both.items.back();
+    Copying copying{both, out.model};
+    for (size_t i = 0; i < model.items.size(); ++i)
+    {
+        Item one = model.items[i];
+        const bool goes = i == root || one.like == static_cast<int32_t>(root);
+        if (goes)
+        {
+            if (!one.rig && next.rig)
+                one.home.clip = added.items.front().home.clip;
+            one.rig = next.rig;
+            one.unit = next.unit;
+        }
+        copying.whole(goes ? next : both.items[i], std::move(one));
+    }
+    copying.finish();
+
+    // The paint on it by its own numbers, and what went on from it to
+    // others or was there all along by the new ones.
+    const uint32_t firstWas = firstTriangleOf(model, old);
+    const uint32_t firstIs = firstTriangleOf(out.model, out.model.items[root]);
+    const uint32_t count = static_cast<uint32_t>(before.triangles.size());
+    const auto onIt = [&](const SurfaceDab& dab) { return dab.triangle >= firstWas && dab.triangle - firstWas < count; };
+    std::vector<SurfaceStroke> its;
+    std::vector<size_t> whose;
+    std::vector<std::pair<size_t, SurfaceStroke>> rest;
+    for (size_t k = 0; k < strokes.size(); ++k)
+    {
+        if (strokes[k].hidden)
+            continue;
+        SurfaceStroke here = strokes[k];
+        std::erase_if(here.dabs.own(), [&](const SurfaceDab& dab) { return !onIt(dab); });
+        if (!here.dabs.empty())
+        {
+            for (SurfaceDab& dab : here.dabs.own())
+                dab.triangle -= firstWas;
+            here.part = before.triangles[here.dabs.front().triangle].part;
+            its.push_back(std::move(here));
+            whose.push_back(k);
+        }
+        SurfaceStroke there = strokes[k];
+        std::erase_if(there.dabs.own(), onIt);
+        if (there.dabs.empty())
+            continue;
+        for (SurfaceDab& dab : there.dabs.own())
+        {
+            const size_t on = model.itemOf(model.triangles[dab.triangle].part);
+            dab.triangle += firstTriangleOf(out.model, out.model.items[on]) - firstTriangleOf(model, model.items[on]);
+        }
+        there.part = out.model.triangles[there.dabs.front().triangle].part;
+        rest.emplace_back(k, std::move(there));
+    }
+    std::vector<size_t> from;
+    std::vector<SurfaceStroke> moved = repainted(before, alone(out.model, root), its, &lost, &from);
+    // All of it in the order it was painted in.
+    of.clear();
+    size_t r = 0;
+    const auto until = [&](size_t k) {
+        for (; r < rest.size() && rest[r].first < k; ++r)
+        {
+            of.push_back(rest[r].first);
+            out.paint.push_back(std::move(rest[r].second));
+        }
+    };
+    for (size_t m = 0; m < moved.size(); ++m)
+    {
+        const size_t k = whose[from[m]];
+        until(k);
+        for (SurfaceDab& dab : moved[m].dabs.own())
+            dab.triangle += firstIs;
+        moved[m].part += out.model.items[root].firstPart;
+        of.push_back(k);
+        out.paint.push_back(std::move(moved[m]));
+    }
+    until(strokes.size());
     return out;
 }
 

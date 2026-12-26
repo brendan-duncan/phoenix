@@ -481,7 +481,8 @@ std::vector<SurfaceStroke> filledLike(const Model& model, const std::vector<Surf
     return made;
 }
 
-std::vector<SurfaceStroke> repainted(const Model& from, const Model& to, const std::vector<SurfaceStroke>& strokes, size_t* lost)
+std::vector<SurfaceStroke> repainted(const Model& from, const Model& to, const std::vector<SurfaceStroke>& strokes, size_t* lost,
+    std::vector<size_t>* of)
 {
     const Model before = asMade(from);
     const Model after = asMade(to);
@@ -504,8 +505,9 @@ std::vector<SurfaceStroke> repainted(const Model& from, const Model& to, const s
             partAt[t] = static_cast<uint32_t>(q);
     std::vector<SurfaceStroke> made;
     size_t gone = 0;
-    for (const SurfaceStroke& stroke : strokes)
+    for (size_t k = 0; k < strokes.size(); ++k)
     {
+        const SurfaceStroke& stroke = strokes[k];
         if (stroke.hidden)
             continue;
         std::vector<SurfaceDab> dabs;
@@ -540,6 +542,8 @@ std::vector<SurfaceStroke> repainted(const Model& from, const Model& to, const s
             ++gone;
             continue;
         }
+        if (of)
+            of->push_back(k);
         made.push_back(stroke);
         made.back().part = partAt[dabs.front().triangle];
         made.back().dabs = SurfaceDabs(std::move(dabs));

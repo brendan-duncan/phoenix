@@ -62,6 +62,8 @@ public:
             const bool ends = edge.other == ModelEdges::kNone;
             const bool one = toCamera(edge.one);
             const bool other = ends ? one : toCamera(edge.other);
+            if (_settings.leavesOut(_model.triangles[edge.one].part))
+                continue;
             if (ends || one != other ? !_options.outlines : !_options.creases || !edge.hard || !(one || other))
                 continue;
             chosen.push_back(i);
@@ -103,7 +105,7 @@ public:
                 }
                 std::reverse(points.begin(), points.end());
             }
-            trace(points, item.firstPosition + begin, out);
+            trace(points, item.firstPosition + begin, _settings.nearerOn(_model.triangles[edges.edges[begin].one].part), out);
         }
     }
 
@@ -118,11 +120,11 @@ private:
     /// Whether a place in the picture so far off is not behind anything.
     /// Right by an outline there is something else beside it, so the farthest
     /// around counts.
-    bool open(double x, double y, double depth) const
+    bool open(double x, double y, double depth, double nearer) const
     {
         if (x < -kPast || y < -kPast || x > _camera.width + kPast || y > _camera.height + kPast)
             return false;
-        if (_settings.nearer > 0.0 && depth > _settings.nearer)
+        if (nearer > 0.0 && depth > nearer)
             return false;
         const int px = std::clamp(static_cast<int>(x), 0, _camera.width - 1);
         const int py = std::clamp(static_cast<int>(y), 0, _camera.height - 1);
@@ -133,7 +135,7 @@ private:
         return least <= 0.0f || depth < 1.0 / least * 1.004 + 0.002;
     }
 
-    void trace(const std::vector<uint32_t>& through, uint32_t seed, std::vector<ModelLine>& out) const
+    void trace(const std::vector<uint32_t>& through, uint32_t seed, double nearer, std::vector<ModelLine>& out) const
     {
         ModelLine line;
         double total = 0.0;
@@ -174,7 +176,7 @@ private:
                 // Straight in the picture is not even in depth.
                 const double depth = 1.0 / (1.0 / a.z + (1.0 / b.z - 1.0 / a.z) * t);
                 const fla::Point p{from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t};
-                if (!open(p.x, p.y, depth))
+                if (!open(p.x, p.y, depth, nearer))
                 {
                     if (!line.points.empty())
                     {

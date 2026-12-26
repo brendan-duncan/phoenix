@@ -505,7 +505,20 @@ struct RenderSettings
     bool alone = false;
     /// Only what is nearer than this to the camera, or with 0 all of it.
     double nearer = 0.0;
+    /// What is done with each object then, or with none told by how near it
+    /// is: all of it is there, or none, though it hides what is behind it.
+    enum class Object : uint8_t
+    {
+        Nearer,
+        Whole,
+        None
+    };
+    std::vector<Object> objects;
 
+    Object ofObject(uint32_t part) const { return part < objects.size() ? objects[part] : Object::Nearer; }
+    bool leavesOut(uint32_t part) const { return ofObject(part) == Object::None; }
+    /// The farthest that something on an object may be, or 0 for any.
+    double nearerOn(uint32_t part) const { return ofObject(part) == Object::Whole ? 0.0 : nearer; }
     bool operator==(const RenderSettings&) const = default;
 };
 

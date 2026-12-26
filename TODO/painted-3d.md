@@ -84,20 +84,20 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 
 ## 5. Stylization
 
-- [ ] Draw contour and crease lines from the model with Phoenix brushes.
-- [ ] Add live modifiers for noise and boil, thickness, and strokes that draw themselves on.
-- [ ] Let strokes react to light, such as hatching that appears only in shadow.
-- [ ] Scatter strokes: paint a few examples and fill a surface with them along its curvature.
-- [ ] Draw keyframed frame-by-frame art in 3D space, with onion skinning.
+- [x] Draw contour and crease lines from the model with Phoenix brushes.
+- [x] Add live modifiers for noise and boil, thickness, and strokes that draw themselves on.
+- [x] Let strokes react to light, such as hatching that appears only in shadow.
+- [x] Scatter strokes: paint a few examples and fill a surface with them along its curvature.
+- [x] Draw keyframed frame-by-frame art in 3D space, with onion skinning.
 
 ## 6. Animated models
 
 - [x] Play glTF node, skin and morph animation, with the paint following the surface.
 - [x] Blend from one clip to the next.
-- [ ] Keep paint attached when a model is replaced with an edited version.
-- [ ] Let 2D characters pass behind and in front of parts of the scene.
+- [x] Keep paint attached when a model is replaced with an edited version.
+- [x] Let 2D characters pass behind and in front of parts of the scene.
 - [x] Pin a 2D layer to a place in a 3D scene, so that it follows the camera.
-- [ ] Cut pinned art along the edges of the models in front of it. It fades as a whole now.
+- [x] Cut pinned art along the edges of the models in front of it.
 - [x] Draw new art where the pointer is on a layer that a pin, a peg or a panned camera has moved.
 - [x] Make samples: a village with people and 2D animation in it, and a lighthouse small enough to paint by hand.
 

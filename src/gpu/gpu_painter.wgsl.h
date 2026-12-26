@@ -114,6 +114,9 @@ struct Draws {
 // The corners of the model's triangles where they are now, three by three.
 @group(0) @binding(11) var<storage, read> corners: array<f32>;
 @group(0) @binding(12) var<storage, read> starts: array<u32>;
+// As the paint has them: with the highest bit all of an object is there,
+// however far off.
+@group(0) @binding(13) var<storage, read> objects: array<u32>;
 
 fn unpackDirection(bits: u32) -> vec3f {
     let e = unpack2x16snorm(bits);
@@ -288,7 +291,7 @@ fn projected(index: u32, on: Instance) -> Seen {
     // The tip lies on the surface; seen from the camera it is an ellipse.
     let u = turned(along * (size.x * 0.5));
     let v = turned(cross(normal, along) * (size.y * 0.5));
-    if (frame.nearer > 0.0 && at.z + length(vec2f(u.z, v.z)) > frame.nearer) {
+    if (frame.nearer > 0.0 && at.z + length(vec2f(u.z, v.z)) > frame.nearer && (objects[stroke.part + on.partOn] & 0x80000000u) == 0u) {
         none.show = -1.0;
         return none;
     }
@@ -544,7 +547,7 @@ fn hair(stroke: Stroke, i: u32, k: u32) -> Seen {
     let part = pieces[instance].y & 15u;
     let on = table.items[pieces[instance].y >> 4u];
     let stroke = strokeOn(on, dabs[i - on.seenFirst + on.dabFirst].stroke);
-    if (!shows(stroke, i)) { return out; }
+    if (!shows(stroke, i) || places[stroke.part] == 0xffffffffu) { return out; }
     var a = seen[i];
     var b = a;
     var color = unpack4x8unorm(a.color);
@@ -574,7 +577,7 @@ fn hair(stroke: Stroke, i: u32, k: u32) -> Seen {
     let pa = support(a, d);
     let pb = support(b, d);
     let p = select(pb, pa, dot(pa, d) >= dot(pb, d));
-    let place = (places[stroke.part] + stroke.rank) * frame.bristleRanks + part;
+    let place = ((places[stroke.part] & 0x7fffffffu) + stroke.rank) * frame.bristleRanks + part;
     out.position = vec4f(p.x * 2.0 / frame.width - 1.0, 1.0 - p.y * 2.0 / frame.height, f32(place + 1u) / 16777216.0, 1.0);
     out.color = color;
     return out;

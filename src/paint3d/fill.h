@@ -34,7 +34,8 @@ std::vector<SurfaceStroke> filledLike(const Model& model, const std::vector<Surf
 /// that model: each dab where it was, or on the nearest place there is by
 /// then. Objects go by their names, and where one is gone its paint goes to
 /// whatever is nearest. What has nothing near is left out; \a lost says how
-/// many strokes went that way altogether.
-std::vector<SurfaceStroke> repainted(const Model& from, const Model& to, const std::vector<SurfaceStroke>& strokes, size_t* lost = nullptr);
+/// many strokes went that way altogether, and \a of which each was.
+std::vector<SurfaceStroke> repainted(const Model& from, const Model& to, const std::vector<SurfaceStroke>& strokes, size_t* lost = nullptr,
+    std::vector<size_t>* of = nullptr);
 
 } // namespace painted3d

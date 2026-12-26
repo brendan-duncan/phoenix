@@ -1339,6 +1339,51 @@ TEST(scene3d_a_pinned_layer_hides_and_rides_on_a_model)
     CHECK(scene3d::pinnedAt(*made.document, *art, 0).shows == 0.0);
 }
 
+TEST(scene3d_a_pinned_layer_goes_behind_what_is_before_it)
+{
+    using Object = RenderSettings::Object;
+    Made made;
+    scene3d::Shot front = shot(0.0, 14.0, 0.0);
+    front.rise = 12.0;
+    scene3d::Shot back = front;
+    back.turn = 180.0;
+    made.key(0, front);
+    made.key(20, back, false);
+    // On the ground before the house, which is behind it from the front and
+    // before it from the other side.
+    Vec3 at;
+    double y = 95.0;
+    while (y < 180.0 && (!under(made, 0, 160.0, y, at).found || at.y > 1e-6))
+        y += 0.5;
+    CHECK(y < 180.0);
+    fla::Layer* art = pinned(made, 0, 160.0, y + 1.0);
+    // One from before this fades as it did.
+    CHECK(!scene3d::cutsPinned(*art));
+    scene3d::Pin pin;
+    CHECK(scene3d::pinOf(*art, pin) && pin.hides && !pin.cut);
+    CHECK(scene3d::pinnedAt(*made.document, *art, 20).shows == 0.0);
+    pin.cut = true;
+    scene3d::setPin(art->extraAttributes, &pin);
+    scene3d::Pin read;
+    CHECK(scene3d::pinOf(*art, read) && read.cut && read.hides);
+    CHECK(scene3d::cutsPinned(*art));
+    CHECK(scene3d::pinnedAt(*made.document, *art, 20).shows == 1.0);
+    const auto objects = [&](double frame) {
+        made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, frame, made.document->frameRate));
+        RenderSettings settings;
+        CHECK(scene3d::beforePlace(*made.document, *art, frame, settings));
+        CHECK(settings.nearer > 0.0);
+        return settings.objects;
+    };
+    CHECK((objects(0) == std::vector<Object>{Object::None, Object::None}));
+    CHECK((objects(20) == std::vector<Object>{Object::None, Object::Whole}));
+    // Stays in front.
+    pin.hides = false;
+    pin.cut = false;
+    scene3d::setPin(art->extraAttributes, &pin);
+    CHECK(!scene3d::cutsPinned(*art) && scene3d::pinnedAt(*made.document, *art, 20).shows == 1.0);
+}
+
 TEST(scene3d_pins_are_kept_in_phoenix_documents_only)
 {
     Made made;
@@ -1991,6 +2036,112 @@ TEST(scene3d_models_are_joined_and_parted_as_they_look)
     CHECK(scene3d::separate(made.stack, *made.document, made.scene, 7).empty());
     scene3d::keyModel(made.stack, *made.layer, *made.scene->model, 1, 0);
     CHECK(!scene3d::canRegroup(*made.document, *made.scene, 1) && scene3d::join(made.stack, *made.document, made.scene, {0, 1}).empty());
+}
+
+TEST(scene3d_a_model_is_replaced_under_its_paint)
+{
+    Made made;
+    made.paint(90.0);
+    made.paint(100.0);
+    // One that shares the paint and one after it that has its own.
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {9.0, 0.0, 0.0}}}, "Copy", true);
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {-9.0, 0.0, 0.0}}});
+    scene3d::keyModel(made.stack, *made.layer, *made.scene->model, 1, 6);
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, 0, 24.0));
+    const Model& model = *made.scene->model;
+    const uint32_t each = static_cast<uint32_t>(model.triangles.size()) / 3;
+    const auto pinOn = [&](size_t item) {
+        auto* art = new fla::Layer(made.timeline);
+        art->name = "art";
+        made.stack.push(fla::CommandPtr(new fla::AddLayerCommand(made.timeline, 0, art, "Layer")));
+        scene3d::Pin pin;
+        pin.layer = made.layer->name;
+        pin.onModel = true;
+        pin.triangle = each * static_cast<uint32_t>(item) + 15;
+        pin.u = pin.v = 0.25;
+        scene3d::setPin(art->extraAttributes, &pin);
+        return art;
+    };
+    fla::Layer* const pins[] = {pinOn(0), pinOn(1), pinOn(2)};
+    const auto placeOf = [&](const fla::Layer& art) {
+        scene3d::Pin pin;
+        CHECK(scene3d::pinOf(art, pin) && pin.onModel);
+        const Model& now = *made.scene->model;
+        const Triangle& t = now.triangles[pin.triangle];
+        const Vec3 a = now.positions[t.a];
+        return a + (now.positions[t.b] - a) * pin.u + (now.positions[t.c] - a) * pin.v;
+    };
+    Vec3 places[3];
+    for (int i = 0; i < 3; ++i)
+        places[i] = placeOf(*pins[i]);
+    const std::string before = kept(made);
+    const Picture was = shownOn(made, 0);
+    const size_t strokes = strokesOn(made, 0);
+    CHECK(strokes >= 2 && strokesOn(made, 2) == strokes);
+
+    // The house is first now, and there is a chimney on it. Asked of the
+    // copy, it is done to both.
+    Model edited = boxes();
+    std::swap(edited.parts[0].name, edited.parts[1].name);
+    for (size_t i = 0; i < 8; ++i)
+        std::swap(edited.positions[i], edited.positions[i + 8]);
+    const uint32_t top = static_cast<uint32_t>(edited.positions.size());
+    for (const Vec3& p : {Vec3{0.2, 1.9, 0.2}, Vec3{0.2, 2.6, 0.2}, Vec3{0.6, 1.9, 0.2}})
+        edited.positions.push_back(p);
+    edited.triangles.push_back({top, top + 1, top + 2, 0, 2});
+    Part chimney;
+    chimney.name = "chimney";
+    chimney.firstTriangle = each;
+    chimney.triangleCount = 1;
+    edited.parts.push_back(chimney);
+    edited.items.clear();
+    edited.prepare();
+    size_t lost = 9;
+    std::string error;
+    CHECK(scene3d::replaceModel(made.stack, *made.document, made.scene, 1, edited, lost, error));
+    CHECK(lost == 0);
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, 0, 24.0));
+    CHECK(made.scene->model->items.size() == 3 && made.scene->model->triangles.size() == each * 3 + 2);
+    CHECK(made.scene->model->items[1].like == 0 && made.scene->model->items[2].like < 0);
+    CHECK(strokesOn(made, 0) == strokes && strokesOn(made, 2) == strokes);
+    CHECK(scene3d::modelKeyed(*made.layer, 1));
+    CHECK(apart(shownOn(made, 0), was) < 40);
+    for (int i = 0; i < 3; ++i)
+        CLOSE(length(placeOf(*pins[i]) - places[i]), 0.0, 1e-4);
+    Model read;
+    CHECK(decodeModel(encodeModel(*made.scene->model), read, error) && read.items.size() == 3);
+    const std::string after = kept(made);
+
+    // It can be painted on, and all of it undone and done again.
+    made.paint(95.0);
+    CHECK(strokesOn(made, 0) > strokes);
+    const std::string more = kept(made);
+    made.stack.undo();
+    CHECK(kept(made) == after);
+    made.stack.undo();
+    CHECK(kept(made) == before);
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, 0, 24.0));
+    for (int i = 0; i < 3; ++i)
+        CLOSE(length(placeOf(*pins[i]) - places[i]), 0.0, 1e-6);
+    made.stack.redo();
+    made.stack.redo();
+    CHECK(kept(made) == more);
+
+    // Something else, far too large and far off, comes to the same place.
+    Model other = shapeModel(Shape::Box, 900.0);
+    std::vector<Vec3> far = other.atRest();
+    for (Vec3& p : far)
+        p.x += 5000.0f;
+    other.positions = std::move(far);
+    other.prepare();
+    const Bounds had = made.scene->model->bounds(made.scene->model->items[2]);
+    CHECK(scene3d::replaceModel(made.stack, *made.document, made.scene, 2, other, lost, error));
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, 0, 24.0));
+    const Bounds has = made.scene->model->bounds(made.scene->model->items[2]);
+    CLOSE(length(has.high - has.low), length(had.high - had.low), 1e-2);
+    CLOSE(has.low.y, had.low.y, 1e-3);
+    CLOSE(has.low.x + has.high.x, had.low.x + had.high.x, 1e-2);
+    CHECK(!scene3d::replaceModel(made.stack, *made.document, made.scene, 7, other, lost, error) && !error.empty());
 }
 
 TEST(scene3d_a_model_gets_another_name)
