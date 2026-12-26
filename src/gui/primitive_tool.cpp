@@ -253,7 +253,7 @@ void PrimitiveTool::drawBetween(PhoenixView& view, fla::Frame* frame, const QPoi
     {
         element->transform = fla::Transform(t.m11(), t.m12(), t.m21(), t.m22(), t.dx(), t.dy());
         if (element->elementType() == fla::Element::Type::Shape)
-            fla::bakeTransform(*static_cast<fla::Shape*>(element));
+            fla::bakeTransform(*static_cast<fla::Shape*>(element), false);
     }
 
     placeDrawnElement(view, _commandStack, _selection, frame, element, name(),

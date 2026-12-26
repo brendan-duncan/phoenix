@@ -278,6 +278,38 @@ private:
     std::string _name;
 };
 
+/// Folds a shape's transform into its points (see bakeTransform) as a step
+/// undo takes back. A merge or cut reads a shape's points, and an earlier Move
+/// on the history holds the transform it gave the shape, so this has to be on
+/// the history between them.
+class BakeTransformCommand : public Command
+{
+public:
+    explicit BakeTransformCommand(Shape* target);
+
+    ~BakeTransformCommand() override;
+
+    BakeTransformCommand(const BakeTransformCommand&) = delete;
+    BakeTransformCommand& operator=(const BakeTransformCommand&) = delete;
+
+    /// Whether \a shape has a transform to fold in.
+    static bool needed(const Shape& shape);
+
+    void redo() override;
+
+    void undo() override;
+
+    std::string name() const override { return "Merge Shape"; }
+    size_t memoryUse() const override { return shapeMemory(_before) + shapeMemory(_after); }
+
+private:
+    static void put(Shape& target, const Shape& source);
+
+    Shape* _target;
+    Shape* _before = nullptr;
+    Shape* _after = nullptr;
+};
+
 /// Lifts a region out of a merge-drawn shape as a shape of its own.
 ///
 /// Selecting a fill or a stroke of merge artwork is what this serves: the

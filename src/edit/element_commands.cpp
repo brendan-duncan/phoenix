@@ -13,6 +13,7 @@
 #include "element_clone.h"
 #include "selection.h"
 #include "shape_merge.h"
+#include "shape_transform.h"
 
 #include "../data/shape.h"
 #include "../data/static_text.h"
@@ -288,6 +289,46 @@ void SetShapeContentsCommand::undo()
 {
     if (_target && _before)
         setShapeContents(*_target, *_before);
+}
+
+BakeTransformCommand::BakeTransformCommand(Shape* target)
+    : _target(target)
+    , _before(target ? cloneShape(*target, nullptr) : nullptr)
+    , _after(target ? cloneShape(*target, nullptr) : nullptr)
+{
+    if (_after)
+        bakeTransform(*_after);
+}
+
+BakeTransformCommand::~BakeTransformCommand()
+{
+    delete _before;
+    delete _after;
+}
+
+bool BakeTransformCommand::needed(const Shape& shape)
+{
+    const Transform& t = shape.transform;
+    return t.m11 != 1.0 || t.m12 != 0.0 || t.m21 != 0.0 || t.m22 != 1.0 || t.tx != 0.0 || t.ty != 0.0;
+}
+
+void BakeTransformCommand::put(Shape& target, const Shape& source)
+{
+    setShapeContents(target, source);
+    target.transform = source.transform;
+    target.transformationPoint = source.transformationPoint;
+}
+
+void BakeTransformCommand::redo()
+{
+    if (_target && _after)
+        put(*_target, *_after);
+}
+
+void BakeTransformCommand::undo()
+{
+    if (_target && _before)
+        put(*_target, *_before);
 }
 
 SplitRegionCommand::SplitRegionCommand(Shape* source, const Shape& remainder, Frame* frame,

@@ -199,7 +199,7 @@ void addShape(Document& doc, const std::string& path, bool fill, bool stroke)
     if (session.atPointer())
     {
         shape->transform = compose(toLayer, shape->transform);
-        fla::bakeTransform(*shape);
+        fla::bakeTransform(*shape, false);
     }
     fla::Selection& selection = session.host().selection(doc.document);
     if (style->objectDrawing)

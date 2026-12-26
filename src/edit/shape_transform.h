@@ -18,8 +18,14 @@ class Shape;
 /// The shape draws identically afterwards -- the same points, reached a
 /// different way.
 ///
-/// Does nothing when the transform is already the identity.
-void bakeTransform(Shape& shape);
+/// So a mirrored shape's edges trade their fill sides, gradients and bitmaps
+/// move with the points, and a stroke that scales with its shape takes the
+/// width it was drawn at. \a scaleStrokes is false for a shape whose stroke
+/// widths are already those of the space it goes to.
+///
+/// Does nothing when the transform is already the identity. A shape in the
+/// document is baked with BakeTransformCommand, so undo can take it back.
+void bakeTransform(Shape& shape, bool scaleStrokes = true);
 
 /// Moves every point of a shape's geometry through \a map, which works in the
 /// shape's own space. The free transform tool's Distort mode is built on

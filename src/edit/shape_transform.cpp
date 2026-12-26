@@ -16,18 +16,50 @@ bool isIdentity(const Transform& t)
         t.tx == 0.0 && t.ty == 0.0;
 }
 
+void bakeFill(FillStyle* fill, const Transform& t)
+{
+    if (!fill || fill->type() == FillStyle::Type::SolidColor)
+        return;
+    Transform placed = t;
+    fill->transform = placed.concatenate(fill->transform);
+}
+
 } // namespace
 
-void bakeTransform(Shape& shape)
+void bakeTransform(Shape& shape, bool scaleStrokes)
 {
     const Transform t = shape.transform;
     if (isIdentity(t))
         return;
 
+    const double determinant = t.m11 * t.m22 - t.m12 * t.m21;
+    // A stroke is drawn at its width times the square root of the scaled area.
+    const double scale = std::sqrt(std::abs(determinant));
+
+    for (FillStyle* fill : shape.fills)
+        bakeFill(fill, t);
+    for (StrokeStyle* stroke : shape.strokes)
+    {
+        if (!stroke)
+            continue;
+        bakeFill(stroke->fill, t);
+        if (!scaleStrokes || scale == 0.0 || stroke->isHairline() ||
+            (!stroke->scaleMode.empty() && stroke->scaleMode != "normal"))
+            continue;
+        stroke->weight *= scale;
+        stroke->dash1 *= scale;
+        stroke->dash2 *= scale;
+        stroke->dotSpace *= scale;
+    }
+
     for (Edge* edge : shape.edges)
     {
         if (!edge)
             continue;
+
+        // Mirrored, the left of an edge is its right.
+        if (determinant < 0.0)
+            std::swap(edge->fillStyle0, edge->fillStyle1);
 
         for (Path* path : edge->paths)
         {

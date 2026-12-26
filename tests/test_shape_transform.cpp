@@ -1,5 +1,9 @@
 #include "test_util.h"
 #include "../src/data/symbol_instance.h"
+#include "../src/data/linear_gradient.h"
+#include "../src/data/stroke_style.h"
+#include "../src/edit/command_stack.h"
+#include "../src/edit/element_commands.h"
 #include "../src/data/frame.h"
 #include "../src/data/shape.h"
 #include "../src/edit/transform_blend.h"
@@ -414,4 +418,57 @@ TEST(classic_tween_elements_pair_as_animate_pairs_them)
     instance(a, "Head");
     instance(b, "Head copy");
     CHECK(fla::pairTweenElements(a.elements, b.elements) == std::vector<int>{0});
+}
+
+TEST(bake_transform_keeps_a_mirrored_shape_looking_the_same)
+{
+    std::unique_ptr<Shape> shape = rectangle(0, 0, 2000, 1000);
+    auto* gradient = new fla::LinearGradient(shape.get());
+    gradient->transform = Transform(0.05, 0.0, 0.0, 0.05, 50.0, 25.0);
+    shape->fills.push_back(gradient);
+    shape->fillsMap[2] = gradient;
+    const auto stroke = [&shape](int index, const char* scaleMode) {
+        auto* style = new fla::SolidStroke(shape.get());
+        style->weight = 4.0;
+        style->scaleMode = scaleMode;
+        shape->strokes.push_back(style);
+        shape->strokesMap[index] = style;
+        return style;
+    };
+    const fla::StrokeStyle* scaled = stroke(1, "normal");
+    const fla::StrokeStyle* fixed = stroke(2, "none");
+    shape->transform = Transform(-3.0, 0.0, 0.0, 3.0, 640.0, 10.0);
+
+    fla::bakeTransform(*shape);
+    // What was on the right of an edge is on its left.
+    CHECK(shape->edges[0]->fillStyle0 == 1 && shape->edges[0]->fillStyle1 == -1);
+    CHECK_NEAR(scaled->weight, 12.0);
+    CHECK_NEAR(fixed->weight, 4.0);
+    CHECK_NEAR(gradient->transform.m11, -0.15);
+    CHECK_NEAR(gradient->transform.m22, 0.15);
+    CHECK_NEAR(gradient->transform.tx, 640.0 - 150.0);
+    CHECK_NEAR(gradient->transform.ty, 85.0);
+}
+
+TEST(bake_transform_command_is_undone_past_an_earlier_move)
+{
+    std::unique_ptr<Shape> shape = rectangle(0, 0, 100, 100);
+    fla::CommandStack stack;
+    const Transform still;
+    const Transform moved(1.0, 0.0, 0.0, 1.0, 30.0, 0.0);
+    stack.push(fla::CommandPtr(new fla::SetElementTransformCommand(shape.get(), still, moved, "Move")));
+    const std::vector<Point> before = points(*shape);
+    CHECK(fla::BakeTransformCommand::needed(*shape));
+    stack.push(fla::CommandPtr(new fla::BakeTransformCommand(shape.get())));
+    CHECK(!fla::BakeTransformCommand::needed(*shape));
+    CHECK_NEAR(points(*shape)[0].x, before[0].x + 30.0);
+    stack.undo();
+    CHECK_NEAR(points(*shape)[0].x, before[0].x);
+    CHECK_NEAR(shape->transform.tx, 30.0);
+    stack.undo();
+    CHECK_NEAR(shape->transform.tx, 0.0);
+    stack.redo();
+    stack.redo();
+    CHECK_NEAR(points(*shape)[0].x, before[0].x + 30.0);
+    CHECK_NEAR(shape->transform.tx, 0.0);
 }
