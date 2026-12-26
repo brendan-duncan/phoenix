@@ -71,9 +71,10 @@ private:
     /// The target for the regions textured strokes enclose on \a frame.
     /// Null when it has no such strokes.
     Target* strokeTargetFor(PhoenixView& view, fla::Frame* frame);
-    /// A click in a region textured strokes enclose: its paint goes in a new
-    /// shape under them. False when the click is in no such region.
-    bool pressUnderStrokes(PhoenixView& view, const QPointF& documentPos);
+    /// A click in a region textured strokes enclose, or with \a several one
+    /// that several pieces of artwork enclose between them: its paint goes in
+    /// a new shape under them. False when the click is in no such region.
+    bool pressUnderStrokes(PhoenixView& view, const QPointF& documentPos, bool several);
     /// The scribble reaches \a documentPos, taking the regions on its way.
     void scribbleTo(PhoenixView& view, const QPointF& documentPos);
     /// The loop reaches \a documentPos; the regions inside are taken anew.

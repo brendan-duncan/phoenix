@@ -612,7 +612,13 @@ If there is none and a gap size is set, `gapJoins(gap)` proposes straight joins:
 each loose end (a vertex with one outgoing half-edge, necessarily a stroke end)
 to the nearest other loose end within the gap, else to the nearest point on
 another piece. The shape is re-arranged with those joins as cutters, so they
-become fill boundaries without strokes. Gap sizes are 3, 8 or 20 screen pixels
+become fill boundaries without strokes. Openings between painted areas, as where
+the ends of a brush stroke nearly meet, are joined by `fillGapJoins`: it samples
+the painted edges, takes each pair of facing samples that are each other's
+nearest, and keeps only the joins that shut a region off from the outside. When
+no one shape has the region, `StrokeRegions` looks for one that several pieces of
+merge artwork close between them, since strokes that never touch stay separate
+shapes. Gap sizes are 3, 8 or 20 screen pixels
 divided by the zoom (`gapFor`). Fill All Regions repaints, one at a time, every
 other region that had the clicked region's old fill.
 

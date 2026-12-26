@@ -272,13 +272,15 @@ StrokeRegions::StrokeRegions(const Frame& frame, double gap,
             return nullptr;
         return static_cast<const Shape*>(element);
     };
-    bool any = false;
-    for (size_t i = 0; i < frame.elements.size() && !any; ++i)
+    bool textured = false;
+    int merged = 0;
+    for (size_t i = 0; i < frame.elements.size() && !textured; ++i)
     {
         const Shape* shape = shapeAt(i);
-        any = shape && isTextured(*shape);
+        textured = shape && isTextured(*shape);
+        merged += shape && isMergeArtwork(*shape) ? 1 : 0;
     }
-    if (!any)
+    if (!textured && merged < 2)
         return;
 
     std::vector<Curve> outlines;
@@ -352,6 +354,12 @@ std::vector<Curve> StrokeRegions::joinsFor(const std::vector<Curve>& outlines, d
     // Two paths whose strokes touch end up to a stroke's width apart, so
     // look that much further, then measure what is really open.
     std::vector<Curve> joins = _regions->gapJoins(gap + _widest);
+    const auto withOpenings = [&](std::vector<Curve> found) {
+        const std::vector<Curve> openings =
+            _regions->fillGapJoins(gap, [this](const Point& point) { return covered(point); }, found);
+        found.insert(found.end(), openings.begin(), openings.end());
+        return found;
+    };
     joins.erase(std::remove_if(joins.begin(), joins.end(), [&](const Curve& join) {
         const Point a = join.start();
         const Point b = join.end();
@@ -365,7 +373,7 @@ std::vector<Curve> StrokeRegions::joinsFor(const std::vector<Curve>& outlines, d
         return length * open / kSamples > gap;
     }), joins.end());
     if (joins.empty() || _widest <= 0.0)
-        return joins;
+        return withOpenings(joins);
 
     // A stroke's end that runs past a crossing would be joined back to it,
     // cutting a sliver off the region there.
@@ -385,7 +393,7 @@ std::vector<Curve> StrokeRegions::joinsFor(const std::vector<Curve>& outlines, d
     for (size_t i = 0; i < joins.size(); ++i)
         if (tails.count(static_cast<int>(i)) == 0)
             kept.push_back(joins[i]);
-    return kept;
+    return withOpenings(kept);
 }
 
 int StrokeRegions::faceAt(const Point& point) const
@@ -400,10 +408,20 @@ int StrokeRegions::faceAt(const Point& point) const
         if (piece.paints(point) || (piece.object && piece.regions->faceAt(point.transformed(piece.fromFrame)) >= 0))
             return -1;
     }
+    std::set<int> borders;
     for (const int curve : _regions->borderCurves(face))
-        if (curve >= 0 && curve < static_cast<int>(_owners.size()) && _pieces[_owners[curve]].textured)
+    {
+        if (curve < 0 || curve >= static_cast<int>(_owners.size()))
+            continue;
+        if (_pieces[_owners[curve]].textured)
             return face;
-    return -1;
+        borders.insert(_owners[curve]);
+    }
+    // Merge artwork that has the region to itself fills it itself.
+    for (const Piece& piece : _pieces)
+        if (!piece.textured && piece.regions->faceAt(point.transformed(piece.fromFrame)) >= 0)
+            return -1;
+    return borders.size() > 1 ? face : -1;
 }
 
 std::vector<int> StrokeRegions::faces() const

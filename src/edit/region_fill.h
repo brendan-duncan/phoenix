@@ -77,8 +77,10 @@ private:
     std::vector<std::vector<double>> _reach;
 };
 
-/// The empty regions of a drawing that textured strokes enclose, alone or
-/// together with each other and with the merge artwork beside them. Each
+/// The empty regions of a drawing that no one shape can fill for itself:
+/// those textured strokes enclose, alone or together with each other and with
+/// the merge artwork beside them, and those that several pieces of merge
+/// artwork enclose between them, as strokes that nearly meet do. Each
 /// textured stroke is an object of its own, so two that cross to close an
 /// outline are only seen to when they are looked at together. A stroke that
 /// keeps its brush's path bounds a region by that path, so that the paint
@@ -93,12 +95,14 @@ public:
         const std::function<bool(const Element&)>& usable = nullptr);
     ~StrokeRegions();
 
-    /// False when the drawing has no textured strokes.
+    /// False when the drawing has no textured strokes and no more than one
+    /// piece of merge artwork.
     bool valid() const { return _regions != nullptr; }
 
-    /// The empty region at \a point that a textured stroke borders, or -1:
-    /// also where something is painted already, or where a drawing object
-    /// has a region of its own to fill.
+    /// The empty region at \a point that a textured stroke borders, or that
+    /// it takes several pieces to enclose, or -1: also where something is
+    /// painted already, or where a drawing object has a region of its own to
+    /// fill.
     int faceAt(const Point& point) const;
 
     /// Every region faceAt can find.

@@ -466,6 +466,116 @@ TEST(region_fill_runs_under_a_stroke_to_the_path_of_its_brush)
     CHECK(regionfill::StrokeRegions(*frame, 12.0).faceAt(Point(50, 50)) >= 0);
 }
 
+namespace {
+
+/// Merge artwork painted inside each outline, as plain brush strokes are.
+Shape* paint(const std::vector<std::vector<Point>>& outlines)
+{
+    Shape* shape = texturedStroke(outlines);
+    for (fla::Edge* edge : shape->edges)
+    {
+        edge->fillStyle0 = -1;
+        edge->fillStyle1 = 1;
+    }
+    shape->isDrawingObject = false;
+    fla::texture::set(shape->extraAttributes, fla::texture::Spec());
+    return shape;
+}
+
+/// A band 10 wide round a square of 100, open for \a gap in its left side.
+std::vector<Point> openBand(double gap)
+{
+    const double top = 50.0 - gap / 2.0;
+    const double bottom = 50.0 + gap / 2.0;
+    return {Point(0, 0), Point(100, 0), Point(100, 100), Point(0, 100), Point(0, bottom), Point(10, bottom),
+        Point(10, 90), Point(90, 90), Point(90, 10), Point(10, 10), Point(10, top), Point(0, top), Point(0, 0)};
+}
+
+} // namespace
+
+TEST(region_fill_closes_a_gap_between_the_ends_of_a_painted_outline)
+{
+    std::unique_ptr<Shape> band(paint({openBand(4.0)}));
+    RegionSplitter open(*band);
+    CHECK(open.faceAt(Point(50, 50)) == -1);
+    CHECK(open.gapJoins(3.0).empty());
+    const std::vector<fla::Curve> joins = open.gapJoins(8.0);
+    CHECK(joins.size() == 1);
+    RegionSplitter closed(*band, joins);
+    const int face = closed.faceAt(Point(50, 50));
+    CHECK(face >= 0 && closed.faceFill(face) <= 0);
+    if (face < 0)
+        return;
+    // The whole inside, and at most the opening with it.
+    CHECK(closed.faceArea(face) >= 6400.0 && closed.faceArea(face) <= 6442.0);
+    const int fill = regionfill::ensureFill(*band, red());
+    std::unique_ptr<Shape> after(closed.withFaceFill(face, fill));
+    CHECK(after && fillAt(*after, Point(50, 50)) == fill && fillAt(*after, Point(5, 20)) == 1);
+}
+
+TEST(region_fill_closes_narrow_gaps_at_every_setting)
+{
+    // Pointed ends, which face each other at one place only.
+    for (const double opening : {0.5, 2.0, 6.0})
+    {
+        std::vector<Point> band = openBand(20.0);
+        band.insert(band.begin() + 5, Point(5, 50 + opening / 2.0));
+        band.insert(band.begin() + 12, Point(5, 50 - opening / 2.0));
+        std::unique_ptr<Shape> shape(paint({band}));
+        RegionSplitter open(*shape);
+        CHECK(open.faceAt(Point(50, 50)) == -1);
+        for (const double gap : {opening + 1.0, 8.0, 20.0})
+            CHECK(RegionSplitter(*shape, open.gapJoins(gap)).faceAt(Point(50, 50)) >= 0);
+    }
+}
+
+TEST(region_fill_closes_gaps_only_where_they_let_the_outside_in)
+{
+    // Closed already: a slot across the middle divides nothing.
+    std::unique_ptr<Shape> rooms(paint({box(0, 0, 100, 10), box(0, 90, 100, 100), box(0, 10, 10, 90), box(90, 10, 100, 90),
+        box(45, 10, 55, 48), box(45, 52, 55, 90)}));
+    CHECK(RegionSplitter(*rooms).gapJoins(8.0).empty());
+    // A notch in the outside of a block is no region.
+    std::unique_ptr<Shape> notched(paint({{Point(0, 0), Point(48, 0), Point(48, 5), Point(52, 5), Point(52, 0),
+        Point(100, 0), Point(100, 50), Point(0, 50), Point(0, 0)}}));
+    CHECK(RegionSplitter(*notched).gapJoins(8.0).empty());
+    // Nor are the corners of a small block, or a spike.
+    std::unique_ptr<Shape> small(paint({box(0, 0, 5, 5), {Point(50, 0), Point(52, 30), Point(48, 30), Point(50, 0)}}));
+    CHECK(RegionSplitter(*small).gapJoins(20.0).empty());
+}
+
+TEST(region_fill_closes_gaps_between_separate_painted_strokes)
+{
+    // Four bars whose ends stop 4 short of each other.
+    fla::Layer layer(nullptr);
+    fla::Frame* frame = keyframe(&layer, 0, 1, paint({box(0, 0, 100, 10)}));
+    for (const std::vector<Point>& bar : {box(0, 90, 100, 100), box(0, 14, 10, 86), box(90, 14, 100, 86)})
+    {
+        Shape* stroke = paint({bar});
+        stroke->parent = frame;
+        frame->elements.push_back(stroke);
+    }
+    CHECK(regionfill::StrokeRegions(*frame, 0.0).faceAt(Point(50, 50)) == -1);
+    CHECK(regionfill::StrokeRegions(*frame, 3.0).faceAt(Point(50, 50)) == -1);
+    regionfill::StrokeRegions strokes(*frame, 8.0);
+    CHECK(strokes.faceAt(Point(50, 50)) >= 0);
+    CHECK(strokes.faceAt(Point(5, 50)) == -1);
+    CHECK(strokes.faceAt(Point(-20, 50)) == -1);
+    CHECK(strokes.faces().size() == 1);
+    CHECK(strokes.indexUnder(strokes.faces()) == 0);
+}
+
+TEST(region_fill_leaves_a_shape_the_region_it_encloses)
+{
+    // A closed ring with a dot in it: the ring fills round its own inside.
+    fla::Layer layer(nullptr);
+    fla::Frame* frame = keyframe(&layer, 0, 1, lineArt(nullptr, {box(0, 0, 100, 100)}));
+    Shape* dot = paint({box(40, 40, 60, 60)});
+    dot->parent = frame;
+    frame->elements.push_back(dot);
+    CHECK(regionfill::StrokeRegions(*frame, 3.0).faceAt(Point(20, 20)) == -1);
+}
+
 TEST(region_fill_across_frames_paints_under_textured_strokes)
 {
     fla::Timeline scene(nullptr);

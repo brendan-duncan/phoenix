@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <set>
+#include <unordered_map>
 
 namespace fla {
 
@@ -259,6 +261,216 @@ std::vector<Curve> RegionSplitter::gapJoins(double gap) const
             joins.push_back(Curve::line(from, bestPoint));
             joined[v] = true;
         }
+    }
+    const std::vector<Curve> openings =
+        fillGapJoins(gap, [this](const Point& point) { return _map.fillAt(point) > 0; }, joins);
+    joins.insert(joins.end(), openings.begin(), openings.end());
+    return joins;
+}
+
+std::vector<Curve> RegionSplitter::fillGapJoins(double gap, const std::function<bool(const Point&)>& painted,
+    const std::vector<Curve>& others) const
+{
+    if (!valid() || gap <= 0.0)
+        return {};
+
+    // The edges of the paint, sampled, each sample with the way out of it.
+    struct Sample
+    {
+        Point at;
+        Point out;
+        /// How squarely another must lie before it: a corner faces most ways.
+        double facing = 0.8;
+    };
+    // At each vertex, the ways its painted edges leave, for the corners.
+    struct Leaving
+    {
+        Point out;
+        Point away;
+    };
+    std::unordered_map<int, std::vector<Leaving>> corners;
+    std::vector<Sample> samples;
+    const double probe = PlanarMap::kTwip * 3.0;
+    const double step = std::clamp(gap / 6.0, 0.25, 0.5);
+    for (const HalfEdge& half : _map.halfEdges())
+    {
+        if (!half.forward)
+            continue;
+        const auto outward = [&](double t, Point& out) {
+            const Point tangent = half.curve.tangentAt(t);
+            const double length = std::hypot(tangent.x, tangent.y);
+            if (length <= 1.0e-9)
+                return false;
+            out = Point(-tangent.y / length, tangent.x / length);
+            return true;
+        };
+        // One piece has the same paint along all of each side.
+        Point normal;
+        if (!outward(0.5, normal))
+            continue;
+        const Point middle = half.curve.pointAt(0.5);
+        const bool left = painted(Point(middle.x + normal.x * probe, middle.y + normal.y * probe));
+        const bool right = painted(Point(middle.x - normal.x * probe, middle.y - normal.y * probe));
+        if (left == right)
+            continue;
+        for (const bool start : {true, false})
+        {
+            Leaving leaving;
+            const double t = start ? 0.0 : 1.0;
+            if (!outward(t, leaving.out))
+                continue;
+            // Along the edge from this end: the normal turned back.
+            leaving.away = start ? Point(leaving.out.y, -leaving.out.x) : Point(-leaving.out.y, leaving.out.x);
+            if (left)
+                leaving.out = Point(-leaving.out.x, -leaving.out.y);
+            corners[start ? half.from : half.to].push_back(leaving);
+        }
+        double length = 0.0;
+        Point last = half.curve.start();
+        for (int i = 1; i <= 8; ++i)
+        {
+            const Point next = half.curve.pointAt(i / 8.0);
+            length += std::hypot(next.x - last.x, next.y - last.y);
+            last = next;
+        }
+        const int count = std::max(1, static_cast<int>(std::ceil(length / step)));
+        for (int i = 0; i < count; ++i)
+        {
+            const double t = (i + 0.5) / count;
+            Sample sample;
+            if (!outward(t, sample.out))
+                continue;
+            if (left)
+                sample.out = Point(-sample.out.x, -sample.out.y);
+            sample.at = half.curve.pointAt(t);
+            samples.push_back(sample);
+        }
+    }
+    // Corners that stick out, as the tip of a tapered stroke does.
+    for (const auto& [vertex, leaving] : corners)
+    {
+        if (leaving.size() != 2 ||
+            leaving[0].out.x * leaving[1].away.x + leaving[0].out.y * leaving[1].away.y > -0.3)
+            continue;
+        const double x = -leaving[0].away.x - leaving[1].away.x;
+        const double y = -leaving[0].away.y - leaving[1].away.y;
+        const double length = std::hypot(x, y);
+        if (length <= 1.0e-6)
+            continue;
+        Sample sample;
+        sample.at = _map.vertices()[vertex].position;
+        sample.out = Point(x / length, y / length);
+        sample.facing = 0.3;
+        samples.push_back(sample);
+    }
+
+    // The nearest sample facing each, looked up in squares of the gap's size.
+    const auto cellOf = [gap](double x, double y) {
+        return (static_cast<int64_t>(std::floor(x / gap)) << 32) ^
+            (static_cast<int64_t>(std::floor(y / gap)) & 0xffffffffLL);
+    };
+    std::unordered_map<int64_t, std::vector<int>> cells;
+    for (size_t i = 0; i < samples.size(); ++i)
+        cells[cellOf(samples[i].at.x, samples[i].at.y)].push_back(static_cast<int>(i));
+    std::vector<int> nearest(samples.size(), -1);
+    std::vector<double> distance(samples.size(), gap);
+    for (size_t i = 0; i < samples.size(); ++i)
+    {
+        const Sample& from = samples[i];
+        for (int cx = -1; cx <= 1; ++cx)
+        {
+            for (int cy = -1; cy <= 1; ++cy)
+            {
+                const auto cell = cells.find(cellOf(from.at.x + cx * gap, from.at.y + cy * gap));
+                if (cell == cells.end())
+                    continue;
+                for (const int other : cell->second)
+                {
+                    const Sample& to = samples[other];
+                    const double dx = to.at.x - from.at.x;
+                    const double dy = to.at.y - from.at.y;
+                    const double d = std::hypot(dx, dy);
+                    if (d <= 1.0e-6 || d > distance[i])
+                        continue;
+                    // Straight across from each other; for ones closer than
+                    // the samples are spaced, only on facing edges.
+                    const bool close = d < step * 2.0;
+                    const double reach = close ? 0.0 : d;
+                    if (dx * from.out.x + dy * from.out.y <= reach * from.facing ||
+                        -dx * to.out.x - dy * to.out.y <= reach * to.facing ||
+                        (close && from.facing == to.facing && from.out.x * to.out.x + from.out.y * to.out.y > -0.8))
+                        continue;
+                    distance[i] = d;
+                    nearest[i] = other;
+                }
+            }
+        }
+    }
+
+    // An opening is narrowest where two samples are each other's nearest.
+    // Along two edges that run side by side that is so all the way; one
+    // join a gap's width or so apart does.
+    std::vector<int> order;
+    for (size_t i = 0; i < samples.size(); ++i)
+        if (nearest[i] > static_cast<int>(i) && nearest[nearest[i]] == static_cast<int>(i))
+            order.push_back(static_cast<int>(i));
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return distance[a] < distance[b]; });
+    std::vector<Curve> joins;
+    std::vector<Point> middles;
+    for (const int i : order)
+    {
+        const Point a = samples[i].at;
+        const Point b = samples[nearest[i]].at;
+        const Point middle((a.x + b.x) / 2.0, (a.y + b.y) / 2.0);
+        if (std::any_of(middles.begin(), middles.end(),
+                [&](const Point& p) { return std::hypot(p.x - middle.x, p.y - middle.y) < gap; }))
+            continue;
+        bool open = true;
+        for (int k = 1; k < 8 && open; ++k)
+            open = !painted(Point(a.x + (b.x - a.x) * k / 8.0, a.y + (b.y - a.y) * k / 8.0));
+        if (!open)
+            continue;
+        middles.push_back(middle);
+        // Run a little into the paint at each end, so that it meets the
+        // edges however they are rounded.
+        const double x = (b.x - a.x) / distance[i] * probe;
+        const double y = (b.y - a.y) / distance[i] * probe;
+        joins.push_back(Curve::line(Point(a.x - x, a.y - y), Point(b.x + x, b.y + y)));
+    }
+
+    // Kept: a join with the outside on one side and a region worth filling on
+    // the other. First those between two regions go, which makes the regions
+    // whole, and then those that only shut off a notch.
+    for (const bool whole : {false, true})
+    {
+        if (joins.empty())
+            break;
+        PlanarMap map;
+        for (const ShapeCurve& curve : _curves)
+            map.addCurve(curve.curve, 0);
+        for (const Curve& curve : others)
+            map.addCurve(curve, 0);
+        for (size_t i = 0; i < joins.size(); ++i)
+            map.addCurve(joins[i], static_cast<int>(i) + 1);
+        map.build();
+        std::vector<bool> keep(joins.size(), false);
+        for (const HalfEdge& half : map.halfEdges())
+        {
+            if (!half.forward || half.source <= 0 || half.twin < 0)
+                continue;
+            const int one = half.face;
+            const int two = map.halfEdges()[half.twin].face;
+            const int outside = map.unboundedFace();
+            if (one == two || (one != outside && two != outside) || painted(half.curve.pointAt(0.5)))
+                continue;
+            if (!whole || std::fabs(map.faces()[one == outside ? two : one].area) > gap * gap)
+                keep[half.source - 1] = true;
+        }
+        std::vector<Curve> kept;
+        for (size_t i = 0; i < joins.size(); ++i)
+            if (keep[i])
+                kept.push_back(joins[i]);
+        joins = std::move(kept);
     }
     return joins;
 }

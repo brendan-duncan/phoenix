@@ -203,26 +203,26 @@ bool editedLayer(PhoenixView& view, fla::Layer*& layer, fla::Timeline*& timeline
     return layer && timeline;
 }
 
-/// The frames whose textured strokes may enclose \a area: the one being
-/// drawn on, then those of the textured strokes there.
-std::vector<fla::Frame*> strokeFramesNear(PhoenixView& view, const QRectF& area)
+/// The frames whose strokes may enclose \a area between them: the one being
+/// drawn on, then those of the textured strokes there. Without \a several,
+/// only the frames with textured strokes there.
+std::vector<fla::Frame*> strokeFramesNear(PhoenixView& view, const QRectF& area, bool several = true)
 {
     std::vector<fla::Frame*> frames;
     const auto add = [&frames](fla::Frame* frame) {
         if (frame && std::find(frames.begin(), frames.end(), frame) == frames.end())
             frames.push_back(frame);
     };
+    const auto* layer = view.activeFrame() ? dynamic_cast<const fla::Layer*>(view.activeFrame()->parent) : nullptr;
+    if (several && layer && layer->isVisible() && !layer->isLocked())
+        add(view.activeFrame());
     const std::vector<fla::Element*> elements = view.elementsIn(area);
-    for (const bool active : {true, false})
-        for (auto it = elements.rbegin(); it != elements.rend(); ++it)
-        {
-            if (!*it || (*it)->elementType() != fla::Element::Type::Shape ||
-                !fla::regionfill::isTextured(static_cast<const fla::Shape&>(**it)))
-                continue;
-            auto* frame = dynamic_cast<fla::Frame*>((*it)->parent);
-            if (!active || frame == view.activeFrame())
-                add(frame);
-        }
+    for (auto it = elements.rbegin(); it != elements.rend(); ++it)
+    {
+        if (*it && (*it)->elementType() == fla::Element::Type::Shape &&
+            fla::regionfill::isTextured(static_cast<const fla::Shape&>(**it)))
+            add(dynamic_cast<fla::Frame*>((*it)->parent));
+    }
     return frames;
 }
 
@@ -284,7 +284,10 @@ struct PaintBucketTool::Target
     bool interiorsKnown = false;
 
     /// What divides the target; null when nothing does.
-    const fla::RegionSplitter* divided() const { return strokes ? &strokes->regions() : regions.get(); }
+    const fla::RegionSplitter* divided() const
+    {
+        return !strokes ? regions.get() : strokes->valid() ? &strokes->regions() : nullptr;
+    }
 
     /// Whether region \a face, met at \a at in the shape's space, is one the
     /// paint would show in.
@@ -365,17 +368,19 @@ bool PaintBucketTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
     return true;
 }
 
-bool PaintBucketTool::pressUnderStrokes(PhoenixView& view, const QPointF& documentPos)
+bool PaintBucketTool::pressUnderStrokes(PhoenixView& view, const QPointF& documentPos, bool several)
 {
     const double tolerance = view.pickTolerance();
     const QRectF probe(documentPos.x() - tolerance, documentPos.y() - tolerance, tolerance * 2.0, tolerance * 2.0);
-    for (fla::Frame* frame : strokeFramesNear(view, probe))
+    for (fla::Frame* frame : strokeFramesNear(view, probe, several))
     {
         bool invertible = false;
         const QTransform toFrame = placementOfFrame(view, *frame).inverted(&invertible);
         if (!invertible)
             continue;
         const auto strokes = strokeRegionsOf(view, *frame, gapFor(view, _style));
+        if (!strokes->valid())
+            continue;
         const QPointF local = toFrame.map(documentPos);
         const int face = strokes->faceAt(fla::Point(local.x(), local.y()));
         if (face < 0)
@@ -401,7 +406,7 @@ bool PaintBucketTool::pressUnderStrokes(PhoenixView& view, const QPointF& docume
 
 void PaintBucketTool::pressRegion(PhoenixView& view, const QPointF& documentPos)
 {
-    if (pressUnderStrokes(view, documentPos))
+    if (pressUnderStrokes(view, documentPos, false))
         return;
 
     for (fla::Shape* shape : shapesNear(view, documentPos))
@@ -485,6 +490,10 @@ void PaintBucketTool::pressRegion(PhoenixView& view, const QPointF& documentPos)
         _toShape = toShape;
         return;
     }
+
+    // In no shape's own region: strokes that never touched are shapes apart,
+    // and may close one between them.
+    pressUnderStrokes(view, documentPos, true);
 }
 
 bool PaintBucketTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
@@ -612,7 +621,7 @@ PaintBucketTool::Target* PaintBucketTool::strokeTargetFor(PhoenixView& view, fla
 {
     for (const auto& target : _targets)
         if (target->strokes && target->frame == frame)
-            return target.get();
+            return target->strokes->valid() ? target.get() : nullptr;
 
     auto target = std::make_unique<Target>();
     target->toStage = placementOfFrame(view, *frame);
@@ -620,10 +629,10 @@ PaintBucketTool::Target* PaintBucketTool::strokeTargetFor(PhoenixView& view, fla
     target->toShape = target->toStage.inverted(&invertible);
     target->strokes = strokeRegionsOf(view, *frame, _gap);
     target->frame = frame;
-    if (!invertible || !target->strokes->valid())
+    if (!invertible)
         return nullptr;
     _targets.push_back(std::move(target));
-    return _targets.back().get();
+    return _targets.back()->strokes->valid() ? _targets.back().get() : nullptr;
 }
 
 void PaintBucketTool::scribbleTo(PhoenixView& view, const QPointF& documentPos)
