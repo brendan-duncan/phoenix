@@ -370,6 +370,9 @@ struct Copy
     painted3d::Vec3 by;
     double turn = 0.0;
     double scale = 1.0;
+    /// Which way its up goes then, of length one: away from a slope it
+    /// stands on.
+    painted3d::Vec3 up{0.0, 1.0, 0.0};
 };
 /// Copies items with their paint, and their keyframes on every layer that
 /// shows the scene. With \a share they show the paint of what they are copies

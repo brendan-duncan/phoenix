@@ -84,6 +84,11 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
         _canvas->update();
     });
     _materials->setObjectName("paint3DMaterials");
+    auto* wire = check("Wireframe", "Show the edges of the model's triangles (Shift+W)", false, [this](bool on) {
+        _canvas->wire = on;
+        _canvas->update();
+    });
+    wire->setObjectName("paint3DWire");
     _spin = check("Spin", "Turn the model round (Space)", false, [this](bool on) { _canvas->setSpinning(on); });
     _brushes.push_back(_bar->actions().back());
 
@@ -97,6 +102,7 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     key(Qt::Key_BracketRight, [this] { _size->setValue(static_cast<int>(std::ceil(_size->value() * 1.2))); });
     key(Qt::Key_G, [this] { _guide->toggle(); });
     key(QKeySequence(Qt::SHIFT | Qt::Key_G), [this] { _materials->toggle(); });
+    key(QKeySequence(Qt::SHIFT | Qt::Key_W), [wire] { wire->toggle(); });
     key(Qt::Key_T, [this] { _modelColor->toggle(); });
     key(Qt::Key_Space, [this] { _spin->toggle(); });
     key(Qt::Key_F, [this] {
@@ -215,6 +221,8 @@ void Paint3DWindow::setLayout3D(Layout layout)
     widget(_step);
     auto* surfaces = box("paint3DSurfaces", "On surfaces", "A model you drag stands on whatever is under it, such as a hill or a roof (V)", false,
         [this](bool on) { _canvas->onSurfaces = on; });
+    auto* edges = box("paint3DToEdges", "To edges", "A model you move snaps to the corners and edges of the others (J)", false,
+        [this](bool on) { _canvas->toEdges = on; });
 
     auto* add = new QToolButton;
     add->setObjectName("paint3DAdd");
@@ -229,6 +237,11 @@ void Paint3DWindow::setLayout3D(Layout layout)
     shapes->addAction("Model from File...", this, [this] { _layout3D.addModel(); });
     add->setMenu(shapes);
     widget(add);
+    // By how they stand on the bar now, before the rest is put there.
+    for (QWidget* each : std::initializer_list<QWidget*>{own, surfaces, edges, add})
+        for (QAction* action : _bar->actions())
+            if (_bar->widgetForAction(action) == each)
+                _notStamping.push_back(action);
     QAction* twin = button("paint3DDuplicate", act("Duplicate", QKeySequence(Qt::CTRL | Qt::Key_D),
         "Copy the models picked with their paint. After you move a copy, Duplicate again carries on in the same way", [this] { _layout3D.duplicate(); }, before));
     _needPicked.push_back(twin);
@@ -247,6 +260,25 @@ void Paint3DWindow::setLayout3D(Layout layout)
     vary->setFocusPolicy(Qt::NoFocus);
     connect(vary, &QCheckBox::toggled, this, [this](bool on) { _canvas->vary = on; });
     _vary = _bar->insertWidget(before, vary);
+    auto* lean = new QCheckBox("Lean");
+    lean->setObjectName("paint3DLean");
+    lean->setToolTip("Lean each stamped copy with the slope it stands on");
+    lean->setFocusPolicy(Qt::NoFocus);
+    connect(lean, &QCheckBox::toggled, this, [this](bool on) { _canvas->lean = on; });
+    _lean = _bar->insertWidget(before, lean);
+    auto* area = new QSlider(Qt::Horizontal);
+    area->setObjectName("paint3DArea");
+    area->setRange(0, 400);
+    area->setFixedWidth(80);
+    area->setToolTip("How wide a circle the copies are strewn over: all the way left puts them where you point");
+    area->setFocusPolicy(Qt::NoFocus);
+    connect(area, &QSlider::valueChanged, this, [this](int value) {
+        _canvas->area = value;
+        _canvas->update();
+    });
+    _areaName = _bar->insertWidget(before, new QLabel(" Area "));
+    _area = _bar->insertWidget(before, area);
+    _spacingName = _bar->insertWidget(before, new QLabel(" Spacing "));
     auto* spacing = new QSlider(Qt::Horizontal);
     spacing->setObjectName("paint3DSpacing");
     spacing->setRange(20, 400);
@@ -322,6 +354,7 @@ void Paint3DWindow::setLayout3D(Layout layout)
 
     placingKey(Qt::Key_X, [own] { own->toggle(); });
     placingKey(Qt::Key_N, [this] { _snap->toggle(); });
+    placingKey(Qt::Key_J, [edges] { edges->toggle(); });
     placingKey(Qt::Key_V, [surfaces] { surfaces->toggle(); });
     placingKey(Qt::Key_Left, [this] { _canvas->nudge(-1.0, 0.0, 0.0); });
     placingKey(Qt::Key_Right, [this] { _canvas->nudge(1.0, 0.0, 0.0); });
@@ -379,7 +412,7 @@ void Paint3DWindow::refresh()
     }
     _hint->setText(sharing > 0 ? QString(sharing == 1 ? "Shares its paint with 1 other: painting one paints both. U gives it paint of its own"
                                                       : "Shares its paint with %1 others: painting one paints all. U gives it paint of its own").arg(sharing)
-            : stamping ? "Click to put a copy there, or drag for a row of them; Esc goes back to placing"
+            : stamping ? "Click to put a copy there, or drag for a row of them; Area strews them over a circle. Esc goes back to placing"
             : placing
             ? "Click picks a model, Shift-click one more. Drag it along the ground, Shift-drag up and down, Ctrl-drag to turn, or use the handles"
             : "Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color");
@@ -389,6 +422,8 @@ void Paint3DWindow::refresh()
         action->setVisible(placing && _canvas->placed);
     for (QAction* action : _brushes)
         action->setVisible(!placing);
+    for (QAction* action : _notStamping)
+        action->setVisible(placing && !stamping && _canvas->placed);
     // Keys that aren't shown on the bar would work all the same.
     for (QAction* action : _placing)
         action->setEnabled(placing);
@@ -403,6 +438,10 @@ void Paint3DWindow::refresh()
     {
         _stamp->setChecked(stamping);
         _vary->setVisible(stamping);
+        _lean->setVisible(stamping);
+        _area->setVisible(stamping);
+        _areaName->setVisible(stamping);
+        _spacingName->setVisible(stamping);
         _spacing->setVisible(stamping);
     }
     _erase->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Erase);

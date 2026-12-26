@@ -363,6 +363,30 @@ fn slope(at: vec2i, middle: vec3f, step: vec2i) -> vec3f {
     return vec4f(vec3f(0.80, 0.78, 0.75) * (0.35 + 0.6 * lit), 1.0);
 }
 
+// The edges of the triangles over the guide, where nothing is in front of
+// them: how far a pixel is from each side, by the shares of the corners.
+struct Wire {
+    @builtin(position) position: vec4f,
+    @location(0) shares: vec3f,
+    @location(1) near: f32,
+}
+@vertex fn wireVertex(@location(0) position: vec3f, @builtin(vertex_index) i: u32) -> Wire {
+    let k = i % 3u;
+    let p = turned(position - frame.eye.xyz);
+    return Wire(vec4f(p.x * frame.focal / frame.cx, -p.y * frame.focal / frame.cy, frame.near, p.z),
+        vec3f(f32(k == 0u), f32(k == 1u), f32(k == 2u)), p.z);
+}
+@fragment fn wireFragment(wire: Wire) -> @location(0) vec4f {
+    let sides = wire.shares / max(vec3f(length(vec2f(dpdx(wire.shares.x), dpdy(wire.shares.x))),
+        length(vec2f(dpdx(wire.shares.y), dpdy(wire.shares.y))), length(vec2f(dpdx(wire.shares.z), dpdy(wire.shares.z)))), vec3f(1e-9));
+    let slack = 1.5 * fwidth(wire.near) + 0.002 * wire.near;
+    let size = vec2f(textureDimensions(depths));
+    let at = vec2i(wire.position.xy * size / (vec2f(frame.width, frame.height) * frame.pictureScale));
+    if (frame.near / max(textureLoad(depths, at, 0), 1e-9) < wire.near - slack) { discard; }
+    let line = clamp(frame.pictureScale * 0.5 + 0.5 - min(min(sides.x, sides.y), sides.z), 0.0, 1.0) * 0.75;
+    return vec4f(vec3f(0.12, 0.20, 0.36) * line, line);
+}
+
 @compute @workgroup_size(1) fn settle() {
     let wide = atomicLoad(&draws.wide);
     let thin = atomicLoad(&draws.thin);

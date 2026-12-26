@@ -274,6 +274,118 @@ int tryOut(Studio& studio, const QString& folder)
     return failed;
 }
 
+/// Lays shapes out with made-up events: moved onto each other's edges and
+/// strewn over a slope.
+int tryLayingOut(Studio& studio, const QString& folder)
+{
+    int failed = 0;
+    const auto check = [&](const char* what, bool good) {
+        std::printf("%s: %s\n", good ? "ok" : "FAILED", what);
+        std::fflush(stdout);
+        failed += !good;
+    };
+    Placement home;
+    Model model = joined(shapeModel(Shape::Ramp, 12.0), shapeModel(Shape::Box, 2.0), (home.at = {0.0, 0.0, 9.0}, home));
+    model = joined(model, shapeModel(Shape::Box, 2.0), (home.at = {3.13, 0.0, 10.4}, home));
+    model = joined(model, shapeModel(Shape::Cone, 0.5), (home.at = {-6.0, 0.0, 10.0}, home));
+    Paint3DCanvas* canvas = studio.canvas();
+    Orbit orbit;
+    orbit.target = {0.0, 1.0, 5.0};
+    orbit.distance = 26.0;
+    orbit.rise = 40.0;
+    orbit.turn = 20.0;
+    auto scene = std::make_shared<fla::scene3d::Scene>("layout", std::make_shared<Model>(std::move(model)), std::vector<SurfaceStroke>());
+    canvas->show(scene, orbit, {});
+    Pose pose;
+    for (const Item& item : scene->model->items)
+        pose.push_back({item.home});
+    canvas->setPose(pose);
+    canvas->guide = true;
+    canvas->setTool(Paint3DCanvas::Tool::Place);
+    studio.repaint();
+    const auto at = [&](const Vec3& p) {
+        const Camera view = orbit.camera(canvas->width(), canvas->height());
+        const CameraAxes axes = cameraAxes(view);
+        const double focal = view.height * 0.5 / std::tan(view.fov * 3.14159265358979 / 360.0);
+        const Vec3 d = p - view.eye;
+        const double depth = dot(d, axes.forward);
+        return QPointF(view.width * 0.5 + dot(d, axes.right) * focal / depth, view.height * 0.5 + dot(d, axes.down) * focal / depth);
+    };
+    const auto send = [&](QEvent::Type type, const QPointF& to) {
+        QMouseEvent event(type, to, canvas->mapToGlobal(to), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+            type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(canvas, &event);
+    };
+    const auto drag = [&](const QPointF& from, const QPointF& to) {
+        send(QEvent::MouseButtonPress, from);
+        for (int i = 1; i <= 8; ++i)
+            send(QEvent::MouseMove, from + (to - from) * (i / 8.0));
+    };
+    // The second box to beside the first, a little short of it.
+    const Vec3 top{3.13, 2.0, 10.4};
+    canvas->toEdges = true;
+    drag(at(top), at({2.1, 2.0, 9.12}));
+    studio.grab().save(folder + "/10-edges.png");
+    send(QEvent::MouseButtonRelease, at({2.1, 2.0, 9.12}));
+    const Vec3 there = canvas->pose()[2].place.at;
+    check("a model snaps to the corners of another", length(there - Vec3{2.0, 0.0, 9.0}) < 1e-6);
+    canvas->toEdges = false;
+    pose = canvas->pose();
+    pose[2].place.at = {3.13, 0.0, 10.4};
+    canvas->setPose(pose);
+
+    // Cones over the ramp, leaning as it does.
+    std::vector<fla::scene3d::Copy> made;
+    canvas->stamped = [&](const std::vector<fla::scene3d::Copy>& copies) { made = copies; };
+    canvas->setPicked({3});
+    canvas->setTool(Paint3DCanvas::Tool::Stamp);
+    canvas->vary = false;
+    canvas->lean = true;
+    canvas->area = 120.0;
+    const Bounds slope = scene->model->bounds(scene->model->items[0]);
+    const Vec3 middle = mix(slope.low, slope.high, 0.5);
+    drag(at(middle), at(middle + Vec3{1.0, 0.0, 0.0}));
+    studio.grab().save(folder + "/11-strewn.png");
+    send(QEvent::MouseButtonRelease, at(middle));
+    const Vec3 up = scene->model->normal(scene->model->raycast({middle.x, 50.0, middle.z}, {0.0, -1.0, 0.0}, 0.0, 100.0, -1, true).triangle);
+    size_t leaning = 0;
+    for (const fla::scene3d::Copy& copy : made)
+        leaning += length(copy.up - up) < 1e-6;
+    check("copies are strewn over an area", made.size() > 12);
+    check("and lean with its slope", up.y < 0.99 && leaning * 10 > made.size() * 9);
+    canvas->area = 0.0;
+    canvas->stamped = nullptr;
+
+#ifdef PHOENIX_GPU
+    // The guide's edges as the processor draws them.
+    std::string error;
+    const auto card = GpuPainter::make(*scene->model, {}, error);
+    if (card)
+    {
+        PictureOptions how;
+        how.wire = true;
+        const auto mind = makeCpuPainter(*scene->model, {});
+        for (const Guide guide : {Guide::None, Guide::Clay, Guide::Materials})
+        {
+            how.guide = guide;
+            const Picture a = card->render(orbit.camera(800, 500), {}, nullptr, how, error);
+            const Picture b = mind->render(orbit.camera(800, 500), {}, nullptr, how, error);
+            size_t shown = 0;
+            double off = 0.0;
+            for (size_t i = 0; i < a.rgba.size() && i < b.rgba.size(); ++i)
+            {
+                shown += b.rgba[i] > 0;
+                off += std::abs(a.rgba[i] - b.rgba[i]);
+            }
+            const double mean = off / std::max<size_t>(shown, 1);
+            std::printf("  %.1f of 255 apart\n", mean);
+            check("the wireframe is the same on the graphics card", shown > 1000 && mean < (guide == Guide::None ? 25.0 : 6.0));
+        }
+    }
+#endif
+    return failed;
+}
+
 #ifdef PHOENIX_GPU
 /// A cone, with a clip in which it leans over or without.
 Model coneTree(bool animated)
@@ -595,6 +707,7 @@ int main(int argc, char** argv)
     if (!tryFolder.isEmpty())
     {
         int failed = tryOut(studio, tryFolder);
+        failed += tryLayingOut(studio, tryFolder);
 #ifdef PHOENIX_GPU
         failed += tryCopies(false) + tryCopies(true);
 #endif

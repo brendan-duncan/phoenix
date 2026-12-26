@@ -1804,6 +1804,10 @@ std::vector<size_t> duplicate(CommandStack& commands, Document& document, const 
         const Copy& copy = copies[k];
         const painted3d::Vec3 foot = painted3d::placed(place).map(feet[k]);
         place = painted3d::resized(painted3d::rotated(place, foot, {0.0, 1.0, 0.0}, copy.turn), foot, copy.scale);
+        const painted3d::Vec3 over = painted3d::cross({0.0, 1.0, 0.0}, copy.up);
+        if (painted3d::length(over) > 1e-9)
+            place = painted3d::rotated(place, foot, painted3d::normalized(over),
+                std::atan2(painted3d::length(over), copy.up.y) * 180.0 / 3.14159265358979);
         place.at = place.at + copy.by;
         return place;
     };

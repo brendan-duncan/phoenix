@@ -49,8 +49,11 @@ public:
         Camera twice = camera;
         twice.width *= 2;
         twice.height *= 2;
-        const bool shown = options.guide != Guide::None;
-        const Picture model = shown ? guidePicture(_model, twice, options.guide, settings) : Picture();
+        const bool shown = options.guide != Guide::None || options.wire;
+        Picture model = shown ? guidePicture(_model, twice, options.guide, settings, options.wire ? 2.0 : 0.0) : Picture();
+        for (size_t i = 0; options.guide == Guide::None && i < model.rgba.size(); i += 4)
+            for (size_t k = 0; k < 3; ++k)
+                model.rgba[i + k] = static_cast<uint8_t>((model.rgba[i + k] * model.rgba[i + 3] + 127) / 255);
         const float sheet[3] = {paper ? paper->r : 0.0f, paper ? paper->g : 0.0f, paper ? paper->b : 0.0f};
         for (size_t i = 0; (paper || shown) && i < picture.rgba.size(); i += 4)
         {

@@ -1,6 +1,8 @@
 #include "test_util.h"
 
+#include "../src/paint3d/arrange.h"
 #include "../src/paint3d/easel.h"
+#include "../src/paint3d/edges.h"
 #include "../src/paint3d/painted3d.h"
 #include "../src/paint3d/painter.h"
 #include "../prototypes/painted3d/village.h"
@@ -969,4 +971,47 @@ TEST(painted3d_strokes_take_the_models_color)
     CHECK(near(top, 1, 0, 0) && near(low, 0, 0, 1));
     Color taken;
     CHECK(Painting(model).colorAt(view, 180.0, 70.0, taken) && near(taken, 0, 1, 0));
+}
+
+TEST(painted3d_finds_the_edges_of_models)
+{
+    const auto of = [](Shape shape) {
+        const Model model = shapeModel(shape, 2.0);
+        const ModelEdges edges = edgesOf(model, model.items[0]);
+        return std::pair(std::count_if(edges.edges.begin(), edges.edges.end(), [](const auto& e) { return e.hard; }), edges.corners.size());
+    };
+    // Each corner has a point for every side it is on,
+    // and its sides are made of several faces each way.
+    CHECK(of(Shape::Box).first % 12 == 0 && of(Shape::Box).second == 8);
+    CHECK(of(Shape::Pyramid).second == 5);
+    CHECK(of(Shape::Plane).second == 4);
+    // Rims, but nothing that sticks out.
+    CHECK(of(Shape::Sphere) == std::pair(ptrdiff_t(0), size_t(0)));
+    CHECK(of(Shape::Cylinder).first > 20 && of(Shape::Cylinder).second == 0);
+    // Coplanar halves of a side meet in an edge that is not hard.
+    const Model box = shapeModel(Shape::Box, 2.0);
+    const ModelEdges all = edgesOf(box, box.items[0]);
+    for (const ModelEdges::Edge& edge : all.edges)
+        CHECK(edge.other != ModelEdges::kNone);
+}
+
+TEST(painted3d_guide_shows_the_edges_of_triangles)
+{
+    const Model model = walls({{0.0, 1.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    const Picture bare = guidePicture(model, view);
+    const Picture wired = guidePicture(model, view, Guide::Clay, {}, 1.0);
+    const Picture alone = guidePicture(model, view, Guide::None, {}, 1.0);
+    int darker = 0;
+    int lines = 0;
+    int covered = 0;
+    for (size_t i = 0; i < bare.rgba.size(); i += 4)
+    {
+        darker += wired.rgba[i] + 10 < bare.rgba[i];
+        lines += alone.rgba[i + 3] > 20;
+        covered += bare.rgba[i + 3] > 0;
+        CHECK(wired.rgba[i + 3] == bare.rgba[i + 3]);
+    }
+    CHECK(darker > 50 && darker < covered / 4);
+    CHECK(std::abs(darker - lines) < darker / 3);
 }

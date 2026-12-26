@@ -98,6 +98,12 @@ private:
     QAction* _handles[3] = {};
     QAction* _spacing = nullptr;
     QAction* _vary = nullptr;
+    /// What is only for placing, which makes room while stamping.
+    std::vector<QAction*> _notStamping;
+    QAction* _lean = nullptr;
+    QAction* _area = nullptr;
+    QAction* _areaName = nullptr;
+    QAction* _spacingName = nullptr;
     /// Those that need models picked, and what they need of them.
     std::vector<QAction*> _needPicked;
     QAction* _sharePaint = nullptr;

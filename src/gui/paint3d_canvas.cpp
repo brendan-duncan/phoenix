@@ -423,6 +423,8 @@ void Paint3DCanvas::pickUp(const QPointF& at, Qt::KeyboardModifiers held)
     if (_grip.kind != Grip::Kind::None && lever(_lever))
     {
         stand();
+        if (toEdges && handles == Handles::Move)
+            gatherEdges();
         _along = 0.0;
         _turnedBy = 0.0;
         const Vec3& axis = _lever.axes[_grip.axis];
@@ -500,6 +502,8 @@ void Paint3DCanvas::pickUp(const QPointF& at, Qt::KeyboardModifiers held)
         }
     }
     stand();
+    if (toEdges)
+        gatherEdges();
     _hold = camera.eye + ray * hit.distance;
     _foot = footOfPicked();
     if (_drag == Drag::None)
@@ -573,6 +577,8 @@ void Paint3DCanvas::carry(const QPointF& at, Qt::KeyboardModifiers held)
                 by = {toStep(_foot.x + by.x) - _foot.x, 0.0, toStep(_foot.z + by.z) - _foot.z};
         }
     }
+    if (toEdges)
+        by = ontoEdges(by, held & Qt::ShiftModifier ? std::vector<Vec3>{{0.0, 1.0, 0.0}} : std::vector<Vec3>());
     for (size_t i = 0; i < _picked.size(); ++i)
     {
         _pose[_picked[i]].place = _stood[i];
@@ -623,6 +629,14 @@ void Paint3DCanvas::pull(const QPointF& at, Qt::KeyboardModifiers held)
                 stepped = stepped + way * (toStep(from + dot(by, way)) - from);
             }
             by = stepped;
+        }
+        if (toEdges)
+        {
+            std::vector<Vec3> ways;
+            for (int k = 0; k < 3; ++k)
+                if (_grip.kind == Grip::Kind::Axis ? k == _grip.axis : k != _grip.axis)
+                    ways.push_back(_lever.axes[k]);
+            by = ontoEdges(by, ways);
         }
         for (Placement& each : to)
             each.at = each.at + by;
@@ -772,22 +786,177 @@ void Paint3DCanvas::frame(const QPointF& at, bool add)
     setPicked(std::move(found));
 }
 
+namespace {
+
+/// Which way a surface leans about \a on, by where it is around there.
+Vec3 slopeAt(const Vec3& on, double radius, const std::function<bool(const Vec3& above, Vec3& at)>& ground)
+{
+    Vec3 sum;
+    std::vector<Vec3> round;
+    for (int i = 0; i < 6; ++i)
+    {
+        const double angle = i * 6.283185307 / 6.0;
+        Vec3 at;
+        // Not over an edge, where the ground is somewhere else altogether.
+        if (ground(on + Vec3{std::cos(angle) * radius, radius * 2.0, -std::sin(angle) * radius}, at) && std::fabs(at.y - on.y) < radius * 2.0)
+            round.push_back(at - on);
+        else
+            round.push_back({0.0, -1e30, 0.0});
+    }
+    for (size_t i = 0; i < round.size(); ++i)
+    {
+        const Vec3& a = round[i];
+        const Vec3& b = round[(i + 1) % round.size()];
+        if (a.y > -1e29 && b.y > -1e29)
+            sum = sum + cross(a, b);
+    }
+    return length(sum) > 1e-12 ? normalized(sum) : Vec3{0.0, 1.0, 0.0};
+}
+
+} // namespace
+
+void Paint3DCanvas::gatherEdges()
+{
+    _snapped = false;
+    _ownCorners.clear();
+    _corners.clear();
+    _edges.clear();
+    const Model& model = *_scene->model;
+    if (_edgesOf != _scene->model)
+    {
+        _edgesOf = _scene->model;
+        _edgesIn.clear();
+        _edgesIn.resize(model.items.size());
+    }
+    // More than these are a surface to the eye and not corners.
+    constexpr size_t kMost = 400;
+    for (size_t i = 0; i < model.items.size() && i < _pose.size(); ++i)
+    {
+        const Item& item = model.items[i];
+        const bool own = isPicked(i);
+        if (!present(item) || !_pose[i].place.shown || (own && _ownCorners.size() > kMost))
+            continue;
+        if (!_edgesIn[i])
+            _edgesIn[i] = std::make_unique<ModelEdges>(edgesOf(model, item));
+        const ModelEdges& edges = *_edgesIn[i];
+        std::vector<Vec3>& to = own ? _ownCorners : _corners;
+        if (!edges.corners.empty() && edges.corners.size() <= kMost)
+            for (const uint32_t corner : edges.corners)
+                to.push_back(model.positions[corner]);
+        else if (own)
+        {
+            // Round or very fine: by its foot and the box around it.
+            const Bounds box = model.bounds(item);
+            to.push_back(footOfPicked());
+            for (int k = 0; k < 8; ++k)
+                to.push_back({k & 1 ? box.high.x : box.low.x, k & 2 ? box.high.y : box.low.y, k & 4 ? box.high.z : box.low.z});
+        }
+        if (!own && edges.corners.size() <= kMost)
+            for (const ModelEdges::Edge& edge : edges.edges)
+                if (edge.hard)
+                    _edges.emplace_back(model.positions[edge.a], model.positions[edge.b]);
+    }
+}
+
+Vec3 Paint3DCanvas::ontoEdges(const Vec3& by, const std::vector<Vec3>& ways)
+{
+    _snapped = false;
+    const Camera camera = view();
+    const Vec3 ahead = cameraAxes(camera).forward;
+    const double unit = std::tan(camera.fov * 3.14159265358979 / 360.0) / (std::max(height(), 1) * 0.5);
+    // Only as far as it is free to go.
+    const auto along = [&](const Vec3& d) {
+        if (ways.empty())
+            return d;
+        Vec3 out;
+        for (const Vec3& way : ways)
+            out = out + way * dot(d, way);
+        return out;
+    };
+    Vec3 best;
+    double nearest = 1e30;
+    const auto offer = [&](const Vec3& from, const Vec3& to, double worth) {
+        const double depth = dot(to - camera.eye, ahead);
+        if (depth < camera.nearest)
+            return;
+        const Vec3 step = along(to - from);
+        const double pixels = length(step) / (depth * unit);
+        // What is close by all in all before what is only level with it.
+        const double off = pixels + length(to - from - step) / (depth * unit) * 0.02 + worth;
+        if (pixels > 12.0 || off >= nearest)
+            return;
+        nearest = off;
+        best = step;
+        _snapped = true;
+        _snappedAt = to;
+    };
+    for (const Vec3& own : _ownCorners)
+    {
+        const Vec3 at = own + by;
+        for (const Vec3& corner : _corners)
+            offer(at, corner, 0.0);
+        if (!ways.empty())
+            continue;
+        // A corner a little farther off wins over an edge.
+        for (const auto& [a, b] : _edges)
+        {
+            const Vec3 d = b - a;
+            const double t = std::clamp(dot(at - a, d) / std::max(dot(d, d), 1e-30), 0.0, 1.0);
+            offer(at, a + d * t, 6.0);
+        }
+    }
+    return _snapped ? by + best : by;
+}
+
+void Paint3DCanvas::drawSnap(QPainter& painter) const
+{
+    QPointF at;
+    if (!_snapped || (_drag != Drag::Place && _drag != Drag::Handle) || !onScreen(_snappedAt, at))
+        return;
+    painter.save();
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setBrush(Qt::NoBrush);
+    for (const QPen& pen : {QPen(QColor(255, 255, 255, 220), 4.0), QPen(QColor(210, 40, 160), 2.0)})
+    {
+        painter.setPen(pen);
+        painter.drawRect(QRectF(at - QPointF(6.0, 6.0), QSizeF(12.0, 12.0)));
+    }
+    painter.restore();
+}
+
 void Paint3DCanvas::stampAt(const QPointF& at)
 {
-    if (_picked.empty())
+    if (area <= 0.0)
+    {
+        stampOne(at);
         return;
+    }
+    // As many as fit: no more once a good few tries in a row found no room.
+    int missed = 0;
+    for (int tries = 0; tries < 80 && missed < 16; ++tries)
+    {
+        const double angle = std::uniform_real_distribution<double>(0.0, 6.283185307)(_chance);
+        const double out = area * 0.5 * std::sqrt(std::uniform_real_distribution<double>(0.0, 1.0)(_chance));
+        missed = stampOne(at + QPointF(std::cos(angle), std::sin(angle)) * out) ? 0 : missed + 1;
+    }
+}
+
+bool Paint3DCanvas::stampOne(const QPointF& at)
+{
+    if (_picked.empty())
+        return false;
     const Camera camera = view();
     const Vec3 ray = rayAt(at);
     const Hit hit = under(camera.eye, ray, camera.nearest);
     if (!hit.found)
-        return;
+        return false;
     Vec3 on = camera.eye + ray * hit.distance;
     if (snap)
     {
         const Vec3 above{toStep(on.x), on.y + step * 2.0, toStep(on.z)};
         const Hit there = under(above, {0.0, -1.0, 0.0}, 0.0);
         if (!there.found)
-            return;
+            return false;
         on = {above.x, above.y - there.distance, above.z};
     }
     // Any of those picked, for a wood of several kinds.
@@ -804,7 +973,7 @@ void Paint3DCanvas::stampAt(const QPointF& at)
     made.radius = std::max({box.high.x - box.low.x, box.high.z - box.low.z}) * 0.5 * made.copy.scale;
     for (const Stamp& other : _stamps)
         if (std::hypot(on.x - other.at.x, on.z - other.at.z) < (made.radius + other.radius) * spacing + 1e-6)
-            return;
+            return false;
     // Nor into one that stands there already.
     for (size_t i = 0; i < _pose.size(); ++i)
     {
@@ -813,11 +982,18 @@ void Paint3DCanvas::stampAt(const QPointF& at)
         const Bounds there = _scene->model->bounds(_scene->model->items[i]);
         const double radius = std::max(there.high.x - there.low.x, there.high.z - there.low.z) * 0.5;
         if (std::hypot(on.x - (there.low.x + there.high.x) * 0.5, on.z - (there.low.z + there.high.z) * 0.5) < (made.radius + radius) * spacing)
-            return;
+            return false;
     }
+    if (lean)
+        made.copy.up = slopeAt(on, std::max(made.radius * 0.5, 1e-6), [&](const Vec3& above, Vec3& found) {
+            const Hit there = under(above, {0.0, -1.0, 0.0}, 0.0);
+            found = above - Vec3{0.0, there.distance, 0.0};
+            return there.found;
+        });
     made.copy.by = on - painted3d::placed(_pose[item].place).map(fla::scene3d::footOf(*_scene->model, item));
     _stamps.push_back(made);
     _saying = _stamps.size() == 1 ? QString("1 copy") : QString("%1 copies").arg(_stamps.size());
+    return true;
 }
 
 void Paint3DCanvas::focusOnPicked()
@@ -986,8 +1162,14 @@ void Paint3DCanvas::drawStamps(QPainter& painter) const
         for (int i = 0; i < 24; ++i)
             line(painter, onRing(stamp.at, axes, 1, stamp.radius, i * 6.283185307 / 24), onRing(stamp.at, axes, 1, stamp.radius, (i + 1) * 6.283185307 / 24));
         const Bounds box = _scene->model->bounds(_scene->model->items[stamp.copy.of]);
-        line(painter, stamp.at, stamp.at + Vec3{0.0, (box.high.y - box.low.y) * stamp.copy.scale, 0.0});
+        line(painter, stamp.at, stamp.at + stamp.copy.up * ((box.high.y - box.low.y) * stamp.copy.scale));
     }
+    if (_over && area > 0.0)
+        for (const auto& [color, width] : {std::pair(QColor(255, 255, 255, 170), 2.5), std::pair(QColor(30, 30, 30, 220), 1.0)})
+        {
+            painter.setPen(QPen(color, width));
+            painter.drawEllipse(_at, area * 0.5, area * 0.5);
+        }
     painter.restore();
 }
 
@@ -1060,6 +1242,7 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
         handOverStroke();
     PictureOptions how;
     how.guide = !guide ? Guide::None : materials ? Guide::Materials : Guide::Clay;
+    how.wire = wire;
     PictureStats stats;
     const Color paper{0.93f, 0.92f, 0.89f};
     QImage image = scene3d_picture::draw(*_scene, _pose, view(), _air, how, &paper, &stats);
@@ -1076,7 +1259,10 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     if (_tool == Tool::Place || _tool == Tool::Stamp)
         drawPicked(painter);
     if (_tool == Tool::Place)
+    {
         drawLever(painter);
+        drawSnap(painter);
+    }
     if (_tool == Tool::Stamp)
         drawStamps(painter);
     if (_drag == Drag::Frame)

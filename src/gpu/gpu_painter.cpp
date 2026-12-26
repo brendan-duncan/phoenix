@@ -467,7 +467,7 @@ struct GpuPainter::State
 
     wgpu::Buffer frame, dabs, strokes, seen, draws, wide, thin, places, corners, drawsNone, drawsBack, pictureBack, noCorners;
     wgpu::ComputePipeline project, gather, settle;
-    wgpu::RenderPipeline depth, widePieces, thinPieces, orderedPieces, guide;
+    wgpu::RenderPipeline depth, widePieces, thinPieces, orderedPieces, guide, wire;
     /// The model in its own colors, made when first asked for: corners in
     /// runs that share a picture.
     struct LookRun
@@ -481,7 +481,7 @@ struct GpuPainter::State
     std::vector<LookRun> runs;
     uint64_t lookSeen = 0;
     wgpu::BindGroupLayout paintLayout, listLayout;
-    wgpu::BindGroup depthGroup, guideGroup, settleGroup, wideGroup, thinGroup;
+    wgpu::BindGroup depthGroup, guideGroup, wireGroup, settleGroup, wideGroup, thinGroup;
 
     int width = 0;
     int height = 0;
@@ -1286,6 +1286,23 @@ void GpuPainter::State::makePipelines()
         descriptor.multisample.count = 4;
         descriptor.fragment = &fragment;
         guide = device.CreateRenderPipeline(&descriptor);
+
+        wgpu::BlendState over;
+        over.color.srcFactor = over.alpha.srcFactor = wgpu::BlendFactor::One;
+        over.color.dstFactor = over.alpha.dstFactor = wgpu::BlendFactor::OneMinusSrcAlpha;
+        target.blend = &over;
+        fragment.entryPoint = "wireFragment";
+        wgpu::VertexAttribute attribute{};
+        attribute.format = wgpu::VertexFormat::Float32x3;
+        wgpu::VertexBufferLayout layout;
+        layout.arrayStride = 12;
+        layout.attributeCount = 1;
+        layout.attributes = &attribute;
+        descriptor.vertex.entryPoint = "wireVertex";
+        descriptor.vertex.bufferCount = 1;
+        descriptor.vertex.buffers = &layout;
+        descriptor.primitive.cullMode = wgpu::CullMode::Back;
+        wire = device.CreateRenderPipeline(&descriptor);
     }
 
     // One layout for all three ways of drawing pieces.
@@ -1558,6 +1575,7 @@ void GpuPainter::State::size(int w, int h, bool twice)
     pictureBack = device.CreateBuffer(&back);
 #endif
     guideGroup = group(guide.GetBindGroupLayout(0), {{0, frame}}, modelDepth.CreateView());
+    wireGroup = group(wire.GetBindGroupLayout(0), {{0, frame}}, modelDepth.CreateView());
     for (Room& room : rooms)
         room.project = nullptr;
 }
@@ -1828,6 +1846,13 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
             pass.SetPipeline(s.guide);
             pass.SetBindGroup(0, s.guideGroup);
             pass.Draw(3);
+        }
+        if (first && view.wire)
+        {
+            pass.SetPipeline(s.wire);
+            pass.SetBindGroup(0, s.wireGroup);
+            pass.SetVertexBuffer(0, s.corners);
+            pass.Draw(s.cornerCount);
         }
         pass.SetBindGroup(0, room.paint);
         if (round.opaque)

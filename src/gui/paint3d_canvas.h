@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../edit/scene3d.h"
+#include "../paint3d/edges.h"
 
 #include <QElapsedTimer>
 #include <QPointF>
@@ -47,6 +48,8 @@ public:
     /// Shows the model under the paint, and in its own colors.
     bool guide = true;
     bool materials = false;
+    /// And the edges of its triangles.
+    bool wire = false;
     /// The stage's width over its height, to mark what a camera takes in.
     double aspect = 0.0;
     Handles handles = Handles::Move;
@@ -58,12 +61,20 @@ public:
     double step = 1.0;
     /// A model that is dragged stands on whatever is under it.
     bool onSurfaces = false;
+    /// Models that are moved come to rest corner to corner with others, or
+    /// with a corner on another's edge.
+    bool toEdges = false;
     /// Copies share the paint of what they are copies of.
     bool share = true;
     /// Stamped copies are turned and sized at random.
     bool vary = true;
     /// How far apart they are, against how wide they are.
     double spacing = 1.0;
+    /// They stand square to the slope they are on and not upright.
+    bool lean = false;
+    /// They are strewn over a circle about the pointer so many pixels wide,
+    /// or with 0 go where it points.
+    double area = 0.0;
 
     Paint3DCanvas();
 
@@ -197,6 +208,15 @@ private:
     Grip gripAt(const QPointF& at) const;
     double toStep(double value) const;
     void stampAt(const QPointF& at);
+    /// Whether one was put there.
+    bool stampOne(const QPointF& at);
+    /// The corners of the models picked, and those and the edges of the
+    /// others, as they stand now.
+    void gatherEdges();
+    /// \a by, or the move near it that brings a corner to one of them. Only
+    /// along \a ways, when there are any.
+    painted3d::Vec3 ontoEdges(const painted3d::Vec3& by, const std::vector<painted3d::Vec3>& ways);
+    void drawSnap(QPainter& painter) const;
     void frame(const QPointF& at, bool add);
     void hand(const std::vector<painted3d::Placement>& before);
     void drawPicked(QPainter& painter) const;
@@ -240,6 +260,15 @@ private:
         double radius = 0.0;
     };
     std::vector<Stamp> _stamps;
+    std::vector<painted3d::Vec3> _ownCorners;
+    std::vector<painted3d::Vec3> _corners;
+    std::vector<std::pair<painted3d::Vec3, painted3d::Vec3>> _edges;
+    /// The edges of each model, by the model they were looked for in.
+    std::shared_ptr<const painted3d::Model> _edgesOf;
+    std::vector<std::unique_ptr<painted3d::ModelEdges>> _edgesIn;
+    /// Where one came to rest on another.
+    bool _snapped = false;
+    painted3d::Vec3 _snappedAt;
     std::mt19937 _chance{std::random_device{}()};
 
     Tool _tool = Tool::Paint;

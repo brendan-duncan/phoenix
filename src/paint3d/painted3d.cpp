@@ -19,6 +19,11 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 
+/// The edges of the guide, and how dark they are, as wireFragment() in
+/// gpu_painter.wgsl.h has them.
+constexpr Color kWireColor{0.12f, 0.20f, 0.36f};
+constexpr double kWireShade = 0.75;
+
 /// How many depths are kept across each pixel, to hide strokes by.
 constexpr int kDepthScale = 2;
 
@@ -2276,7 +2281,7 @@ int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, cons
     return -1;
 }
 
-Picture guidePicture(const Model& model, const Camera& camera, Guide look, const RenderSettings& air)
+Picture guidePicture(const Model& model, const Camera& camera, Guide look, const RenderSettings& air, double wire)
 {
     Picture picture;
     picture.width = camera.width;
@@ -2307,6 +2312,38 @@ Picture guidePicture(const Model& model, const Camera& camera, Guide look, const
             if (!faces[i])
                 continue;
             const uint32_t face = faces[i] - 1;
+            // How much of an edge is on the pixel, as wireFragment() has it.
+            double line = 0.0;
+            if (wire > 0.0)
+            {
+                const Triangle& t = model.triangles[face];
+                const Vec3 ab = model.positions[t.b] - model.positions[t.a];
+                const Vec3 ac = model.positions[t.c] - model.positions[t.a];
+                const Vec3 square = cross(ab, ac);
+                const double whole = dot(square, square);
+                const auto shares = [&](double px, double py, double (&to)[3]) {
+                    const Vec3 ray = lens.ray(px, py);
+                    const double fall = dot(ray, square);
+                    const Vec3 at = lens.eye + ray * (fall != 0.0 ? dot(model.positions[t.a] - lens.eye, square) / fall : 0.0) - model.positions[t.a];
+                    to[1] = dot(cross(at, ac), square) / whole;
+                    to[2] = dot(cross(ab, at), square) / whole;
+                    to[0] = 1.0 - to[1] - to[2];
+                };
+                double at[3];
+                double right[3];
+                double below[3];
+                shares(x + 0.5, y + 0.5, at);
+                shares(x + 1.5, y + 0.5, right);
+                shares(x + 0.5, y + 1.5, below);
+                for (int k = 0; k < 3; ++k)
+                {
+                    const double step = std::hypot(right[k] - at[k], below[k] - at[k]);
+                    line = std::max(line, step > 0.0 ? std::clamp(wire * 0.5 + 0.5 - at[k] / step, 0.0, 1.0) : 0.0);
+                }
+                line *= kWireShade;
+            }
+            if (look == Guide::None && line <= 0.0)
+                continue;
             Color color{0.80f, 0.78f, 0.75f};
             if (look == Guide::Materials)
             {
@@ -2330,10 +2367,11 @@ Picture guidePicture(const Model& model, const Camera& camera, Guide look, const
             {
                 color = shade(color, 0.35 + 0.6 * std::fabs(dot(lens.turned(model.normal(face)), lamp)));
             }
+            color = blend(color, kWireColor, look == Guide::None ? 1.0 : line);
             picture.rgba[i * 4] = static_cast<uint8_t>(color.r * 255.0f + 0.5f);
             picture.rgba[i * 4 + 1] = static_cast<uint8_t>(color.g * 255.0f + 0.5f);
             picture.rgba[i * 4 + 2] = static_cast<uint8_t>(color.b * 255.0f + 0.5f);
-            picture.rgba[i * 4 + 3] = 255;
+            picture.rgba[i * 4 + 3] = look == Guide::None ? static_cast<uint8_t>(line * 255.0 + 0.5) : 255;
         }
     });
     return picture;

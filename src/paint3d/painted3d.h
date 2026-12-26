@@ -418,7 +418,9 @@ enum class Guide
     Materials
 };
 /// The model itself, with alpha 0 where there is none of it.
-Picture guidePicture(const Model& model, const Camera& camera, Guide look = Guide::Clay, const RenderSettings& air = {});
+/// With \a wire, the edges of its triangles as well, about so many pixels
+/// wide; with no look, those alone.
+Picture guidePicture(const Model& model, const Camera& camera, Guide look = Guide::Clay, const RenderSettings& air = {}, double wire = 0.0);
 std::string toSvg(const std::vector<PaintedShape>& shapes, int width, int height);
 bool savePng(const Picture& picture, const std::string& path);
 

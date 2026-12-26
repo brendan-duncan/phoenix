@@ -75,6 +75,7 @@
   <dt>One object</dt><dd>Keeps each stroke to the object it begins on, so paint for a wall does not land on the roof in front of it.</dd>
   <dt>Guide (<kbd>G</kbd>)</dt><dd>Shows or hides the model under the paint.</dd>
   <dt>Materials (<kbd>Shift</kbd>+<kbd>G</kbd>)</dt><dd>Shows the model in its own colors and textures instead of plain clay.</dd>
+  <dt>Wireframe (<kbd>Shift</kbd>+<kbd>W</kbd>)</dt><dd>Draws the edges of the model's triangles over the guide, to see how a surface runs.</dd>
   <dt>From Camera (<kbd>C</kbd>)</dt><dd>Looks through the layer's camera on the current frame. The dimmed sides are outside the stage.</dd>
   <dt>Set Camera (<kbd>K</kbd>)</dt><dd>Puts the camera where you are looking from, as a keyframe on the current frame.</dd>
 </dl>
@@ -130,6 +131,7 @@
   <dt>Resize (<kbd>S</kbd>)</dt><dd>Drag the white square in the middle right or up to make everything picked larger. The colored ends stretch a single model along its own width, height or depth, to make a wall from a box, say.</dd>
   <dt>Own axes (<kbd>X</kbd>)</dt><dd>The handles go along the model's own axes, as it is turned.</dd>
   <dt>Snap (<kbd>N</kbd>)</dt><dd>Moves go onto a grid with the step in the box beside it, turns go by 15&deg;, and sizes by whole steps. Hold <kbd>Ctrl</kbd> on a handle to turn this on or off for one drag.</dd>
+  <dt>To edges (<kbd>J</kbd>)</dt><dd>A model you drag, or move with its arrows, snaps to the others: its corners to their corners, or a corner to an edge. A pink square marks where they meet. Use it to put walls and fences together without gaps.</dd>
   <dt>On surfaces (<kbd>V</kbd>)</dt><dd>A model you drag stands on whatever is under it, such as a hillside or a roof.</dd>
 </dl>
 
@@ -157,7 +159,7 @@
   <li>Press <strong>Place</strong>, pick the tree, and press <strong>Stamp</strong> (<kbd>D</kbd>). Click to put a copy somewhere, or drag to lay a row of them. They stand on what is under them and keep clear of trees already there.</li>
 </ol>
 
-<p><strong>Vary</strong> gives each stamped copy a turn and a size of its own, and the slider beside it sets how far apart they are. Pick several different trees before you press Stamp to have it choose among them. One drag is one step to undo.</p>
+<p><strong>Vary</strong> gives each stamped copy a turn and a size of its own, and <strong>Spacing</strong> sets how far apart they are. <strong>Lean</strong> tilts each copy with the slope it stands on, which suits grass, rocks and houses with no level ground, while trees mostly grow straight up. To cover a hillside, turn up <strong>Area</strong>: copies are then strewn over the whole circle around the pointer as you drag, as densely as Spacing lets them. Pick several different trees before you press Stamp to have it choose among them. One drag is one step to undo.</p>
 
 <p><strong>Duplicate</strong> (<kbd>Ctrl</kbd>+<kbd>D</kbd>) puts one copy beside the original. Move, turn or resize the copy, and Duplicate again repeats the same change, for a row of fence posts or a winding stair. A copy of a model with keyframes makes the same move from its own place.</p>
 <h3 id="share-paint">Copies that share their paint</h3>

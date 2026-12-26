@@ -29,6 +29,8 @@ struct PictureOptions
     bool fine = false;
     /// The model itself, under the paint.
     Guide guide = Guide::None;
+    /// The edges of its triangles, over the guide and under the paint.
+    bool wire = false;
 };
 
 /// Draws one painting again and again. It has the strokes from when it is

@@ -1443,6 +1443,23 @@ TEST(scene3d_a_stretch_is_kept_and_tweened)
     CLOSE(box.high.z - box.low.z, 2.0, 1e-4);
 }
 
+TEST(scene3d_copies_lean_as_they_are_told)
+{
+    Made made;
+    const Vec3 up = normalized({1.0, 2.0, 0.5});
+    scene3d::Copy copy{0, {0.0, 0.0, 9.0}, 40.0, 1.5, up};
+    const std::vector<size_t> copies = scene3d::duplicate(made.stack, *made.document, made.scene, {copy});
+    CHECK(copies.size() == 1);
+    const Model& model = *made.scene->model;
+    const Matrix to = turned(scene3d::placementAt(*made.layer, model, 1, 0.0));
+    CLOSE(length(Vec3{to.m[4], to.m[5], to.m[6]} - up), 0.0, 1e-6);
+    // Its foot goes where it is sent all the same.
+    const Vec3 foot = scene3d::footOf(model, 0);
+    const Vec3 was = placed(scene3d::placementAt(*made.layer, model, 0, 0.0)).map(foot);
+    const Vec3 is = placed(scene3d::placementAt(*made.layer, model, 1, 0.0)).map(foot);
+    CLOSE(length(is - was - Vec3{0.0, 0.0, 9.0}), 0.0, 1e-6);
+}
+
 TEST(scene3d_copies_have_the_paint_and_the_keyframes)
 {
     Made made;

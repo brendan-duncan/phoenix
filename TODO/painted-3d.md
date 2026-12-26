@@ -43,8 +43,8 @@ What it showed:
 - [x] Do the same for copies of animated models, which bend each in its own way.
 - [x] Have copies that were given paint of their own share again.
 - [x] Rename models, and list them beside the Paint window.
-- [ ] Lean stamped copies with the slope, and scatter them over an area by density.
-- [ ] Snap a model to the edges and corners of others.
+- [x] Lean stamped copies with the slope, and scatter them over an area by density.
+- [x] Snap a model to the edges and corners of others.
 - [x] Key where a model stands over time, and have it face the way it goes.
 - [ ] Shape a model's path by hand, and keep it on the ground of another model.
 - [x] Blend from one of a model's animations into the next.
@@ -54,7 +54,7 @@ What it showed:
 - [ ] Use walks that carry the body forward themselves, by taking that out of them.
 - [x] Show the guide shaded or hidden.
 - [x] Show it in the model's own colors and textures, and draw it in the movie when asked.
-- [ ] Show it as a wireframe.
+- [x] Show it as a wireframe.
 - [ ] Copy a scene's layer into another document.
 
 ## 3. Painting
