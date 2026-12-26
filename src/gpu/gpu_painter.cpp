@@ -307,7 +307,7 @@ struct Browser
                 }
                 self.adapter = std::move(found);
                 const wgpu::Limits wanted = roomyLimits(self.adapter);
-                wgpu::DeviceDescriptor descriptor;
+                wgpu::DeviceDescriptor descriptor{};
                 descriptor.requiredLimits = &wanted;
                 listen(descriptor, &self.failure);
                 self.adapter.RequestDevice(&descriptor, wgpu::CallbackMode::AllowSpontaneous,
@@ -360,7 +360,7 @@ public:
             val::module_property("specialHTMLTargets").set(_name, _canvas);
             wgpu::EmscriptenSurfaceSourceCanvasHTMLSelector source;
             source.selector = std::string_view(_name);
-            wgpu::SurfaceDescriptor descriptor;
+            wgpu::SurfaceDescriptor descriptor{};
             descriptor.nextInChain = &source;
             _surface = instance.CreateSurface(&descriptor);
         }
@@ -368,7 +368,7 @@ public:
             return false;
         _canvas.set("width", width);
         _canvas.set("height", height);
-        wgpu::SurfaceConfiguration configuration;
+        wgpu::SurfaceConfiguration configuration{};
         configuration.device = device;
         configuration.format = kColorFormat;
         configuration.usage = wgpu::TextureUsage::RenderAttachment;
@@ -557,7 +557,7 @@ struct GpuPainter::State
 
     wgpu::Buffer buffer(uint64_t size, wgpu::BufferUsage usage, const void* data = nullptr)
     {
-        wgpu::BufferDescriptor descriptor;
+        wgpu::BufferDescriptor descriptor{};
         descriptor.size = std::max<uint64_t>((size + 3) / 4 * 4, 16);
         descriptor.usage = usage | wgpu::BufferUsage::CopyDst;
         wgpu::Buffer made = device.CreateBuffer(&descriptor);
@@ -567,7 +567,7 @@ struct GpuPainter::State
     }
     wgpu::Texture texture(uint32_t w, uint32_t h, wgpu::TextureFormat format, wgpu::TextureUsage usage, uint32_t sampleCount)
     {
-        wgpu::TextureDescriptor descriptor;
+        wgpu::TextureDescriptor descriptor{};
         descriptor.size = {w, h, 1};
         descriptor.format = format;
         descriptor.usage = usage;
@@ -580,19 +580,19 @@ struct GpuPainter::State
         std::vector<wgpu::BindGroupEntry> entries;
         for (const auto& [binding, bound] : buffers)
         {
-            wgpu::BindGroupEntry entry;
+            wgpu::BindGroupEntry entry{};
             entry.binding = binding;
             entry.buffer = bound;
             entries.push_back(entry);
         }
         if (depths)
         {
-            wgpu::BindGroupEntry entry;
+            wgpu::BindGroupEntry entry{};
             entry.binding = 7;
             entry.textureView = depths;
             entries.push_back(entry);
         }
-        wgpu::BindGroupDescriptor descriptor;
+        wgpu::BindGroupDescriptor descriptor{};
         descriptor.layout = layout;
         descriptor.entryCount = entries.size();
         descriptor.entries = entries.data();
@@ -651,7 +651,7 @@ bool GpuPainter::State::open(std::string& error)
     name = "WebGPU";
 #else
     const wgpu::InstanceFeatureName features[] = {wgpu::InstanceFeatureName::TimedWaitAny};
-    wgpu::InstanceDescriptor instanceDescriptor;
+    wgpu::InstanceDescriptor instanceDescriptor{};
     instanceDescriptor.requiredFeatureCount = 1;
     instanceDescriptor.requiredFeatures = features;
     instance = wgpu::CreateInstance(&instanceDescriptor);
@@ -676,7 +676,7 @@ bool GpuPainter::State::open(std::string& error)
     name = std::string(std::string_view(info.device));
 
     const wgpu::Limits wanted = roomyLimits(adapter);
-    wgpu::DeviceDescriptor descriptor;
+    wgpu::DeviceDescriptor descriptor{};
     descriptor.requiredLimits = &wanted;
     listen(descriptor, failure);
     wait(adapter.RequestDevice(&descriptor, wgpu::CallbackMode::WaitAnyOnly,
@@ -1314,7 +1314,7 @@ void GpuPainter::State::makePipelines()
     const auto module = [&](const std::string& code) {
         wgpu::ShaderSourceWGSL source;
         source.code = std::string_view(code);
-        wgpu::ShaderModuleDescriptor descriptor;
+        wgpu::ShaderModuleDescriptor descriptor{};
         descriptor.nextInChain = &source;
         return device.CreateShaderModule(&descriptor);
     };
@@ -1324,7 +1324,7 @@ void GpuPainter::State::makePipelines()
     const wgpu::ShaderModule piece = module(pieceCode);
 
     const auto compute = [&](const char* entry) {
-        wgpu::ComputePipelineDescriptor descriptor;
+        wgpu::ComputePipelineDescriptor descriptor{};
         descriptor.compute.module = painter;
         descriptor.compute.entryPoint = entry;
         return device.CreateComputePipeline(&descriptor);
@@ -1333,18 +1333,18 @@ void GpuPainter::State::makePipelines()
     gather = compute("gather");
     settle = compute("settle");
 
-    wgpu::DepthStencilState nearer;
+    wgpu::DepthStencilState nearer{};
     nearer.format = kDepthFormat;
     nearer.depthWriteEnabled = true;
     nearer.depthCompare = wgpu::CompareFunction::Greater;
     {
         wgpu::VertexAttribute attribute{};
         attribute.format = wgpu::VertexFormat::Float32x3;
-        wgpu::VertexBufferLayout layout;
+        wgpu::VertexBufferLayout layout{};
         layout.arrayStride = 12;
         layout.attributeCount = 1;
         layout.attributes = &attribute;
-        wgpu::RenderPipelineDescriptor descriptor;
+        wgpu::RenderPipelineDescriptor descriptor{};
         descriptor.vertex.module = painter;
         descriptor.vertex.entryPoint = "depthVertex";
         descriptor.vertex.bufferCount = 1;
@@ -1356,18 +1356,18 @@ void GpuPainter::State::makePipelines()
     }
 
     {
-        wgpu::ColorTargetState target;
+        wgpu::ColorTargetState target{};
         target.format = kColorFormat;
-        wgpu::FragmentState fragment;
+        wgpu::FragmentState fragment{};
         fragment.module = painter;
         fragment.entryPoint = "guideFragment";
         fragment.targetCount = 1;
         fragment.targets = &target;
-        wgpu::DepthStencilState under;
+        wgpu::DepthStencilState under{};
         under.format = kDepthFormat;
         under.depthWriteEnabled = false;
         under.depthCompare = wgpu::CompareFunction::Always;
-        wgpu::RenderPipelineDescriptor descriptor;
+        wgpu::RenderPipelineDescriptor descriptor{};
         descriptor.vertex.module = painter;
         descriptor.vertex.entryPoint = "guideVertex";
         descriptor.depthStencil = &under;
@@ -1375,14 +1375,14 @@ void GpuPainter::State::makePipelines()
         descriptor.fragment = &fragment;
         guide = device.CreateRenderPipeline(&descriptor);
 
-        wgpu::BlendState over;
+        wgpu::BlendState over{};
         over.color.srcFactor = over.alpha.srcFactor = wgpu::BlendFactor::One;
         over.color.dstFactor = over.alpha.dstFactor = wgpu::BlendFactor::OneMinusSrcAlpha;
         target.blend = &over;
         fragment.entryPoint = "wireFragment";
         wgpu::VertexAttribute attribute{};
         attribute.format = wgpu::VertexFormat::Float32x3;
-        wgpu::VertexBufferLayout layout;
+        wgpu::VertexBufferLayout layout{};
         layout.arrayStride = 12;
         layout.attributeCount = 1;
         layout.attributes = &attribute;
@@ -1401,40 +1401,40 @@ void GpuPainter::State::makePipelines()
         entries[i].visibility = wgpu::ShaderStage::Vertex;
         entries[i].buffer.type = i == 0 ? wgpu::BufferBindingType::Uniform : wgpu::BufferBindingType::ReadOnlyStorage;
     }
-    wgpu::BindGroupLayoutDescriptor sharedDescriptor;
+    wgpu::BindGroupLayoutDescriptor sharedDescriptor{};
     sharedDescriptor.entryCount = entries.size();
     sharedDescriptor.entries = entries.data();
-    wgpu::BindGroupLayoutEntry list;
+    wgpu::BindGroupLayoutEntry list{};
     list.binding = 0;
     list.visibility = wgpu::ShaderStage::Vertex;
     list.buffer.type = wgpu::BufferBindingType::ReadOnlyStorage;
-    wgpu::BindGroupLayoutDescriptor listDescriptor;
+    wgpu::BindGroupLayoutDescriptor listDescriptor{};
     listDescriptor.entryCount = 1;
     listDescriptor.entries = &list;
     const wgpu::BindGroupLayout layouts[] = {
         device.CreateBindGroupLayout(&sharedDescriptor), device.CreateBindGroupLayout(&listDescriptor)};
-    wgpu::PipelineLayoutDescriptor layoutDescriptor;
+    wgpu::PipelineLayoutDescriptor layoutDescriptor{};
     layoutDescriptor.bindGroupLayoutCount = 2;
     layoutDescriptor.bindGroupLayouts = layouts;
     paintLayout = layouts[0];
     listLayout = layouts[1];
     const wgpu::PipelineLayout layout = device.CreatePipelineLayout(&layoutDescriptor);
     const auto pieces = [&](uint32_t sides, bool through) {
-        wgpu::ConstantEntry constant;
+        wgpu::ConstantEntry constant{};
         constant.key = "kSides";
         constant.value = sides;
-        wgpu::BlendState blend;
+        wgpu::BlendState blend{};
         blend.color = {wgpu::BlendOperation::Add, wgpu::BlendFactor::SrcAlpha, wgpu::BlendFactor::OneMinusSrcAlpha};
         blend.alpha = {wgpu::BlendOperation::Add, wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha};
-        wgpu::ColorTargetState target;
+        wgpu::ColorTargetState target{};
         target.format = kColorFormat;
         target.blend = through ? &blend : nullptr;
-        wgpu::FragmentState fragment;
+        wgpu::FragmentState fragment{};
         fragment.module = piece;
         fragment.entryPoint = "pieceFragment";
         fragment.targetCount = 1;
         fragment.targets = &target;
-        wgpu::RenderPipelineDescriptor descriptor;
+        wgpu::RenderPipelineDescriptor descriptor{};
         descriptor.layout = layout;
         descriptor.vertex.module = piece;
         descriptor.vertex.entryPoint = "pieceVertex";
@@ -1469,7 +1469,7 @@ wgpu::Texture GpuPainter::State::pictureOf(const Image* image)
                 levels.push_back(&level);
     if (levels.empty())
         levels.push_back(&white);
-    wgpu::TextureDescriptor descriptor;
+    wgpu::TextureDescriptor descriptor{};
     descriptor.size = {static_cast<uint32_t>(levels[0]->width), static_cast<uint32_t>(levels[0]->height), 1};
     descriptor.format = kColorFormat;
     descriptor.usage = wgpu::TextureUsage::TextureBinding | wgpu::TextureUsage::CopyDst;
@@ -1477,10 +1477,10 @@ wgpu::Texture GpuPainter::State::pictureOf(const Image* image)
     const wgpu::Texture made = device.CreateTexture(&descriptor);
     for (uint32_t i = 0; i < levels.size(); ++i)
     {
-        wgpu::TexelCopyTextureInfo to;
+        wgpu::TexelCopyTextureInfo to{};
         to.texture = made;
         to.mipLevel = i;
-        wgpu::TexelCopyBufferLayout rows;
+        wgpu::TexelCopyBufferLayout rows{};
         rows.bytesPerRow = static_cast<uint32_t>(levels[i]->width) * 4;
         rows.rowsPerImage = static_cast<uint32_t>(levels[i]->height);
         const wgpu::Extent3D extent{static_cast<uint32_t>(levels[i]->width), static_cast<uint32_t>(levels[i]->height), 1};
@@ -1495,7 +1495,7 @@ void GpuPainter::State::makeLook()
     const std::string code = std::string(kSharedShader) + kLookShader;
     wgpu::ShaderSourceWGSL source;
     source.code = std::string_view(code);
-    wgpu::ShaderModuleDescriptor moduleDescriptor;
+    wgpu::ShaderModuleDescriptor moduleDescriptor{};
     moduleDescriptor.nextInChain = &source;
     const wgpu::ShaderModule module = device.CreateShaderModule(&moduleDescriptor);
 
@@ -1516,18 +1516,18 @@ void GpuPainter::State::makeLook()
     layouts[1].arrayStride = sizeof(LookCorner);
     layouts[1].attributeCount = 3;
     layouts[1].attributes = rest;
-    wgpu::ColorTargetState target;
+    wgpu::ColorTargetState target{};
     target.format = kColorFormat;
-    wgpu::FragmentState fragment;
+    wgpu::FragmentState fragment{};
     fragment.module = module;
     fragment.entryPoint = "lookFragment";
     fragment.targetCount = 1;
     fragment.targets = &target;
-    wgpu::DepthStencilState nearer;
+    wgpu::DepthStencilState nearer{};
     nearer.format = kDepthFormat;
     nearer.depthWriteEnabled = true;
     nearer.depthCompare = wgpu::CompareFunction::Greater;
-    wgpu::RenderPipelineDescriptor descriptor;
+    wgpu::RenderPipelineDescriptor descriptor{};
     descriptor.vertex.module = module;
     descriptor.vertex.entryPoint = "lookVertex";
     descriptor.vertex.bufferCount = 2;
@@ -1547,11 +1547,11 @@ void GpuPainter::State::makeLook()
     shared[2].binding = 9;
     shared[2].visibility = wgpu::ShaderStage::Fragment;
     shared[2].sampler.type = wgpu::SamplerBindingType::Filtering;
-    wgpu::BindGroupLayoutDescriptor sharedDescriptor;
+    wgpu::BindGroupLayoutDescriptor sharedDescriptor{};
     sharedDescriptor.entryCount = 3;
     sharedDescriptor.entries = shared;
     const wgpu::BindGroupLayout sharedLayout = device.CreateBindGroupLayout(&sharedDescriptor);
-    wgpu::PipelineLayoutDescriptor layoutDescriptor;
+    wgpu::PipelineLayoutDescriptor layoutDescriptor{};
     layoutDescriptor.bindGroupLayoutCount = 1;
     layoutDescriptor.bindGroupLayouts = &sharedLayout;
     descriptor.layout = device.CreatePipelineLayout(&layoutDescriptor);
@@ -1572,7 +1572,7 @@ void GpuPainter::State::makeLook()
                 : wrap == Wrap::Mirror ? wgpu::AddressMode::MirrorRepeat
                                        : wgpu::AddressMode::Repeat;
         };
-        wgpu::SamplerDescriptor sampler;
+        wgpu::SamplerDescriptor sampler{};
         sampler.addressModeU = way(material.across);
         sampler.addressModeV = way(material.down);
         sampler.magFilter = sampler.minFilter = wgpu::FilterMode::Linear;
@@ -1585,7 +1585,7 @@ void GpuPainter::State::makeLook()
         entries[1].textureView = material.image >= 0 ? pictures[static_cast<size_t>(material.image)] : pictures.back();
         entries[2].binding = 9;
         entries[2].sampler = device.CreateSampler(&sampler);
-        wgpu::BindGroupDescriptor group;
+        wgpu::BindGroupDescriptor group{};
         group.layout = sharedLayout;
         group.entryCount = 3;
         group.entries = entries;
@@ -1681,7 +1681,7 @@ void GpuPainter::State::size(int w, int h, bool twice)
         *failure = "The page can't be drawn into.";
 #else
     picture = texture(wide_, high, kColorFormat, Usage::RenderAttachment | Usage::CopySrc, 1);
-    wgpu::BufferDescriptor back;
+    wgpu::BufferDescriptor back{};
     back.size = static_cast<uint64_t>((wide_ * 4 + 255) / 256 * 256) * high;
     back.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
     pictureBack = device.CreateBuffer(&back);
@@ -1932,12 +1932,12 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
 
     wgpu::CommandEncoder encoder = s.device.CreateCommandEncoder();
     {
-        wgpu::RenderPassDepthStencilAttachment attachment;
+        wgpu::RenderPassDepthStencilAttachment attachment{};
         attachment.view = s.modelDepth.CreateView();
         attachment.depthLoadOp = wgpu::LoadOp::Clear;
         attachment.depthStoreOp = wgpu::StoreOp::Store;
         attachment.depthClearValue = 0.0f;
-        wgpu::RenderPassDescriptor descriptor;
+        wgpu::RenderPassDescriptor descriptor{};
         descriptor.depthStencilAttachment = &attachment;
         wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
         pass.SetPipeline(s.depth);
@@ -1962,7 +1962,7 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         }
         pass.End();
     }
-    wgpu::RenderPassColorAttachment color;
+    wgpu::RenderPassColorAttachment color{};
     color.view = s.samples.CreateView();
     color.loadOp = wgpu::LoadOp::Clear;
     color.storeOp = wgpu::StoreOp::Store;
@@ -1976,12 +1976,12 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     {
         // Before the paint, whose depths are its places in the painting.
         const auto look = [&](RenderSettings::Object which, bool first, bool last) {
-            wgpu::RenderPassDepthStencilAttachment depths;
+            wgpu::RenderPassDepthStencilAttachment depths{};
             depths.view = s.samplesDepth.CreateView();
             depths.depthLoadOp = first ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
             depths.depthStoreOp = last ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
             depths.depthClearValue = 0.0f;
-            wgpu::RenderPassDescriptor descriptor;
+            wgpu::RenderPassDescriptor descriptor{};
             descriptor.colorAttachmentCount = 1;
             descriptor.colorAttachments = &color;
             descriptor.depthStencilAttachment = &depths;
@@ -2054,12 +2054,12 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
             color.resolveTarget = (s.onto ? s.onto : s.picture).CreateView();
             color.storeOp = wgpu::StoreOp::Discard;
         }
-        wgpu::RenderPassDepthStencilAttachment attachment;
+        wgpu::RenderPassDepthStencilAttachment attachment{};
         attachment.view = s.samplesDepth.CreateView();
         attachment.depthLoadOp = first ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
         attachment.depthStoreOp = last ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
         attachment.depthClearValue = 0.0f;
-        wgpu::RenderPassDescriptor descriptor;
+        wgpu::RenderPassDescriptor descriptor{};
         descriptor.colorAttachmentCount = 1;
         descriptor.colorAttachments = &color;
         descriptor.depthStencilAttachment = &attachment;
@@ -2132,9 +2132,9 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     const uint32_t high = static_cast<uint32_t>(camera.height) * scale;
     const uint32_t rowBytes = (wide * 4 + 255) / 256 * 256;
     encoder = s.device.CreateCommandEncoder();
-    wgpu::TexelCopyTextureInfo from;
+    wgpu::TexelCopyTextureInfo from{};
     from.texture = s.picture;
-    wgpu::TexelCopyBufferInfo to;
+    wgpu::TexelCopyBufferInfo to{};
     to.buffer = s.pictureBack;
     to.layout.bytesPerRow = rowBytes;
     to.layout.rowsPerImage = high;
