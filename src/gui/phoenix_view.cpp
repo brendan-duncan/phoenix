@@ -5718,12 +5718,31 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
         return;
     }
 
-    // As many pixels as it covers, up to what stays quick to draw.
+    // As many pixels as it covers. Zoomed in, only the part in view is
+    // drawn, and some way round it so that the stage can be moved.
     const qreal ratio = painter.device()->devicePixelRatioF();
     const double scale = std::max(std::hypot(device.m11(), device.m12()), std::hypot(device.m21(), device.m22())) * ratio;
-    const double most = 4096.0 / std::max(stage.width(), stage.height());
+    const double most = 65536.0 / std::max(stage.width(), stage.height());
     const double used = std::clamp(scale, 1.0 / std::min(stage.width(), stage.height()), most);
     const QSize size(std::max(1, qRound(stage.width() * used)), std::max(1, qRound(stage.height() * used)));
+    constexpr int kMost = 4096;
+    const QRect whole(QPoint(0, 0), size);
+    const QRectF seen = device.inverted().mapRect(QRectF(0, 0, painter.device()->width(), painter.device()->height())) & stage;
+    QRect needed = QRectF(seen.x() * size.width() / stage.width(), seen.y() * size.height() / stage.height(),
+        seen.width() * size.width() / stage.width(), seen.height() * size.height() / stage.height()).toAlignedRect() & whole;
+    QRect part = whole;
+    if (_exporting || needed.isEmpty() || (std::max(size.width(), size.height()) <= kMost && needed.width() * 3 > size.width() * 2 && needed.height() * 3 > size.height() * 2))
+        needed = whole;
+    else
+    {
+        const int roundX = std::clamp((kMost - needed.width()) / 2, 0, needed.width() / 6 + 8);
+        const int roundY = std::clamp((kMost - needed.height()) / 2, 0, needed.height() / 6 + 8);
+        part = needed.adjusted(-roundX, -roundY, roundX, roundY) & whole;
+    }
+    // A stage larger than that is drawn less finely, whole.
+    double coarse = 1.0;
+    if (std::max(part.width(), part.height()) > kMost)
+        coarse = static_cast<double>(kMost) / std::max(part.width(), part.height());
     painted3d::PictureOptions options;
     const fla::scene3d::ModelLook look = fla::scene3d::lookOf(layer);
     if (look == fla::scene3d::ModelLook::Drawn)
@@ -5738,31 +5757,38 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     const QString how = QString("%1 %2 %3 %4 %5 %6 %7").arg(static_cast<int>(options.guide)).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
                             .arg(air.haze.g).arg(air.haze.b).arg(scene3d_picture::epoch());
 
-    QImage image;
+    const bool card = scene3d_picture::onCard(painter, *scene);
+    scene3d_picture::Shown shown;
     for (size_t i = 0; i < _scene3DPictures.size(); ++i)
     {
         const Scene3DPicture& held = _scene3DPictures[i];
         if (held.scene.lock() == scene && held.revision == scene->revision() && held.shot == shot && held.pose == pose && held.size == size &&
-            held.how == how)
+            held.part.contains(needed) && held.how == how && (held.shown.card != nullptr) == card)
         {
-            image = held.image;
+            shown = held.shown;
+            part = held.part;
             std::rotate(_scene3DPictures.begin(), _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i),
                 _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i) + 1);
             break;
         }
     }
-    if (image.isNull())
+    if (shown.isNull())
     {
-        image = scene3d_picture::draw(*scene, pose, shot.camera(size.width(), size.height()), air, options);
-        if (image.isNull())
+        const auto less = [&](int length) { return std::max(1, qRound(length * coarse)); };
+        const painted3d::Camera camera = shot.camera(less(size.width()), less(size.height()));
+        shown = scene3d_picture::show(*scene, pose,
+            part == whole ? camera : camera.part(qRound(part.x() * coarse), qRound(part.y() * coarse), less(part.width()), less(part.height())), air,
+            options, card);
+        if (shown.isNull())
             return;
-        _scene3DPictures.insert(_scene3DPictures.begin(), {scene, scene->revision(), shot, pose, size, how, image});
+        _scene3DPictures.insert(_scene3DPictures.begin(), {scene, scene->revision(), shot, pose, size, part, how, shown});
         if (_scene3DPictures.size() > 4)
             _scene3DPictures.pop_back();
     }
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    painter.drawImage(stage, image);
+    scene3d_picture::put(painter, QRectF(part.x() * stage.width() / size.width(), part.y() * stage.height() / size.height(),
+        part.width() * stage.width() / size.width(), part.height() * stage.height() / size.height()), shown);
     painter.restore();
 }
 

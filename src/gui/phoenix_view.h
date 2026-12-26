@@ -7,6 +7,7 @@
 #include "../edit/palettes.h"
 #include "../edit/three_d.h"
 #include "../edit/scene3d.h"
+#include "scene3d_picture.h"
 #include "../edit/text_animators.h"
 
 #include "../data/color_transform.h"
@@ -2197,8 +2198,10 @@ private:
         fla::scene3d::Shot shot;
         painted3d::Pose pose;
         QSize size;
+        /// The part of it that was drawn.
+        QRect part;
         QString how;
-        QImage image;
+        scene3d_picture::Shown shown;
     };
     /// The last few drawn, newest first.
     std::vector<Scene3DPicture> _scene3DPictures;

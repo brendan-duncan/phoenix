@@ -185,6 +185,61 @@ void listen(wgpu::DeviceDescriptor& descriptor, std::string* failure)
         failure);
 }
 
+/// What goes wrong on a device that others draw with too, while this lives,
+/// said in \a failure and not to them. In a browser it is known some time
+/// after.
+class OwnErrors
+{
+public:
+    OwnErrors(const wgpu::Instance& instance, const wgpu::Device& device, const std::shared_ptr<std::string>& failure)
+        : _instance(instance)
+        , _device(failure ? device : nullptr)
+        , _failure(failure)
+    {
+        for (const wgpu::ErrorFilter filter : kFilters)
+            if (_device)
+                _device.PushErrorScope(filter);
+    }
+    ~OwnErrors()
+    {
+        for (size_t i = 0; _device && i < std::size(kFilters); ++i)
+        {
+            // Kept until it is called, which it always is.
+            auto* kept = new std::shared_ptr<std::string>(_failure);
+#ifdef __EMSCRIPTEN__
+            constexpr wgpu::CallbackMode mode = wgpu::CallbackMode::AllowSpontaneous;
+#else
+            constexpr wgpu::CallbackMode mode = wgpu::CallbackMode::WaitAnyOnly;
+#endif
+            const wgpu::Future said = _device.PopErrorScope(mode,
+                [](wgpu::PopErrorScopeStatus, wgpu::ErrorType type, wgpu::StringView message, std::shared_ptr<std::string>* kept) {
+                    const bool bad = type != wgpu::ErrorType::NoError && (*kept)->empty();
+                    if (bad)
+                        **kept = std::string(std::string_view(message));
+                    if (bad && (*kept)->empty())
+                        **kept = "The graphics card can't draw the painting.";
+                    delete kept;
+#ifdef __EMSCRIPTEN__
+                    if (bad)
+                        tellBrowser();
+#endif
+                },
+                kept);
+#ifdef __EMSCRIPTEN__
+            (void)said;
+#else
+            _instance.WaitAny(said, UINT64_MAX);
+#endif
+        }
+    }
+
+private:
+    static constexpr wgpu::ErrorFilter kFilters[] = {wgpu::ErrorFilter::Internal, wgpu::ErrorFilter::OutOfMemory, wgpu::ErrorFilter::Validation};
+    wgpu::Instance _instance;
+    wgpu::Device _device;
+    std::shared_ptr<std::string> _failure;
+};
+
 #ifdef __EMSCRIPTEN__
 /// The device all paintings share in a browser, which hands it over some
 /// time after it is asked. What goes wrong is said then as well, so a frame
@@ -538,7 +593,13 @@ struct GpuPainter::State
     bool wait(const wgpu::Future& future) { return instance.WaitAny(future, UINT64_MAX) == wgpu::WaitStatus::Success; }
 #endif
 
+    /// Set when the device is not its own: what went wrong with it here.
+    std::shared_ptr<std::string> sharedFailure;
+    /// What to draw into instead of the picture that is read back.
+    wgpu::Texture onto;
+
     bool open(std::string& error);
+    void share(const On& on);
     void load();
     bool change(const std::vector<SurfaceStroke>& painted, size_t first, std::string& error);
     void writeDabs(const std::vector<SurfaceStroke>& painted, size_t first, size_t last);
@@ -553,6 +614,16 @@ struct GpuPainter::State
     wgpu::Texture pictureOf(const Image* image);
     void size(int w, int h, bool twice);
 };
+
+void GpuPainter::State::share(const On& on)
+{
+    instance = wgpu::Instance(static_cast<WGPUInstance>(on.instance));
+    device = wgpu::Device(static_cast<WGPUDevice>(on.device));
+    queue = device.GetQueue();
+    name = on.name;
+    sharedFailure = std::make_shared<std::string>();
+    failure = sharedFailure.get();
+}
 
 bool GpuPainter::State::open(std::string& error)
 {
@@ -981,8 +1052,10 @@ std::vector<GpuPainter::State::Shown> GpuPainter::State::inView(const Camera& ca
             shown.push_back({i, 0, {}});
     }
     const CameraAxes axes = cameraAxes(camera);
-    const double focal = camera.height * 0.5 / std::tan(camera.fov * kPi / 360.0);
-    const double half[2] = {camera.width * 0.5, camera.height * 0.5};
+    const double focal = focalOf(camera);
+    // How far the picture goes to each side of where the camera points.
+    const double before[2] = {middleX(camera), middleY(camera)};
+    const double after[2] = {camera.width - before[0], camera.height - before[1]};
     const auto away = [&](const Bounds& bounds, const Matrix& whole, double reach) {
         // Whether all its corners are past one side of what is seen.
         int past[5] = {};
@@ -995,9 +1068,8 @@ std::vector<GpuPainter::State::Shown> GpuPainter::State::inView(const Camera& ca
             past[0] += depth + reach < camera.nearest;
             for (int k = 0; k < 2; ++k)
             {
-                const double slack = reach * std::hypot(focal, half[k]);
-                past[1 + k * 2] += across[k] * focal - half[k] * depth > slack;
-                past[2 + k * 2] += -across[k] * focal - half[k] * depth > slack;
+                past[1 + k * 2] += across[k] * focal - after[k] * depth > reach * std::hypot(focal, after[k]);
+                past[2 + k * 2] += -across[k] * focal - before[k] * depth > reach * std::hypot(focal, before[k]);
             }
         }
         return std::any_of(std::begin(past), std::end(past), [](int count) { return count == 8; });
@@ -1636,16 +1708,22 @@ size_t GpuPainter::megabytes() const
     return bytes >> 20;
 }
 
-std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vector<SurfaceStroke>& strokes, std::string& error)
+std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vector<SurfaceStroke>& strokes, std::string& error,
+    const On* on)
 {
     std::unique_ptr<GpuPainter> painter(new GpuPainter());
     State& state = *painter->_state;
     state.model = &model;
-    if (!state.open(error))
+    if (on)
+        state.share(*on);
+    else if (!state.open(error))
         return nullptr;
-    state.load();
-    if (!state.change(strokes, 0, error))
-        return nullptr;
+    {
+        const OwnErrors own(state.instance, state.device, state.sharedFailure);
+        state.load();
+        if (!state.change(strokes, 0, error))
+            return nullptr;
+    }
 #ifndef __EMSCRIPTEN__
     // Errors in the shaders and buffers come once the work so far is done.
     state.wait(state.queue.OnSubmittedWorkDone(
@@ -1661,12 +1739,63 @@ std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vect
 
 bool GpuPainter::change(const std::vector<SurfaceStroke>& strokes, size_t first, std::string& error)
 {
+    const OwnErrors own(_state->instance, _state->device, _state->sharedFailure);
     return _state->change(strokes, first, error);
 }
 
 void GpuPainter::posed(const std::vector<SurfaceStroke>& strokes)
 {
+    const OwnErrors own(_state->instance, _state->device, _state->sharedFailure);
     _state->posed(strokes);
+}
+
+CardPicture::CardPicture(void* texture, int width, int height)
+    : texture(texture)
+    , width(width)
+    , height(height)
+{
+    wgpuTextureAddRef(static_cast<WGPUTexture>(texture));
+}
+
+CardPicture::~CardPicture()
+{
+    wgpuTextureRelease(static_cast<WGPUTexture>(texture));
+}
+
+void* GpuPainter::card() const
+{
+    return _state->device.Get();
+}
+
+bool GpuPainter::shares() const
+{
+    return _state->sharedFailure != nullptr;
+}
+
+std::shared_ptr<CardPicture> GpuPainter::renderOnCard(const Camera& camera, const RenderSettings& settings, const PictureOptions& options,
+    std::string& error)
+{
+    State& s = *_state;
+    PictureOptions plain = options;
+    plain.fine = false;
+    wgpu::Limits limits;
+    s.device.GetLimits(&limits);
+    if (camera.width < 1 || camera.height < 1 || static_cast<uint32_t>(std::max(camera.width, camera.height)) > limits.maxTextureDimension2D / 2)
+    {
+        error = "The picture is too large for the graphics card.";
+        return nullptr;
+    }
+    s.onto = s.texture(static_cast<uint32_t>(camera.width), static_cast<uint32_t>(camera.height), kColorFormat,
+        wgpu::TextureUsage::RenderAttachment | wgpu::TextureUsage::TextureBinding, 1);
+    const wgpu::Texture made = s.onto;
+    error.clear();
+    render(camera, settings, nullptr, plain, error);
+    s.onto = nullptr;
+    if (error.empty())
+        error = *s.failure;
+    if (!error.empty())
+        return nullptr;
+    return std::make_shared<CardPicture>(made.Get(), camera.width, camera.height);
 }
 
 void GpuPainter::hide(size_t stroke, bool hidden)
@@ -1695,6 +1824,7 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
 {
     State& s = *_state;
     const bool fine = view.fine;
+    const OwnErrors own(s.instance, s.device, s.sharedFailure);
     const auto started = std::chrono::steady_clock::now();
     wgpu::Limits limits;
     s.device.GetLimits(&limits);
@@ -1708,9 +1838,9 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         s.size(camera.width, camera.height, fine);
 #ifdef __EMSCRIPTEN__
     // From some frame before, which is when it is heard of.
-    if (s.failure->empty())
+    if (s.failure->empty() && !s.onto)
         s.picture = s.browser.texture();
-    if (!s.failure->empty() || !s.picture)
+    if (!s.failure->empty() || (!s.picture && !s.onto))
     {
         error = s.failure->empty() ? "The page can't be drawn into." : *s.failure;
         return {};
@@ -1735,9 +1865,9 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     put(frame.right, axes.right);
     put(frame.down, axes.down);
     put(frame.forward, axes.forward);
-    frame.focal = static_cast<float>(camera.height * 0.5 / std::tan(camera.fov * kPi / 360.0));
-    frame.cx = camera.width * 0.5f;
-    frame.cy = camera.height * 0.5f;
+    frame.focal = static_cast<float>(focalOf(camera));
+    frame.cx = static_cast<float>(middleX(camera));
+    frame.cy = static_cast<float>(middleY(camera));
     frame.nearest = static_cast<float>(camera.nearest);
     frame.width = static_cast<float>(camera.width);
     frame.height = static_cast<float>(camera.height);
@@ -1872,7 +2002,7 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         const bool last = r + 1 == s.rounds.size();
         if (last)
         {
-            color.resolveTarget = s.picture.CreateView();
+            color.resolveTarget = (s.onto ? s.onto : s.picture).CreateView();
             color.storeOp = wgpu::StoreOp::Discard;
         }
         wgpu::RenderPassDepthStencilAttachment attachment;
@@ -1923,6 +2053,12 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     wgpu::CommandBuffer commands = encoder.Finish();
     s.queue.Submit(1, &commands);
     const double prepareMs = since(started);
+    if (s.onto)
+    {
+        if (!s.failure->empty())
+            error = *s.failure;
+        return {};
+    }
 #ifdef __EMSCRIPTEN__
     // Reading waits for the drawing. How many pieces there were would only
     // be known later.

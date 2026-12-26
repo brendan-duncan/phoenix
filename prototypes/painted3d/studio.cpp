@@ -626,6 +626,16 @@ int tryBoth()
     check("a cut out leaf is drawn the same", {}, {false, Guide::Materials}, 0.03);
     check("and as clay", {}, {false, Guide::Clay}, 0.03);
     check("and hides as much of the paint", {}, {}, 0.03);
+    // The middle of a picture four times as large, and all of that.
+    const Camera large = orbit.camera(2560, 1440);
+    const Picture all = card->render(large, {}, nullptr, {false, Guide::Materials}, error);
+    const Picture part = card->render(large.part(900, 500, 640, 360), {}, nullptr, {false, Guide::Materials}, error);
+    Picture cut{640, 360, {}};
+    for (int y = 0; y < 360 && !all.rgba.empty(); ++y)
+        cut.rgba.insert(cut.rgba.end(), all.rgba.begin() + ((y + 500) * 2560 + 900) * 4, all.rgba.begin() + ((y + 500) * 2560 + 1540) * 4);
+    const double off = unlike(part, cut);
+    std::printf("%s: a part is what is there in the whole (%.2f%% off)\n", off < 0.02 ? "ok" : "FAILED", off * 100.0);
+    failed += off >= 0.02;
     return failed;
 }
 

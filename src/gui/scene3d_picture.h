@@ -4,7 +4,14 @@
 
 #include <QImage>
 
+#include <memory>
+
+class QPainter;
 class QString;
+
+namespace painted3d {
+class CardPicture;
+}
 
 /// Pictures of a document's painted 3D scenes, drawn by the graphics card
 /// where there is one to use and by the processor otherwise.
@@ -26,5 +33,23 @@ int epoch();
 /// when it can't be, or not yet: the widgets are then updated once it can.
 QImage draw(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
     const painted3d::PictureOptions& options, const painted3d::Color* paper = nullptr, painted3d::PictureStats* stats = nullptr);
+
+/// A picture to put on the stage: on the graphics card, or an image.
+struct Shown
+{
+    QImage image;
+    std::shared_ptr<painted3d::CardPicture> card;
+    bool isNull() const { return !card && image.isNull(); }
+};
+
+/// Whether what is painted with \a painter now is drawn by the graphics card
+/// that draws \a scene, so that its pictures can stay there.
+bool onCard(const QPainter& painter, fla::scene3d::Scene& scene);
+/// The scene as \a camera sees it, over nothing, left on the graphics card
+/// with \a card.
+Shown show(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
+    const painted3d::PictureOptions& options, bool card);
+/// Puts \a shown in \a rect.
+void put(QPainter& painter, const QRectF& rect, const Shown& shown);
 
 } // namespace scene3d_picture

@@ -1656,11 +1656,6 @@ double levelAngle(const painted3d::Camera& camera)
     return std::atan2(painted3d::dot(level, axes.down), painted3d::dot(level, axes.right)) * 180.0 / kPi;
 }
 
-double focalOf(const painted3d::Camera& camera)
-{
-    return camera.height * 0.5 / std::tan(camera.fov * kPi / 360.0);
-}
-
 /// Where a pin is and how it is seen; the scene's model is left posed as on
 /// that frame. False when there is no such place or scene.
 bool sightOf(const Document& document, const Layer& layer, const Pin& pin, double frame, Sight& sight)

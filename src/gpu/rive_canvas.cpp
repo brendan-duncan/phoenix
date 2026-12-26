@@ -210,6 +210,17 @@ public:
         return true;
     }
 
+    bool lendTexture(void* texture, const QSize& size) override
+    {
+        if (!_colors.empty())
+            return false;
+        _lent = rive::make_rcp<rive::RiveRenderImage>(rive::make_rcp<rive::gpu::TextureWebGPUImpl>(static_cast<uint32_t>(size.width()),
+            static_cast<uint32_t>(size.height()), wgpu::Texture(static_cast<WGPUTexture>(texture))));
+        _lentSize = size;
+        return true;
+    }
+    void* textureDevice() const override { return _colors.empty() ? _impl.gpu.device() : nullptr; }
+
     explicit Engine(Impl& impl)
         : QPaintEngine(QPaintEngine::AllFeatures)
         , _impl(impl)
@@ -337,6 +348,13 @@ public:
     }
     void drawImage(const QRectF& rect, const QImage& image, const QRectF& source, Qt::ImageConversionFlags) override
     {
+        if (_lent)
+        {
+            const rive::rcp<rive::RenderImage> lent = std::move(_lent);
+            _lent = nullptr;
+            place(lent.get(), rect, _lentSize);
+            return;
+        }
         if (image.isNull() || source.isEmpty())
             return;
         const QRect whole = image.rect();
@@ -737,6 +755,8 @@ private:
     }
 
     Impl& _impl;
+    rive::rcp<rive::RenderImage> _lent;
+    QSize _lentSize;
     QTransform _transform;
     std::vector<Clip> _clips;
     bool _clipEnabled = true;

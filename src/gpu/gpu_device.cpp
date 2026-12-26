@@ -54,6 +54,20 @@ void listen(WGPUDeviceDescriptor& descriptor)
     };
 }
 
+/// More room than every device promises, as painted 3D scenes need.
+WGPULimits roomyLimits(WGPUAdapter adapter)
+{
+    WGPULimits most = WGPU_LIMITS_INIT;
+    WGPULimits wanted = WGPU_LIMITS_INIT;
+    if (wgpuAdapterGetLimits(adapter, &most) == WGPUStatus_Success)
+    {
+        wanted.maxBufferSize = most.maxBufferSize;
+        wanted.maxStorageBufferBindingSize = most.maxStorageBufferBindingSize;
+        wanted.maxTextureDimension2D = most.maxTextureDimension2D;
+    }
+    return wanted;
+}
+
 } // namespace
 
 bool GpuDevice::broken(QString* why)
@@ -186,6 +200,8 @@ void GpuDevice::request()
         }
         WGPUDeviceDescriptor deviceDescriptor = WGPU_DEVICE_DESCRIPTOR_INIT;
         listen(deviceDescriptor);
+        const WGPULimits limits = roomyLimits(adapter);
+        deviceDescriptor.requiredLimits = &limits;
         WGPURequestDeviceCallbackInfo deviceCallback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
         deviceCallback.mode = WGPUCallbackMode_AllowSpontaneous;
         deviceCallback.callback = [](WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message,
@@ -289,6 +305,8 @@ bool GpuDevice::make(QString& error)
     Answer deviceAnswer;
     WGPUDeviceDescriptor deviceDescriptor = WGPU_DEVICE_DESCRIPTOR_INIT;
     listen(deviceDescriptor);
+    const WGPULimits limits = roomyLimits(_adapter);
+    deviceDescriptor.requiredLimits = &limits;
     WGPURequestDeviceCallbackInfo deviceCallback = WGPU_REQUEST_DEVICE_CALLBACK_INFO_INIT;
     deviceCallback.mode = WGPUCallbackMode_WaitAnyOnly;
     deviceCallback.callback = [](WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message,

@@ -263,7 +263,32 @@ struct Camera
     double nearest = 0.15;
     int width = 1280;
     int height = 720;
+    /// When this is only a part of a larger picture, how large that is and
+    /// where in it this one has its top left corner.
+    int wholeWidth = 0;
+    int wholeHeight = 0;
+    int left = 0;
+    int top = 0;
+
+    /// That part of the picture, which is a whole one now.
+    Camera part(int x, int y, int partWidth, int partHeight) const
+    {
+        Camera one = *this;
+        one.wholeWidth = width;
+        one.wholeHeight = height;
+        one.left = x;
+        one.top = y;
+        one.width = partWidth;
+        one.height = partHeight;
+        return one;
+    }
 };
+
+/// How many pixels something as large as it is far off takes up in a
+/// camera's picture, and where in it, or beside it, the camera points.
+double focalOf(const Camera& camera);
+double middleX(const Camera& camera);
+double middleY(const Camera& camera);
 
 /// Which ways right, down and ahead in a camera's picture are.
 struct CameraAxes

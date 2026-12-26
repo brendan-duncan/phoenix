@@ -424,6 +424,39 @@ TEST(painted3d_a_kept_painting_shares_its_strokes)
     CHECK(all > 0.0 && apart < 0.02 * all);
 }
 
+TEST(painted3d_draws_a_part_of_a_picture)
+{
+    const Model model = walls({{0.0, 3.0}, {2.0, 0.8}});
+    Camera view = cameraFrom({1.0, 0.6, 7.0});
+    view.width = 640;
+    view.height = 360;
+    Painting painting(model);
+    HandBrush brush;
+    brush.size = 16.0;
+    for (double y = 60.0; y < 300.0; y += 20.0)
+    {
+        painting.begin(view, brush, {200.0, y});
+        for (double x = 210.0; x < 460.0; x += 10.0)
+            painting.extend({x, y});
+        painting.finish();
+    }
+    const Camera part = view.part(250, 130, 200, 120);
+    const Picture all = rasterize(render(model, painting.strokes(), view, RenderSettings()), view.width, view.height);
+    const Picture cut = rasterize(render(model, painting.strokes(), part, RenderSettings()), part.width, part.height);
+    double apart = 0.0;
+    double shown = 0.0;
+    for (int y = 2; y < part.height - 2; ++y)
+        for (int x = 2; x < part.width - 2; ++x)
+        {
+            const int whole = all.rgba[(static_cast<size_t>(y + 130) * view.width + x + 250) * 4 + 3];
+            const int own = cut.rgba[(static_cast<size_t>(y) * part.width + x) * 4 + 3];
+            apart += std::abs(whole - own);
+            shown += whole;
+        }
+    CHECK(shown > 0.0 && apart < 0.02 * shown);
+    CHECK(strokeAt(model, painting.strokes(), view, 330.0, 200.0) == strokeAt(model, painting.strokes(), part, 80.0, 70.0));
+}
+
 TEST(painted3d_finds_what_the_camera_sees_bare)
 {
     const Model model = walls({{0.0, 1.0}});

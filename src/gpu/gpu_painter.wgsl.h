@@ -55,6 +55,12 @@ struct Table {
 }
 const kPi = 3.14159265;
 
+// Where on the picture a place turned the camera's way is, 1 / depth in z.
+fn clipped(p: vec3f) -> vec4f {
+    return vec4f((p.x * frame.focal + p.z * frame.cx) * 2.0 / frame.width - p.z,
+        p.z - (p.y * frame.focal + p.z * frame.cy) * 2.0 / frame.height, frame.near, p.z);
+}
+
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> dabs: array<Dab>;
 @group(0) @binding(2) var<storage, read> strokes: array<Stroke>;
@@ -137,7 +143,7 @@ fn instanceOfStroke(i: u32) -> u32 {
 // The model's depths, 1 / depth, that the strokes are hidden by.
 @vertex fn depthVertex(@location(0) position: vec3f) -> @builtin(position) vec4f {
     let p = turned(position - frame.eye.xyz);
-    return vec4f(p.x * frame.focal / frame.cx, -p.y * frame.focal / frame.cy, frame.near, p.z);
+    return clipped(p);
 }
 
 fn visible(standing: bool, size: vec2f, plane: f32, normal: vec3f, own: f32, at: vec2f, radius: f32) -> f32 {
@@ -379,7 +385,7 @@ struct Wire {
 @vertex fn wireVertex(@location(0) position: vec3f, @builtin(vertex_index) i: u32) -> Wire {
     let k = i % 3u;
     let p = turned(position - frame.eye.xyz);
-    return Wire(vec4f(p.x * frame.focal / frame.cx, -p.y * frame.focal / frame.cy, frame.near, p.z),
+    return Wire(clipped(p),
         vec3f(f32(k == 0u), f32(k == 1u), f32(k == 2u)), p.z);
 }
 @fragment fn wireFragment(wire: Wire) -> @location(0) vec4f {
@@ -421,7 +427,7 @@ struct Point {
     @location(3) color: vec4f) -> Point {
     let d = position - frame.eye.xyz;
     let p = vec3f(dot(d, frame.right.xyz), dot(d, frame.down.xyz), dot(d, frame.forward.xyz));
-    return Point(vec4f(p.x * frame.focal / frame.cx, -p.y * frame.focal / frame.cy, frame.near, p.z), normal.xyz, spot, color.rgb, p.z, color.a);
+    return Point(clipped(p), normal.xyz, spot, color.rgb, p.z, color.a);
 }
 // Only where it is, for the depths of a model with pictures cut out.
 @fragment fn cutFragment(point: Point) {
@@ -524,7 +530,7 @@ fn hair(stroke: Stroke, i: u32, k: u32) -> Seen {
     let pb = support(b, d);
     let p = select(pb, pa, dot(pa, d) >= dot(pb, d));
     let place = (places[stroke.part] + stroke.rank) * frame.bristleRanks + part;
-    out.position = vec4f(p.x / frame.cx - 1.0, 1.0 - p.y / frame.cy, f32(place + 1u) / 16777216.0, 1.0);
+    out.position = vec4f(p.x * 2.0 / frame.width - 1.0, 1.0 - p.y * 2.0 / frame.height, f32(place + 1u) / 16777216.0, 1.0);
     out.color = color;
     return out;
 }

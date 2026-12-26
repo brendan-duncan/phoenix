@@ -73,9 +73,9 @@ struct Lens
     explicit Lens(const Camera& camera)
         : eye(camera.eye)
         , forward(normalized(camera.target - camera.eye))
-        , focal(camera.height * 0.5 / std::tan(camera.fov * kPi / 360.0))
-        , cx(camera.width * 0.5)
-        , cy(camera.height * 0.5)
+        , focal(focalOf(camera))
+        , cx(middleX(camera))
+        , cy(middleY(camera))
     {
         Vec3 side = cross(forward, camera.up);
         if (length(side) < 1e-6)
@@ -2260,6 +2260,21 @@ std::vector<uint32_t> facesSeen(const Model& model, const Camera& camera, std::v
     return faces;
 }
 
+double focalOf(const Camera& camera)
+{
+    return (camera.wholeHeight > 0 ? camera.wholeHeight : camera.height) * 0.5 / std::tan(camera.fov * kPi / 360.0);
+}
+
+double middleX(const Camera& camera)
+{
+    return (camera.wholeWidth > 0 ? camera.wholeWidth : camera.width) * 0.5 - camera.left;
+}
+
+double middleY(const Camera& camera)
+{
+    return (camera.wholeHeight > 0 ? camera.wholeHeight : camera.height) * 0.5 - camera.top;
+}
+
 CameraAxes cameraAxes(const Camera& camera)
 {
     const Lens lens(camera);
@@ -2309,8 +2324,8 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
     const auto started = std::chrono::steady_clock::now();
     // Finer than the picture, so edges pass over the strokes in small steps.
     Camera fine = camera;
-    fine.width *= kDepthScale;
-    fine.height *= kDepthScale;
+    for (int* each : {&fine.width, &fine.height, &fine.wholeWidth, &fine.wholeHeight, &fine.left, &fine.top})
+        *each *= kDepthScale;
     const std::vector<float> depths = settings.occlusion ? depthBuffer(model, fine) : std::vector<float>();
     const double depthMs = milliseconds(started);
     const auto drawing = std::chrono::steady_clock::now();
@@ -2544,6 +2559,7 @@ int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, cons
     Camera close = camera;
     close.target = camera.eye + ray;
     close.width = close.height = 16;
+    close.wholeWidth = close.wholeHeight = close.left = close.top = 0;
     close.fov = 2.0 * std::atan(close.height * 0.5 / (lens.focal * length(ray))) * 180.0 / kPi;
     const std::vector<PaintedShape> shapes = render(model, strokes, close, RenderSettings());
     for (size_t k = shapes.size(); k-- > 0;)

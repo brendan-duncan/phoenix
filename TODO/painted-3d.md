@@ -74,10 +74,10 @@ What it showed:
 Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them.
 
 - [x] Say so when a document with a painted scene is saved as FLA or published as SWF, and what is left out.
-- [x] Draw the scene on the stage with WebGPU, between the 2D layers. The picture is read back and drawn as an image, up to 4096 pixels across; zoomed in further, it is stretched.
-- [ ] Draw only the part in view when zoomed in, and hand the picture to the stage without reading it back.
+- [x] Draw the scene on the stage with WebGPU, between the 2D layers.
+- [x] Draw only the part in view when zoomed in, and hand the picture to the stage without reading it back. The processor's stage still reads it back.
 - [x] Export image sequences and video through the normal movie export.
-- [ ] Consider drawing strokes live with WebGPU in published HTML5.
+- [x] Consider drawing strokes live with WebGPU in published HTML5. Not done: pages must also play where there is no WebGPU, so they would need the pictures as well as the strokes. Fjord Morning is 108 MB as a picture a frame, 14 MB as strokes and 4 MB as video, so a long scene is best published as video.
 - [x] Keep the picture while the camera and scene are still.
 - [x] Leave out dabs that add nothing, as each stroke is painted.
 - [x] Start a stroke without copying the painting.

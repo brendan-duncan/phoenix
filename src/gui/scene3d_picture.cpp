@@ -1,10 +1,14 @@
 #include "scene3d_picture.h"
 
 #ifdef PHOENIX_GPU
+#include "../gpu/gpu_device.h"
 #include "../gpu/gpu_painter.h"
 #endif
+#include "coloring_engine.h"
 
 #include <QApplication>
+#include <QPaintEngine>
+#include <QPainter>
 #include <QWidget>
 
 namespace scene3d_picture {
@@ -12,6 +16,15 @@ namespace scene3d_picture {
 namespace {
 
 int epochs = 0;
+
+#ifdef PHOENIX_GPU
+/// The stage's device, so that pictures of scenes can go straight onto it.
+/// Null when there is none, or it failed: scenes then have their own.
+GpuDevice* sharedDevice()
+{
+    return GpuDevice::broken() ? nullptr : GpuDevice::get();
+}
+#endif
 
 /// Whether there may yet be a graphics card to draw with.
 bool waiting()
@@ -26,7 +39,21 @@ bool waiting()
         return true;
     }();
     Q_UNUSED(listening);
-    return painted3d::GpuPainter::pending();
+    if (GpuDevice::pending())
+    {
+        static bool asked = false;
+        if (!asked)
+        {
+            asked = true;
+            GpuDevice::whenReady([](bool) {
+                ++epochs;
+                for (QWidget* widget : QApplication::allWidgets())
+                    widget->update();
+            });
+        }
+        return true;
+    }
+    return !sharedDevice() && painted3d::GpuPainter::pending();
 #else
     return false;
 #endif
@@ -62,6 +89,11 @@ painted3d::Painter& painter(fla::scene3d::Scene& scene)
     const bool wait = waiting();
     if (scene.standIn && !wait)
         scene.painter.reset();
+#ifdef PHOENIX_GPU
+    if (GpuDevice::broken() && scene.painter)
+        if (const auto* card = dynamic_cast<painted3d::GpuPainter*>(scene.painter.get()); card && card->shares())
+            scene.painter.reset();
+#endif
     scene.standIn = wait;
     if (scene.painter && scene.unseen < SIZE_MAX && !scene.painter->change(strokes, scene.unseen, error))
     {
@@ -71,7 +103,10 @@ painted3d::Painter& painter(fla::scene3d::Scene& scene)
 #ifdef PHOENIX_GPU
     if (!scene.painter && !wait)
     {
-        scene.painter = painted3d::GpuPainter::make(*scene.model, strokes, error);
+        painted3d::GpuPainter::On on;
+        if (GpuDevice* device = sharedDevice())
+            on = {device->instance(), device->device(), device->description().toStdString()};
+        scene.painter = painted3d::GpuPainter::make(*scene.model, strokes, error, on.device ? &on : nullptr);
         if (!scene.painter)
             qWarning("3D scene: %s", error.c_str());
     }
@@ -107,6 +142,61 @@ QImage draw(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const paint
     painted3d::Picture* held = picture.release();
     return QImage(held->rgba.data(), width, height, width * 4, QImage::Format_RGBA8888_Premultiplied,
         [](void* kept) { delete static_cast<painted3d::Picture*>(kept); }, held);
+}
+
+bool onCard(const QPainter& painter, fla::scene3d::Scene& scene)
+{
+#ifdef PHOENIX_GPU
+    const auto* engine = dynamic_cast<ColoringEngine*>(painter.paintEngine());
+    if (!engine || !engine->textureDevice() || waiting())
+        return false;
+    const auto* card = dynamic_cast<painted3d::GpuPainter*>(&scene3d_picture::painter(scene));
+    return card && card->card() == engine->textureDevice();
+#else
+    Q_UNUSED(painter);
+    Q_UNUSED(scene);
+    return false;
+#endif
+}
+
+Shown show(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
+    const painted3d::PictureOptions& options, bool card)
+{
+#ifdef PHOENIX_GPU
+    if (card)
+    {
+        scene.model->pose(pose);
+        std::string error;
+        if (auto* gpu = dynamic_cast<painted3d::GpuPainter*>(&painter(scene)))
+            if (std::shared_ptr<painted3d::CardPicture> made = gpu->renderOnCard(camera, air, options, error))
+                return {{}, std::move(made)};
+        if (!error.empty())
+            qWarning("3D scene: %s", error.c_str());
+    }
+#else
+    Q_UNUSED(card);
+#endif
+    return {draw(scene, pose, camera, air, options), nullptr};
+}
+
+void put(QPainter& painter, const QRectF& rect, const Shown& shown)
+{
+#ifdef PHOENIX_GPU
+    if (shown.card)
+    {
+        auto* engine = dynamic_cast<ColoringEngine*>(painter.paintEngine());
+        if (!engine || !engine->lendTexture(shown.card->texture, QSize(shown.card->width, shown.card->height)))
+            return;
+        static const QImage stand = [] {
+            QImage one(1, 1, QImage::Format_RGBA8888_Premultiplied);
+            one.fill(0);
+            return one;
+        }();
+        painter.drawImage(rect, stand);
+        return;
+    }
+#endif
+    painter.drawImage(rect, shown.image);
 }
 
 } // namespace scene3d_picture
