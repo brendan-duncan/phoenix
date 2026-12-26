@@ -2,7 +2,7 @@
 
 What changed in each release of Phoenix, newest first.
 
-## Unreleased
+## 0.37.0
 
 - The [Paint window](https://phoenixanimate.com/painted-3d.html#paint-window) for 3D scenes has icons and a clearer layout: tools down the left side, a row of commands that stays the same, and under it the settings of the tool you are using. Delete works on picked strokes as well as models, and List of Models and Camera's Path are now in the Show menu
 - New sample 3D scene: a small [forest](https://phoenixanimate.com/painted-3d.html#painted-3d-samples) made of one painted tree and its copies, to open and rearrange
