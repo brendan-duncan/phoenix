@@ -190,8 +190,9 @@ target_compile_definitions(phoenix_tests PRIVATE PHOENIX_PAINTED3D_DATA="${CMAKE
 add_executable(painted3d EXCLUDE_FROM_ALL ../prototypes/painted3d/main.cpp
     ../prototypes/painted3d/village.cpp)
 target_link_libraries(painted3d PRIVATE ${TEST_CORE})
-# With the app's WebGPU, it can draw on the graphics card too (--gpu).
-if(TARGET phoenix_webgpu)
+# With the app's WebGPU, it can draw on the graphics card too (--gpu). A Dawn
+# built from source has generated headers that only its own folder knows of.
+if(TARGET phoenix_webgpu AND NOT PHOENIX_DAWN_FROM_SOURCE)
     target_sources(painted3d PRIVATE ../src/gpu/gpu_painter.cpp)
     target_link_libraries(painted3d PRIVATE phoenix_webgpu)
     target_compile_definitions(painted3d PRIVATE PHOENIX_GPU)
@@ -204,7 +205,7 @@ if(MSVC)
     target_compile_definitions(painted3d_samples PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 # And the window to paint in by hand: --target painted3d_studio
-if(TARGET phoenix_webgpu AND TARGET Qt6::Widgets AND NOT EMSCRIPTEN)
+if(TARGET phoenix_webgpu AND TARGET Qt6::Widgets AND NOT EMSCRIPTEN AND NOT PHOENIX_DAWN_FROM_SOURCE)
     add_executable(painted3d_studio EXCLUDE_FROM_ALL ../prototypes/painted3d/studio.cpp
         ../src/gui/paint3d_canvas.cpp ../src/gui/paint3d_strokes.cpp ../src/gui/paint3d_models.cpp ../src/gui/paint3d_window.cpp ../src/gui/scene3d_picture.cpp ../src/gpu/gpu_device.cpp ../src/gpu/gpu_painter.cpp
         ../prototypes/painted3d/village.cpp)

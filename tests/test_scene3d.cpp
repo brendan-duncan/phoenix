@@ -2220,20 +2220,20 @@ TEST(scene3d_stroke_looks_are_keyframed)
     look.drawn = 1.0;
     look.thickness = 1.0;
     scene3d::keyStrokes(made.stack, *made.layer, 10, look);
-    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 5.0).drawn, 0.5, 1e-9);
-    CHECK_NEAR(scene3d::settingsAt(*made.layer, 5.0).thickness, 1.5, 1e-9);
-    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 20.0).drawn, 1.0, 1e-9);
+    CLOSE(scene3d::strokeLookAt(*made.layer, 5.0).drawn, 0.5, 1e-9);
+    CLOSE(scene3d::settingsAt(*made.layer, 5.0).thickness, 1.5, 1e-9);
+    CLOSE(scene3d::strokeLookAt(*made.layer, 20.0).drawn, 1.0, 1e-9);
     // The camera's keyframe between leaves it going.
     scene3d::Shot shot;
     shot.distance = 7.0;
     scene3d::key(made.stack, *made.layer, 5, shot);
-    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 5.0).drawn, 0.5, 1e-9);
-    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 7.0).drawn, 0.7, 1e-6);
+    CLOSE(scene3d::strokeLookAt(*made.layer, 5.0).drawn, 0.5, 1e-9);
+    CLOSE(scene3d::strokeLookAt(*made.layer, 7.0).drawn, 0.7, 1e-6);
     // Or it stays until the next.
     look = scene3d::strokeLookAt(*made.layer, 0.0);
     look.moves = false;
     scene3d::keyStrokes(made.stack, *made.layer, 0, look);
-    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 3.0).drawn, 0.0, 1e-9);
+    CLOSE(scene3d::strokeLookAt(*made.layer, 3.0).drawn, 0.0, 1e-9);
     made.stack.undo();
     made.stack.undo();
     made.stack.undo();
@@ -2255,7 +2255,7 @@ TEST(scene3d_strokes_boil_every_few_frames)
     scene3d::setStrokeMotion(made.layer->extraAttributes, motion);
     CHECK(scene3d::settingsAt(*made.layer, 0.0) == scene3d::settingsAt(*made.layer, 2.0));
     CHECK(!(scene3d::settingsAt(*made.layer, 2.0) == scene3d::settingsAt(*made.layer, 3.0)));
-    CHECK_NEAR(scene3d::settingsAt(*made.layer, 0.0).each, 1.0, 1e-9);
+    CLOSE(scene3d::settingsAt(*made.layer, 0.0).each, 1.0, 1e-9);
 }
 
 TEST(scene3d_drawings_show_in_turn)
