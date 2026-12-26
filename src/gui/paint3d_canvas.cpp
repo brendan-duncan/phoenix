@@ -2,6 +2,8 @@
 
 #include "scene3d_picture.h"
 
+#include "../paint3d/bare.h"
+
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
@@ -35,6 +37,7 @@ void Paint3DCanvas::show(fla::scene3d::ScenePtr scene, const Orbit& orbit, const
     if (_scene != scene)
     {
         _picked.clear();
+        _chosen.clear();
         _pose.clear();
     }
     _knotItem = kNoWay;
@@ -1183,6 +1186,20 @@ bool Paint3DCanvas::stampOne(const QPointF& at)
     return true;
 }
 
+void Paint3DCanvas::showBare(bool on)
+{
+    end();
+    _bare.reset();
+    if (on && _scene && findBare)
+    {
+        std::vector<SurfaceStroke> marks = findBare();
+        // Which moved the model about.
+        _scene->model->pose(_pose);
+        _bare = std::make_shared<fla::scene3d::Scene>(std::string(), _scene->model, std::move(marks));
+    }
+    tell();
+}
+
 void Paint3DCanvas::focusOnPicked()
 {
     if (!_scene || _picked.empty())
@@ -1378,6 +1395,13 @@ void Paint3DCanvas::end()
         handOverStroke();
         const size_t before = _scene->painting.strokeStart();
         _scene->painting.finish();
+        if (_bare && _bare->model == _scene->model)
+        {
+            const std::vector<SurfaceStroke>& all = _scene->painting.strokes();
+            std::vector<SurfaceStroke> left = _bare->painting.strokes();
+            BareSpots::cover(*_scene->model, {all.begin() + static_cast<std::ptrdiff_t>(before), all.end()}, left);
+            _bare = std::make_shared<fla::scene3d::Scene>(std::string(), _bare->model, std::move(left));
+        }
         if (painted && _scene->painting.strokes().size() > before)
             painted("Paint 3D");
         tell();
@@ -1413,6 +1437,10 @@ void Paint3DCanvas::end()
     }
     else if (was == Drag::Place || was == Drag::Handle)
         hand(_stood);
+    else if (was == Drag::Bend)
+        letGoOfStrokes();
+    else if (was == Drag::Frame && _tool == Tool::Strokes)
+        frameStrokes(_at, _adding);
     else if (was == Drag::Frame)
         frame(_at, _adding);
     else if (was == Drag::Stamp && !_stamps.empty())
@@ -1445,6 +1473,17 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     QImage image = scene3d_picture::draw(*_scene, _pose, view(), _air, how, &paper, &stats);
     image.setDevicePixelRatio(devicePixelRatioF());
     painter.drawImage(QPointF(0, 0), image);
+    // Of the model as it was when they were looked for.
+    if (_bare && _bare->model != _scene->model)
+        _bare.reset();
+    if (_bare && !_bare->painting.strokes().empty())
+    {
+        QImage marks = scene3d_picture::draw(*_bare, _pose, view(), {}, {});
+        marks.setDevicePixelRatio(devicePixelRatioF());
+        painter.setOpacity(0.75);
+        painter.drawImage(QPointF(0, 0), marks);
+        painter.setOpacity(1.0);
+    }
     if (say && !image.isNull())
         say(QString("Strokes: %1, %2 ms a frame").arg(_scene->painting.strokes().size())
                 .arg(stats.prepareMs + stats.drawMs + stats.readMs, 0, 'f', 1));
@@ -1462,6 +1501,8 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     }
     if (_tool == Tool::Stamp)
         drawStamps(painter);
+    if (_tool == Tool::Strokes)
+        drawChosen(painter);
     if (_drag == Drag::Frame)
     {
         painter.setPen(QPen(QColor(40, 110, 220), 1.0));
@@ -1474,7 +1515,8 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     if (side >= 1.0)
         for (const double x : {0.0, width() - side})
             painter.fillRect(QRectF(x, 0.0, side, height()), QColor(238, 235, 227, 150));
-    if (_over && _drag != Drag::Turn && _drag != Drag::Pan && _tool != Tool::Place && _tool != Tool::Stamp)
+    if (_over && _drag != Drag::Turn && _drag != Drag::Pan && _tool != Tool::Place && _tool != Tool::Stamp
+        && _tool != Tool::Strokes)
     {
         painter.setRenderHint(QPainter::Antialiasing);
         const double r = _tool == Tool::Paint ? brush.size * 0.5 : 5.0;
@@ -1593,6 +1635,8 @@ void Paint3DCanvas::press(const QPointF& at, Qt::MouseButton button, Qt::Keyboar
     }
     else if (spinning())
         return;
+    else if (_tool == Tool::Strokes && !_eraserEnd)
+        pickStroke(at, held);
     else if (_tool == Tool::Erase || _eraserEnd)
     {
         _drag = Drag::Erase;
@@ -1660,6 +1704,9 @@ void Paint3DCanvas::move(const QPointF& at, double pressure, const QPointerEvent
         break;
     case Drag::Handle:
         pull(at, event->modifiers());
+        break;
+    case Drag::Bend:
+        bendStrokes(at, event->modifiers());
         break;
     case Drag::Knot:
         bend(at, event->modifiers(), false);

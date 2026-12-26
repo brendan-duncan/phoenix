@@ -82,6 +82,7 @@ class HintBubble;
 class StartDialog;
 
 namespace painted3d {
+struct SurfaceStroke;
 class Model;
 struct Vec3;
 }
@@ -458,6 +459,7 @@ private slots:
     bool new3DScene(painted3d::Model model, const QString& base, QString& error);
     /// Laying out the scene in the painting window: what is done there to
     /// the models picked.
+    std::vector<painted3d::SurfaceStroke> bare3DSpots();
     painted3d::Vec3 middleOf3DView(const fla::Layer& layer, fla::scene3d::Scene& scene, double& view) const;
     void added3DModels(const std::vector<size_t>& items);
     std::shared_ptr<fla::scene3d::Scene> laidOut3DScene();

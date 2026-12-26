@@ -7,6 +7,7 @@
 #include "phoenix_view.h"
 #include "player.h"
 #include "properties_panel.h"
+#include "scene3d_picture.h"
 #include "timeline_view.h"
 
 #include "../data/document.h"
@@ -19,6 +20,7 @@
 #include "../edit/property_command.h"
 #include "../edit/scene3d.h"
 #include "../edit/timeline_edit.h"
+#include "../paint3d/bare.h"
 
 #include <QFileInfo>
 #include <QSettings>
@@ -729,6 +731,7 @@ void MainWindow::paint3DScene()
                 _paint3D->statusBar()->showMessage(QString("The model is here on frame %1.").arg(at + 1), 3000);
         };
         window->canvas()->bending = [this](const Paint3DCanvas::Bend& bend, bool done) { bend3DWay(bend, done); };
+        window->canvas()->findBare = [this] { return bare3DSpots(); };
         window->canvas()->goTo = [this](int frame) { _player->setCurrentFrame(frame); };
         window->canvas()->stamped = [this](const std::vector<fla::scene3d::Copy>& copies) { stamp3DModels(copies); };
         window->setLayout3D({[this](int shape) { add3DShape(shape, true); },
@@ -774,6 +777,39 @@ void MainWindow::paint3DScene()
     _paint3D->show();
     _paint3D->raise();
     _paint3D->activateWindow();
+}
+
+/// Looks for what is unpainted along the whole shot of the layer painted on.
+std::vector<painted3d::SurfaceStroke> MainWindow::bare3DSpots()
+{
+    const fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    if (!document || !_paint3DLayer || !_paint3D->canvas()->scene())
+        return {};
+    fla::scene3d::Scene& scene = *_paint3D->canvas()->scene();
+    const fla::Layer& filmed = fla::scene3d::cameraLayer(*_paint3DLayer);
+    const int frames = std::max({fla::timeline::layerEnd(*_paint3DLayer), 1});
+    // Small pictures of moments all along it: what is bare for a moment only
+    // is hardly seen.
+    constexpr int kMoments = 48;
+    const int moments = std::min(frames, kMoments);
+    const int height = 180;
+    const int width = std::clamp(height * std::max(1, document->width) / std::max(1, document->height), 60, 600);
+    painted3d::BareSpots spots(*scene.model);
+    for (int i = 0; i < moments && !spots.full(); ++i)
+    {
+        const double frame = moments > 1 ? static_cast<double>(i) * (frames - 1) / (moments - 1) : 0.0;
+        const painted3d::Camera camera = fla::scene3d::shotAt(filmed, frame).camera(width, height);
+        const QImage paint = scene3d_picture::draw(scene, fla::scene3d::poseAt(*_paint3DLayer, *scene.model, frame, document->frameRate), camera, {}, {true});
+        if (paint.isNull())
+            break;
+        painted3d::Picture picture{paint.width(), paint.height(), {}};
+        for (int y = 0; y < paint.height(); ++y)
+            picture.rgba.insert(picture.rgba.end(), paint.constScanLine(y), paint.constScanLine(y) + paint.width() * 4);
+        spots.look(camera, picture);
+    }
+    std::vector<painted3d::SurfaceStroke> marks = spots.marks({1.0f, 0.15f, 0.65f});
+    _paint3D->statusBar()->showMessage(marks.empty() ? "The camera sees no bare spots." : "What the camera will see bare is marked in pink.", 5000);
+    return marks;
 }
 
 void MainWindow::pin3DLayer()

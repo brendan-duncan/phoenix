@@ -617,6 +617,7 @@ set(SOURCES
     src/gui/main_window_animation.cpp
     src/gui/main_window_scene3d.cpp
     src/gui/paint3d_canvas.cpp
+    src/gui/paint3d_strokes.cpp
     src/gui/paint3d_models.cpp
     src/gui/paint3d_window.cpp
     src/gui/scene3d_picture.cpp

@@ -1,6 +1,7 @@
 #include "test_util.h"
 
 #include "../src/paint3d/arrange.h"
+#include "../src/paint3d/bare.h"
 #include "../src/paint3d/easel.h"
 #include "../src/paint3d/edges.h"
 #include "../src/paint3d/painted3d.h"
@@ -375,6 +376,193 @@ TEST(painted3d_hand_painting_undoes_and_redoes)
     // Painting on drops what was undone.
     dragBy(painting, view, brush, 100.0);
     CHECK(!painting.canRedo() && painting.strokes().size() == 3);
+}
+
+TEST(painted3d_a_kept_painting_shares_its_strokes)
+{
+    const Model model = walls({{0.0, 2.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    Painting painting(model, paintedOn(model, view));
+    CHECK(!painting.strokes().empty());
+    const auto kept = painting.snapshot();
+    const size_t count = kept->size();
+    // Going on takes no copy of the dabs, and leaves what was kept alone.
+    const std::vector<fla::BrushSample> pen = drag();
+    CHECK(painting.begin(view, HandBrush(), pen.front()));
+    for (const fla::BrushSample& sample : pen)
+        painting.extend(sample);
+    painting.finish();
+    CHECK(painting.strokes().size() > count && kept->size() == count);
+    CHECK(painting.strokes()[0].dabs.data() == (*kept)[0].dabs.data());
+    SurfaceStroke changed = (*kept)[0];
+    changed.dabs.own()[0].u += 1.0f;
+    CHECK(changed.dabs.data() != (*kept)[0].dabs.data() && changed.dabs[0].u != (*kept)[0].dabs[0].u);
+    // Fewer dabs along a straight stroke draw the same.
+    std::vector<SurfaceStroke> few = *kept;
+    size_t before = 0;
+    size_t after = 0;
+    for (SurfaceStroke& stroke : few)
+    {
+        before += stroke.dabs.size();
+        stroke.dabs = thinned(model, stroke.dabs);
+        stroke.bristles = 0;
+        after += stroke.dabs.size();
+    }
+    std::vector<SurfaceStroke> many = *kept;
+    for (SurfaceStroke& stroke : many)
+        stroke.bristles = 0;
+    CHECK(after < before && after >= 2);
+    const Picture a = rasterize(render(model, many, view, RenderSettings()), view.width, view.height);
+    const Picture b = rasterize(render(model, few, view, RenderSettings()), view.width, view.height);
+    double apart = 0.0;
+    double all = 0.0;
+    for (size_t i = 3; i < a.rgba.size(); i += 4)
+    {
+        apart += std::abs(a.rgba[i] - b.rgba[i]);
+        all += a.rgba[i];
+    }
+    CHECK(all > 0.0 && apart < 0.02 * all);
+}
+
+TEST(painted3d_finds_what_the_camera_sees_bare)
+{
+    const Model model = walls({{0.0, 1.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    // The left half painted, more or less.
+    Painting painting(model);
+    HandBrush brush;
+    brush.size = 12.0;
+    for (double y = 50.0; y < 131.0; y += 6.0)
+    {
+        CHECK(painting.begin(view, brush, {130.0, y}));
+        painting.extend({145.0, y});
+        painting.extend({158.0, y});
+        painting.finish();
+    }
+    const auto look = [&](const std::vector<SurfaceStroke>& strokes) {
+        BareSpots spots(model);
+        for (const double x : {0.0, 0.3, 0.6})
+        {
+            const Camera from = cameraFrom({x, 0.0, 5.0});
+            spots.look(from, rasterize(render(model, strokes, from, RenderSettings()), from.width, from.height));
+        }
+        return spots.marks({1.0f, 0.0f, 0.5f});
+    };
+    std::vector<SurfaceStroke> marks = look(painting.strokes());
+    CHECK(marks.size() > 200);
+    size_t right = 0;
+    for (const SurfaceStroke& mark : marks)
+        right += model.at(mark.dabs[0]).x > 0.0;
+    CHECK(right > marks.size() * 8 / 10);
+    // The same places are marked once, however often they are seen.
+    BareSpots again(model);
+    for (int i = 0; i < 5; ++i)
+        again.look(view, rasterize({}, view.width, view.height));
+    CHECK(again.marks({}).size() < 90 * 90);
+    // Painting over them takes them away.
+    std::vector<SurfaceStroke> over;
+    for (double y = 50.0; y < 131.0; y += 6.0)
+    {
+        painting.begin(view, brush, {162.0, y});
+        painting.extend({180.0, y});
+        painting.extend({200.0, y});
+        painting.finish();
+        over.push_back(painting.strokes().back());
+    }
+    const size_t before = marks.size();
+    BareSpots::cover(model, over, marks);
+    CHECK(marks.size() < before / 3);
+}
+
+TEST(painted3d_paints_above_the_surface_and_in_the_air)
+{
+    // A wall 2 wide, which is 72 pixels of the picture.
+    const Model model = walls({{0.0, 1.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    Hit hit = model.nearest({0.25, 0.5, 2.0});
+    CHECK(hit.found && std::fabs(hit.distance - 2.0) < 1e-9);
+    hit = model.nearest({4.0, 0.5, 4.0});
+    CHECK(hit.found && std::fabs(hit.distance - 5.0) < 1e-9);
+    CHECK(!model.nearest({4.0, 0.5, 4.0}, 4.9).found);
+    SurfaceDab dab;
+    model.anchor(dab, 1, {3.0, -2.0, 0.75});
+    CHECK(length(model.at(dab) - Vec3{3.0, -2.0, 0.75}) < 1e-6);
+    // Above: from over it to past its edge, never farther from it.
+    Painting painting(model);
+    HandBrush brush;
+    brush.size = 10.0;
+    brush.on = HandBrush::On::Above;
+    brush.height = 1.0;
+    const double wide = 10.0 * 5.0 * std::tan(45.0 * 3.14159265358979 / 360.0) / 90.0;
+    const double edge = 160.0 + 90.0 / std::tan(45.0 * 3.14159265358979 / 360.0) / 5.0;
+    CHECK(painting.begin(view, brush, {160.0, 90.0}));
+    for (double x = 164.0; x < 260.0; x += 4.0)
+        painting.extend({x, 90.0});
+    painting.finish();
+    CHECK(painting.strokes().size() == 1);
+    double farthest = 0.0;
+    for (const SurfaceDab& one : painting.strokes()[0].dabs)
+    {
+        const Vec3 at = model.at(one);
+        CHECK(std::fabs(model.nearest(at).distance - wide) < 0.05 * wide);
+        farthest = std::max(farthest, at.x);
+    }
+    CHECK(farthest > 1.0 + 0.5 * wide && farthest < 1.0 + 1.1 * wide);
+    // In the air: from beside it, as far off as it is.
+    brush.on = HandBrush::On::Air;
+    CHECK(painting.begin(view, brush, {edge + 40.0, 60.0}));
+    for (double y = 64.0; y < 110.0; y += 4.0)
+        painting.extend({edge + 40.0, y});
+    painting.finish();
+    CHECK(painting.strokes().size() == 2 && painting.strokes()[1].standing);
+    for (const SurfaceDab& one : painting.strokes()[1].dabs)
+        CHECK(std::fabs(model.at(one).z) < 0.8 && model.at(one).x > 1.5);
+    // It is seen there, and from behind.
+    const auto shows = [&](const Camera& from, double x, double y) { return strokeAt(model, painting.strokes(), from, x, y); };
+    CHECK(shows(view, edge + 40.0, 85.0) == 1);
+    const Camera behind = cameraFrom({0.0, 0.0, -5.0});
+    const std::vector<fla::Point> there = seenAlong(model, behind, painting.strokes()[1], 0);
+    CHECK(there.size() > 1 && shows(behind, there[there.size() / 2].x, there[there.size() / 2].y) == 1);
+    // On the surface there is nothing there to paint on.
+    brush.on = HandBrush::On::Surface;
+    CHECK(!painting.begin(view, brush, {edge + 40.0, 60.0}));
+}
+
+TEST(painted3d_strokes_are_changed_after_they_are_painted)
+{
+    const Model model = walls({{0.0, 2.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    Painting painting(model);
+    HandBrush brush;
+    brush.size = 10.0;
+    for (const double y : {60.0, 90.0, 120.0})
+    {
+        painting.begin(view, brush, {120.0, y});
+        for (double x = 124.0; x <= 200.0; x += 4.0)
+            painting.extend({x, y});
+        painting.finish();
+    }
+    const auto at = [&](double x, double y) { return strokeAt(model, painting.strokes(), view, x, y); };
+    CHECK(at(160.0, 90.0) == 1);
+    // Bent in its middle, its ends stay.
+    const SurfaceStroke bent = pulled(model, view, painting.strokes()[1], 0, 160.0, 90.0, 0.0, -20.0, 30.0);
+    CHECK(painting.replace({{1, bent}}) == 1);
+    CHECK(at(160.0, 70.0) == 1 && at(160.0, 90.0) == -1 && at(124.0, 90.0) == 1 && at(196.0, 90.0) == 1);
+    // Moved as a whole.
+    painting.replace({{2, pulled(model, view, painting.strokes()[2], 0, 160.0, 120.0, 0.0, 15.0, 0.0)}});
+    CHECK(at(124.0, 135.0) == 2 && at(196.0, 135.0) == 2 && at(160.0, 120.0) == -1);
+    const std::vector<fla::Point> seen = seenAlong(model, view, painting.strokes()[2], 0);
+    CHECK(seen.size() == painting.strokes()[2].dabs.size() && std::fabs(seen.front().y - 135.0) < 0.5);
+    SurfaceStroke red = painting.strokes()[0];
+    red.color = {1.0f, 0.0f, 0.0f};
+    painting.replace({{0, red}});
+    CHECK(painting.eraseAll({0, 1}) == 0 && at(160.0, 60.0) == -1);
+    CHECK(painting.undo() == 0 && at(160.0, 60.0) == 0 && painting.strokes()[0].color.g == 0.0f);
+    CHECK(painting.undo() == 0 && painting.strokes()[0].color.g > 0.0f);
+    CHECK(painting.undo() == 2 && at(160.0, 120.0) == 2);
+    CHECK(painting.undo() == 1 && at(160.0, 90.0) == 1);
+    CHECK(painting.redo() == 1 && painting.redo() == 2 && painting.redo() == 0);
+    CHECK(at(160.0, 70.0) == 1 && at(124.0, 135.0) == 2 && painting.strokes()[0].color.g == 0.0f);
 }
 
 TEST(painted3d_hand_painting_keeps_to_an_object)
@@ -941,6 +1129,44 @@ TEST(painted3d_shows_materials_and_textures)
             for (uint32_t t = 0; t < read.triangles.size(); ++t)
                 read.colorAt(t, 0.3, 0.3, 0.1);
     }
+}
+
+TEST(painted3d_what_a_picture_cuts_out_is_not_there)
+{
+    // A card before a wall, its left half cut out.
+    Model model = walls({{0.0, 2.0}, {1.5, 1.0}});
+    std::vector<uint8_t> rgba;
+    for (int i = 0; i < 64; ++i)
+        for (const int v : {0, 255, 0, i % 8 < 4 ? 0 : 255})
+            rgba.push_back(static_cast<uint8_t>(v));
+    model.images.push_back(readImage(png::encodeRgba(8, 8, rgba)));
+    model.materials.push_back({"card", {1.0f, 1.0f, 1.0f}, 0, Wrap::Clamp, Wrap::Clamp, 0.5f});
+    for (int i = 0; i < 2; ++i)
+        for (const float v : {0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f})
+            model.spots.push_back(v);
+    model.triangles[2].material = model.triangles[3].material = 1;
+    const auto at = [](const Model& from, double x) {
+        const Hit hit = from.raycast({x, 0.1, 5.0}, {0.0, 0.0, -1.0}, 0.0, 100.0);
+        return hit.found ? static_cast<int>(from.triangles[hit.triangle].part) : -1;
+    };
+    CHECK(at(model, -0.5) == 0 && at(model, 0.5) == 1);
+    const Camera camera = cameraFrom({0.0, 0.0, 5.0});
+    const std::vector<float> depths = depthBuffer(model, camera);
+    CHECK(std::fabs(depths[size_t(90) * 320 + 130] - 0.2) < 1e-6);
+    CHECK(std::fabs(depths[size_t(90) * 320 + 190] - 1.0 / 3.5) < 1e-6);
+    const Picture look = guidePicture(model, camera, Guide::Materials);
+    CHECK(pixelAt(look, 190, 90).g > 0.8f && pixelAt(look, 130, 90).g < 0.6f);
+    // A stroke across goes on over the wall there.
+    const std::vector<SurfaceStroke> painted = paintedOn(model, camera);
+    CHECK(painted.size() == 2 && painted[0].part == 0 && painted[1].part == 1);
+    // Kept with the model; one with nothing cut out is as it always was.
+    Model again;
+    std::string error;
+    const std::string bytes = encodeModel(model);
+    CHECK(bytes[7] == '5' && decodeModel(bytes, again, error));
+    CHECK(again.materials[1].cutoff == 0.5f && at(again, -0.5) == 0 && at(again, 0.5) == 1);
+    model.materials[1].cutoff = 0.0f;
+    CHECK(encodeModel(model)[7] == '3' && at(model, -0.5) == 1);
 }
 
 TEST(painted3d_strokes_take_the_models_color)

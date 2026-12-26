@@ -90,6 +90,13 @@ private:
     QToolBar* _bar = nullptr;
     QAction* _paint = nullptr;
     QAction* _erase = nullptr;
+    QAction* _strokes = nullptr;
+    /// What is only for strokes picked, and those of the brush's that are
+    /// for them too.
+    std::vector<QAction*> _forStrokes;
+    std::vector<QAction*> _alsoForStrokes;
+    /// How high above the surface to paint, shown when that is where.
+    std::vector<QAction*> _heights;
     QAction* _place = nullptr;
     std::vector<QAction*> _placing;
     /// The brush's things on the bar, which make room for them.
@@ -116,8 +123,11 @@ private:
     QAction* _redo = nullptr;
     QToolButton* _color = nullptr;
     QSlider* _size = nullptr;
-    QCheckBox* _guide = nullptr;
-    QCheckBox* _materials = nullptr;
+    /// What to see beside the paint, in the menu of one button.
+    QToolButton* _show = nullptr;
+    QAction* _guide = nullptr;
+    QAction* _materials = nullptr;
+    QAction* _bare = nullptr;
+    QAction* _spin = nullptr;
     QCheckBox* _modelColor = nullptr;
-    QCheckBox* _spin = nullptr;
 };

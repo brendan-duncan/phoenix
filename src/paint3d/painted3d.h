@@ -37,6 +37,10 @@ struct Material
     int32_t image = -1;
     Wrap across = Wrap::Repeat;
     Wrap down = Wrap::Repeat;
+    /// Where the picture is less solid than this there is nothing, as in
+    /// the space around a leaf: it is seen and painted through. 0 for one
+    /// that is all there.
+    float cutoff = 0.0f;
 };
 
 /// One object of the model (a glTF node with a mesh): a range of triangles.
@@ -52,6 +56,8 @@ struct Part
     /// The smaller objects it runs into, whose paint always goes over its.
     std::vector<uint32_t> under;
 };
+
+struct SurfaceDab;
 
 struct Triangle
 {
@@ -192,6 +198,13 @@ public:
     /// \a part alone when it is not negative. With \a frontOnly, faces
     /// turned away from the ray are looked through.
     Hit raycast(const Vec3& origin, const Vec3& direction, double least, double most, int part = -1, bool frontOnly = false) const;
+    /// The nearest place on the surface to a point no farther than \a most
+    /// from it, on \a part alone when it is not negative.
+    Hit nearest(const Vec3& point, double most = 1e30, int part = -1) const;
+    /// Has \a dab lie at a point by a triangle, which need not be over it.
+    void anchor(SurfaceDab& dab, uint32_t triangle, const Vec3& point) const;
+    /// Where a dab is now.
+    Vec3 at(const SurfaceDab& dab) const;
     Vec3 normal(uint32_t triangle) const;
     /// Which way each corner of a part's triangles faces, three to a
     /// triangle, rounded where triangles share their points.
@@ -199,6 +212,8 @@ public:
     /// The surface's own color at a place on a triangle, as an eye sees it
     /// that has \a pixel units of the surface to a pixel.
     Color colorAt(uint32_t triangle, double u, double v, double pixel = 0.0) const;
+    /// Whether there is nothing there after all, its picture being cut out.
+    bool cutAt(uint32_t triangle, double u, double v, double pixel = 0.0) const;
 
 private:
     struct Node
@@ -208,6 +223,7 @@ private:
         uint32_t count = 0;
         uint32_t right = 0;
     };
+    Color textureAt(uint32_t triangle, double u, double v, double pixel, float& alpha) const;
     uint32_t build(uint32_t from, uint32_t to);
     void refit(uint32_t part);
     void place(const Item& item, const ItemPose& pose, Vec3* out) const;
@@ -286,9 +302,49 @@ struct SurfaceDab
     float angle = 0.0f;
 };
 
+/// A stroke's dabs. Copies share them until one is changed, so that a painting
+/// of many strokes can be kept as it was at a moment for next to nothing.
+class SurfaceDabs
+{
+public:
+    SurfaceDabs() = default;
+    SurfaceDabs(std::vector<SurfaceDab> dabs)
+        : _held(std::make_shared<std::vector<SurfaceDab>>(std::move(dabs)))
+    {}
+
+    operator const std::vector<SurfaceDab>&() const { return all(); }
+    const std::vector<SurfaceDab>& all() const
+    {
+        static const std::vector<SurfaceDab> none;
+        return _held ? *_held : none;
+    }
+    size_t size() const { return all().size(); }
+    bool empty() const { return all().empty(); }
+    const SurfaceDab& operator[](size_t i) const { return (*_held)[i]; }
+    const SurfaceDab* data() const { return all().data(); }
+    const SurfaceDab& front() const { return _held->front(); }
+    const SurfaceDab& back() const { return _held->back(); }
+    auto begin() const { return all().begin(); }
+    auto end() const { return all().end(); }
+
+    /// To change: a copy of them when others have them too.
+    std::vector<SurfaceDab>& own()
+    {
+        if (!_held)
+            _held = std::make_shared<std::vector<SurfaceDab>>();
+        else if (_held.use_count() > 1)
+            _held = std::make_shared<std::vector<SurfaceDab>>(*_held);
+        return *_held;
+    }
+    void push_back(const SurfaceDab& dab) { own().push_back(dab); }
+
+private:
+    std::shared_ptr<std::vector<SurfaceDab>> _held;
+};
+
 struct SurfaceStroke
 {
-    std::vector<SurfaceDab> dabs;
+    SurfaceDabs dabs;
     Color color;
     float opacity = 1.0f;
     uint32_t part = 0;
@@ -324,6 +380,13 @@ struct PaintOptions
     int within = -1;
     /// Nothing farther than this is painted on.
     double farthest = 1e6;
+    /// Paint this far above the surface, as on a skin over it, and so past
+    /// its outline too; 0 for on it.
+    double above = 0.0;
+    /// Paint on a level facing the camera, this far ahead of it, by a
+    /// triangle the paint then goes with; 0 for on the model.
+    double air = 0.0;
+    uint32_t airBy = 0;
     /// How far off the surface the stroke starts and ends.
     double liftStart = 0.0;
     double liftEnd = 0.0;
@@ -342,6 +405,16 @@ struct PaintOptions
 /// a stroke is worked out again as the camera moves.
 std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const std::vector<fla::BrushSample>& pen,
     const fla::BrushSettings& brush, const PaintOptions& options);
+
+/// Where a ray from the camera meets the skin \a above the surface, on
+/// \a part alone when it is not negative; or with none, where it comes
+/// nearest to the surface. Not found when that is not ahead.
+Hit meetsAbove(const Model& model, const Camera& view, const Vec3& ray, double above, int part = -1);
+
+/// The dabs that say something: a stroke is drawn as the brush swept from each
+/// to the next, so those along a straight, even run are left out. Some stay
+/// all the same, as what hides a stroke is asked at each.
+std::vector<SurfaceDab> thinned(const Model& model, const std::vector<SurfaceDab>& dabs);
 
 /// A filled vector shape in the picture: polygons that all wind one way,
 /// whose union is painted.
@@ -381,6 +454,9 @@ struct RenderStats
 /// The model's depths as \a camera sees them, 1 / depth for each pixel and 0
 /// where there is nothing.
 std::vector<float> depthBuffer(const Model& model, const Camera& camera);
+/// Which triangle is seen on each pixel, its number and one, or 0 for none,
+/// and those depths.
+std::vector<uint32_t> facesSeen(const Model& model, const Camera& camera, std::vector<float>& depths);
 
 /// The model's objects in the order to draw their paint for an eye at
 /// \a eye: by their farthest points, the farthest first, but two that run

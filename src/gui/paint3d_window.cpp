@@ -1,6 +1,7 @@
 #include "paint3d_window.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
 #include <QComboBox>
@@ -29,11 +30,15 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
 
     _paint = act("Paint", Qt::Key_B, "Paint on the model", [this] { setTool(Paint3DCanvas::Tool::Paint); });
     _erase = act("Erase", Qt::Key_E, "Rub out the strokes on top", [this] { setTool(Paint3DCanvas::Tool::Erase); });
+    _strokes = act("Strokes", Qt::Key_Q, "Pick strokes that are painted already, to bend, move, recolor or delete them",
+        [this] { setTool(Paint3DCanvas::Tool::Strokes); });
     _place = act("Place", Qt::Key_M,
         "Lay out the scene: pick its models, move, turn, resize and copy them, and add shapes", [this] { setTool(Paint3DCanvas::Tool::Place); });
     _place->setCheckable(true);
     _paint->setCheckable(true);
     _erase->setCheckable(true);
+    _strokes->setCheckable(true);
+    _bar->widgetForAction(_strokes)->setObjectName("paint3DStrokes");
     _bar->widgetForAction(_place)->setObjectName("paint3DPlace");
     _bar->widgetForAction(_paint)->setObjectName("paint3DPaint");
     _bar->widgetForAction(_erase)->setObjectName("paint3DErase");
@@ -56,7 +61,12 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     _color->setObjectName("paint3DColor");
     _color->setToolTip("Color. Ctrl-click in the picture takes the color there.");
     connect(_color, &QToolButton::clicked, this, [this] { chooseColor(); });
-    _bar->addWidget(_color);
+    _alsoForStrokes.push_back(_bar->addWidget(_color));
+    QAction* recolor = act("Recolor", Qt::Key_I, "Give the strokes picked the color and opacity of the brush", [this] { _canvas->recolorChosen(); });
+    _bar->widgetForAction(recolor)->setObjectName("paint3DRecolor");
+    QAction* remove = act("Delete", Qt::Key_Backspace, "Take the strokes picked away", [this] { _canvas->eraseChosen(); });
+    _bar->widgetForAction(remove)->setObjectName("paint3DDeleteStrokes");
+    _forStrokes = {recolor, remove};
     _modelColor = check("Model color", "Give each stroke the model's own color where it begins, from its material or texture (T)", false,
         [this](bool on) {
             _canvas->brush.modelColor = on;
@@ -69,28 +79,75 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     });
     slider("Opacity", "How much of what is under it a stroke covers", 5, 100, 100,
         [this](int v) { _canvas->brush.opacity = static_cast<float>(v) / 100.0f; });
+    for (const qsizetype back : {2, 1})
+        _alsoForStrokes.push_back(_bar->actions()[_bar->actions().size() - back]);
+    auto* on = new QComboBox;
+    on->setObjectName("paint3DOn");
+    on->addItems({"On surface", "Above surface", "In the air"});
+    on->setToolTip("Where strokes go: on the model, some way above it and past its outline, such as leaves and fur, or on a level facing you, "
+                   "as far off as the model is where the stroke begins (A)");
+    on->setFocusPolicy(Qt::NoFocus);
+    connect(on, &QComboBox::currentIndexChanged, this, [this](int index) {
+        _canvas->brush.on = static_cast<painted3d::HandBrush::On>(index);
+        refresh();
+    });
+    _bar->addWidget(on);
+    slider("Height", "How far above the surface, against the width of the brush", 10, 1000, 100,
+        [this](int v) { _canvas->brush.height = v / 100.0; });
+    for (const qsizetype back : {2, 1})
+        _heights.push_back(_bar->actions()[_bar->actions().size() - back]);
     check("One object", "Keep each stroke to the object it begins on", true,
         [this](bool on) { _canvas->brush.keepToObject = on; });
     for (qsizetype i = brushesFrom; i < _bar->actions().size(); ++i)
         _brushes.push_back(_bar->actions()[i]);
-    _guide = check("Guide", "Show the unpainted model under the paint (G)", true, [this](bool on) {
+    _show = new QToolButton;
+    _show->setObjectName("paint3DShow");
+    _show->setText("Show");
+    _show->setToolTip("What to see beside the paint");
+    _show->setPopupMode(QToolButton::InstantPopup);
+    _show->setFocusPolicy(Qt::NoFocus);
+    auto* shown = new QMenu(_show);
+    shown->setToolTipsVisible(true);
+    const auto view = [&](const char* name, const QString& text, const QKeySequence& key, const QString& tip, bool on,
+                          const std::function<void(bool)>& run) {
+        QAction* action = shown->addAction(text);
+        action->setObjectName(name);
+        action->setShortcut(key);
+        action->setToolTip(tip);
+        action->setCheckable(true);
+        action->setChecked(on);
+        connect(action, &QAction::toggled, this, run);
+        // On the window as well, or the key only works with the menu open.
+        addAction(action);
+        return action;
+    };
+    _guide = view("paint3DGuide", "Guide", Qt::Key_G, "The unpainted model under the paint", true, [this](bool on) {
         _canvas->guide = on;
         _canvas->update();
     });
-    _materials = check("Materials", "Show the model in its own colors and textures (Shift+G)", false, [this](bool on) {
-        _canvas->materials = on;
-        if (on)
-            _guide->setChecked(true);
-        _canvas->update();
-    });
-    _materials->setObjectName("paint3DMaterials");
-    auto* wire = check("Wireframe", "Show the edges of the model's triangles (Shift+W)", false, [this](bool on) {
+    _materials = view("paint3DMaterials", "Materials", QKeySequence(Qt::SHIFT | Qt::Key_G), "The model in its own colors and textures", false,
+        [this](bool on) {
+            _canvas->materials = on;
+            if (on)
+                _guide->setChecked(true);
+            _canvas->update();
+        });
+    view("paint3DWire", "Wireframe", QKeySequence(Qt::SHIFT | Qt::Key_W), "The edges of the model's triangles", false, [this](bool on) {
         _canvas->wire = on;
         _canvas->update();
     });
-    wire->setObjectName("paint3DWire");
-    _spin = check("Spin", "Turn the model round (Space)", false, [this](bool on) { _canvas->setSpinning(on); });
-    _brushes.push_back(_bar->actions().back());
+    _bare = view("paint3DBare", "Bare Spots", Qt::Key_O, "Mark what the camera will see unpainted anywhere in the shot. Turn it off and on to look again", false,
+        [this](bool on) {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            _canvas->showBare(on);
+            QApplication::restoreOverrideCursor();
+            if (!on)
+                statusBar()->clearMessage();
+        });
+    shown->addSeparator();
+    _spin = view("paint3DSpin", "Turn Round", Qt::Key_Space, "Keep turning the view round the model", false, [this](bool on) { _canvas->setSpinning(on); });
+    _show->setMenu(shown);
+    _bar->addWidget(_show);
 
     const auto key = [&](const QKeySequence& sequence, const std::function<void()>& run) {
         auto* action = new QAction(this);
@@ -98,13 +155,16 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
         connect(action, &QAction::triggered, this, run);
         addAction(action);
     };
-    key(Qt::Key_BracketLeft, [this] { _size->setValue(static_cast<int>(_size->value() / 1.2)); });
-    key(Qt::Key_BracketRight, [this] { _size->setValue(static_cast<int>(std::ceil(_size->value() * 1.2))); });
-    key(Qt::Key_G, [this] { _guide->toggle(); });
-    key(QKeySequence(Qt::SHIFT | Qt::Key_G), [this] { _materials->toggle(); });
-    key(QKeySequence(Qt::SHIFT | Qt::Key_W), [wire] { wire->toggle(); });
+    const auto resize = [this](double by) {
+        if (_canvas->tool() == Paint3DCanvas::Tool::Strokes)
+            _canvas->thickenChosen(by);
+        else
+            _size->setValue(static_cast<int>(by < 1.0 ? _size->value() * by : std::ceil(_size->value() * by)));
+    };
+    key(Qt::Key_BracketLeft, [resize] { resize(1.0 / 1.2); });
+    key(Qt::Key_BracketRight, [resize] { resize(1.2); });
+    key(Qt::Key_A, [on] { on->setCurrentIndex((on->currentIndex() + 1) % on->count()); });
     key(Qt::Key_T, [this] { _modelColor->toggle(); });
-    key(Qt::Key_Space, [this] { _spin->toggle(); });
     key(Qt::Key_F, [this] {
         if (_canvas->tool() == Paint3DCanvas::Tool::Place && !_canvas->picked().empty())
             _canvas->focusOnPicked();
@@ -166,7 +226,7 @@ void Paint3DWindow::setLayout3D(Layout layout)
     using Handles = Paint3DCanvas::Handles;
     QAction* before = nullptr;
     for (QAction* action : _bar->actions())
-        if (_bar->widgetForAction(action) == _guide)
+        if (_bar->widgetForAction(action) == _show)
             before = action;
     const auto button = [&](const char* name, QAction* action) {
         _bar->widgetForAction(action)->setObjectName(name);
@@ -420,6 +480,8 @@ void Paint3DWindow::refresh()
     }
     _hint->setText(sharing > 0 ? QString(sharing == 1 ? "Shares its paint with 1 other: painting one paints both. U gives it paint of its own"
                                                       : "Shares its paint with %1 others: painting one paints all. U gives it paint of its own").arg(sharing)
+            : _canvas->tool() == Paint3DCanvas::Tool::Strokes
+            ? "Click picks a stroke, Shift-click one more, or drag a frame around some. Drag a stroke to bend it, Shift-drag to move those picked. [ and ] thin and thicken"
             : stamping ? "Click to put a copy there, or drag for a row of them; Area strews them over a circle. Esc goes back to placing"
             : placing
             ? _canvas->shaping()
@@ -430,8 +492,19 @@ void Paint3DWindow::refresh()
     _place->setVisible(static_cast<bool>(_canvas->placed));
     for (QAction* action : _placing)
         action->setVisible(placing && _canvas->placed);
+    const bool choosing = _canvas->tool() == Paint3DCanvas::Tool::Strokes;
     for (QAction* action : _brushes)
+        action->setVisible(!placing && !choosing);
+    for (QAction* action : _heights)
+        action->setVisible(!placing && !choosing && _canvas->brush.on == painted3d::HandBrush::On::Above);
+    for (QAction* action : _alsoForStrokes)
         action->setVisible(!placing);
+    for (QAction* action : _forStrokes)
+    {
+        action->setVisible(choosing);
+        action->setEnabled(choosing && !_canvas->chosen().empty());
+    }
+    _strokes->setChecked(choosing);
     for (QAction* action : _notStamping)
         action->setVisible(placing && !stamping && _canvas->placed);
     // Keys that aren't shown on the bar would work all the same.
@@ -460,6 +533,7 @@ void Paint3DWindow::refresh()
     swatch.fill(QColor::fromRgbF(c.r, c.g, c.b));
     _color->setIcon(swatch);
     _color->setIconSize(swatch.size());
+    _bare->setVisible(static_cast<bool>(_canvas->findBare));
     refreshModels();
     if (refreshed)
         refreshed();
@@ -500,7 +574,7 @@ QCheckBox* Paint3DWindow::check(const QString& text, const QString& tip, bool on
 
 void Paint3DWindow::setTool(Paint3DCanvas::Tool tool)
 {
-    if (tool == Paint3DCanvas::Tool::Place || tool == Paint3DCanvas::Tool::Stamp)
+    if (tool != Paint3DCanvas::Tool::Paint && tool != Paint3DCanvas::Tool::Erase)
         _spin->setChecked(false);
     _canvas->setTool(tool);
     refresh();
@@ -513,6 +587,8 @@ void Paint3DWindow::chooseColor()
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     connect(dialog, &QColorDialog::colorSelected, this, [this](const QColor& chosen) {
         _canvas->brush.color = {chosen.redF(), chosen.greenF(), chosen.blueF()};
+        if (_canvas->tool() == Paint3DCanvas::Tool::Strokes)
+            _canvas->recolorChosen();
         refresh();
     });
     dialog->open();

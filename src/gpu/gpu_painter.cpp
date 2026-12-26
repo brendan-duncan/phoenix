@@ -475,8 +475,11 @@ struct GpuPainter::State
         uint32_t first = 0;
         uint32_t count = 0;
         wgpu::BindGroup group;
+        bool cut = false;
     };
-    wgpu::RenderPipeline look;
+    wgpu::RenderPipeline look, cutDepth;
+    /// Whether some of the model's pictures are cut out.
+    bool cut = false;
     wgpu::Buffer lookCorners;
     std::vector<LookRun> runs;
     uint64_t lookSeen = 0;
@@ -621,6 +624,7 @@ void GpuPainter::State::load()
                 points.push_back(static_cast<float>(v));
     cornerCount = static_cast<uint32_t>(points.size() / 3);
     poseSeen = model->moved();
+    cut = std::any_of(model->materials.begin(), model->materials.end(), [](const Material& material) { return material.cutoff > 0.0f; });
     countOf.assign(model->parts.size(), 0);
     restOf.assign(model->parts.size(), 0);
 
@@ -848,7 +852,7 @@ void GpuPainter::State::writeDabs(const std::vector<SurfaceStroke>& painted, siz
             const std::vector<Vec3>& points = atRest ? model->atRest() : model->positions;
             if (atRest)
                 dabsOnCopy(*model, stroke, held[i].part, copied);
-            const std::vector<SurfaceDab>& own = atRest ? copied : stroke.dabs;
+            const std::vector<SurfaceDab>& own = atRest ? copied : stroke.dabs.all();
             for (size_t k = 0; k < own.size(); ++k)
             {
                 const SurfaceDab& dab = own[k];
@@ -1448,7 +1452,31 @@ void GpuPainter::State::makeLook()
     descriptor.primitive.cullMode = wgpu::CullMode::Back;
     descriptor.multisample.count = 4;
     descriptor.fragment = &fragment;
+    // One layout, so that what is bound does for both.
+    wgpu::BindGroupLayoutEntry shared[3];
+    shared[0].binding = 0;
+    shared[0].visibility = wgpu::ShaderStage::Vertex | wgpu::ShaderStage::Fragment;
+    shared[0].buffer.type = wgpu::BufferBindingType::Uniform;
+    shared[1].binding = 8;
+    shared[1].visibility = wgpu::ShaderStage::Fragment;
+    shared[1].texture.sampleType = wgpu::TextureSampleType::Float;
+    shared[2].binding = 9;
+    shared[2].visibility = wgpu::ShaderStage::Fragment;
+    shared[2].sampler.type = wgpu::SamplerBindingType::Filtering;
+    wgpu::BindGroupLayoutDescriptor sharedDescriptor;
+    sharedDescriptor.entryCount = 3;
+    sharedDescriptor.entries = shared;
+    const wgpu::BindGroupLayout sharedLayout = device.CreateBindGroupLayout(&sharedDescriptor);
+    wgpu::PipelineLayoutDescriptor layoutDescriptor;
+    layoutDescriptor.bindGroupLayoutCount = 1;
+    layoutDescriptor.bindGroupLayouts = &sharedLayout;
+    descriptor.layout = device.CreatePipelineLayout(&layoutDescriptor);
     look = device.CreateRenderPipeline(&descriptor);
+    fragment.entryPoint = "cutFragment";
+    fragment.targetCount = 0;
+    fragment.targets = nullptr;
+    descriptor.multisample.count = 1;
+    cutDepth = device.CreateRenderPipeline(&descriptor);
 
     std::vector<wgpu::TextureView> pictures;
     for (const auto& image : model->images)
@@ -1474,7 +1502,7 @@ void GpuPainter::State::makeLook()
         entries[2].binding = 9;
         entries[2].sampler = device.CreateSampler(&sampler);
         wgpu::BindGroupDescriptor group;
-        group.layout = look.GetBindGroupLayout(0);
+        group.layout = sharedLayout;
         group.entryCount = 3;
         group.entries = entries;
         return device.CreateBindGroup(&group);
@@ -1488,11 +1516,11 @@ void GpuPainter::State::makeLook()
         const Material& material = model->materials[which];
         // Colors are the corners'; only the pictures part the runs.
         if (!last || (&material != last && (material.image != last->image || (material.image >= 0
-                && (material.across != last->across || material.down != last->down)))))
+                && (material.across != last->across || material.down != last->down)) || (material.cutoff > 0.0f) != (last->cutoff > 0.0f))))
         {
             if (!groups[which])
                 groups[which] = bound(material);
-            runs.push_back({i * 3, 0, groups[which]});
+            runs.push_back({i * 3, 0, groups[which], material.cutoff > 0.0f && material.image >= 0});
         }
         last = &material;
         runs.back().count += 3;
@@ -1534,7 +1562,7 @@ void GpuPainter::State::writeLook()
                     if (!model->spots.empty())
                         std::copy_n(model->spots.begin() + static_cast<std::ptrdiff_t>(points[i]) * 2, 2, corner.spot);
                     const uint32_t tint = model->tints.empty() ? UINT32_MAX : model->tints[points[i]];
-                    corner.color = 0xff000000u;
+                    corner.color = static_cast<uint32_t>(model->materials[one.material].cutoff * 255.0f + 0.5f) << 24;
                     const float shares[3] = {color.r, color.g, color.b};
                     for (int c = 0; c < 3; ++c)
                         corner.color |= static_cast<uint32_t>(std::clamp(shares[c], 0.0f, 1.0f) * static_cast<float>(tint >> (c * 8) & 255) + 0.5f)
@@ -1689,7 +1717,7 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     }
 #endif
     const bool materials = view.guide == Guide::Materials;
-    if (materials)
+    if (materials || s.cut)
     {
         if (!s.look)
             s.makeLook();
@@ -1762,7 +1790,23 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         pass.SetPipeline(s.depth);
         pass.SetBindGroup(0, s.depthGroup);
         pass.SetVertexBuffer(0, s.corners);
-        pass.Draw(s.cornerCount);
+        if (!s.cut)
+            pass.Draw(s.cornerCount);
+        for (const State::LookRun& run : s.runs)
+            if (s.cut && !run.cut)
+                pass.Draw(run.count, 1, run.first);
+        if (s.cut)
+        {
+            pass.SetPipeline(s.cutDepth);
+            pass.SetVertexBuffer(1, s.lookCorners);
+        }
+        for (const State::LookRun& run : s.runs)
+        {
+            if (!s.cut || !run.cut)
+                continue;
+            pass.SetBindGroup(0, run.group);
+            pass.Draw(run.count, 1, run.first);
+        }
         pass.End();
     }
     wgpu::RenderPassColorAttachment color;

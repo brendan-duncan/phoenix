@@ -6,6 +6,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 
 namespace painted3d {
@@ -16,6 +17,8 @@ constexpr double kPi = 3.14159265358979323846;
 constexpr char kMark[8] = {'P', 'A', 'I', 'N', 'T', '3', 'D', '1'};
 constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '3'};
 constexpr char kCopiesMark = '4';
+/// As that one, and says how solid a picture has to be to be there.
+constexpr char kCutMark = '5';
 
 Vec3 rayAt(const Camera& camera, double x, double y)
 {
@@ -313,7 +316,21 @@ std::vector<SurfaceStroke>& Painting::own()
 bool Painting::begin(const Camera& view, const HandBrush& brush, const fla::BrushSample& sample)
 {
     finish();
-    _touched = _model->raycast(view.eye, rayAt(view, sample.x, sample.y), view.nearest, 1e6, -1, true);
+    const Vec3 ray = rayAt(view, sample.x, sample.y);
+    _touched = _model->raycast(view.eye, ray, view.nearest, 1e6, -1, true);
+    if (brush.on == HandBrush::On::Air && !_touched.found)
+    {
+        _touched = meetsAbove(*_model, view, ray, 0.0);
+        // The nearest may be behind the eye.
+        _touched.distance = std::max(_touched.distance, view.nearest * 2.0);
+    }
+    else if (brush.on == HandBrush::On::Above && !_touched.found)
+    {
+        // As high as it is where the model comes nearest.
+        const Hit near = meetsAbove(*_model, view, ray, 0.0);
+        if (near.found)
+            _touched = meetsAbove(*_model, view, ray, brush.height * brush.size * near.distance * std::tan(view.fov * kPi / 360.0) / (view.height * 0.5));
+    }
     if (!_touched.found)
         return false;
     _painting = true;
@@ -387,8 +404,8 @@ std::vector<SurfaceStroke> whereKept(const Model& model, std::vector<SurfaceStro
     std::vector<SurfaceStroke> out;
     for (SurfaceStroke& whole : made)
     {
-        const std::vector<SurfaceDab> dabs = std::move(whole.dabs);
-        whole.dabs.clear();
+        const SurfaceDabs dabs = std::move(whole.dabs);
+        whole.dabs = {};
         size_t last = SIZE_MAX;
         for (SurfaceDab dab : dabs)
         {
@@ -434,10 +451,19 @@ void Painting::repaint()
     options.overshoot = 0.4 * wide;
     options.jump = 1.2 * wide;
     options.jumpShare = 0.12;
+    if (_brush.on == HandBrush::On::Above)
+    {
+        options.above = std::max(_brush.height, 0.01) * wide;
+    }
+    else if (_brush.on == HandBrush::On::Air)
+    {
+        options.air = _touched.distance;
+        options.airBy = _touched.triangle;
+    }
     if (_brush.kind == HandBrush::Kind::Tuft)
     {
         tip.taperEnd = 80.0;
-        options.liftEnd = 1.5 * wide;
+        options.liftEnd = _brush.on == HandBrush::On::Air ? 0.0 : 1.5 * wide;
     }
     std::vector<SurfaceStroke> made = paint(*_model, _view, _pen, tip, options);
     if (_model->hasCopies())
@@ -446,12 +472,19 @@ void Painting::repaint()
     strokes.resize(_start);
     for (SurfaceStroke& stroke : made)
     {
+        stroke.dabs = thinned(*_model, stroke.dabs);
         stroke.color = _brush.color;
         stroke.opacity = _brush.opacity;
         // By its number, so that its streaks stay as it is drawn.
         stroke.seed = static_cast<uint32_t>(strokes.size()) * 2654435761u + 1u;
         if (_brush.kind == HandBrush::Kind::Bristle)
             stroke.bristles = 5;
+        if (_brush.on != HandBrush::On::Surface)
+        {
+            // Seen from all round, as there is nothing it lies on.
+            stroke.standing = true;
+            stroke.facing = 1.0f;
+        }
         if (_brush.kind == HandBrush::Kind::Tuft)
         {
             stroke.standing = true;
@@ -494,6 +527,52 @@ bool Painting::finishErase()
     _rubbed.clear();
     did(std::move(step));
     return true;
+}
+
+size_t Painting::eraseAll(std::vector<size_t> which)
+{
+    finish();
+    if (which.empty())
+        return _strokes->size();
+    std::vector<SurfaceStroke>& strokes = own();
+    size_t first = strokes.size();
+    for (const size_t i : which)
+    {
+        strokes[i].hidden = true;
+        first = std::min(first, i);
+    }
+    Step step;
+    step.erased = std::move(which);
+    did(std::move(step));
+    return first;
+}
+
+size_t Painting::replace(std::vector<std::pair<size_t, SurfaceStroke>> with)
+{
+    finish();
+    if (with.empty())
+        return _strokes->size();
+    Step step;
+    step.replaced = std::move(with);
+    const size_t first = swap(step);
+    did(std::move(step));
+    return first;
+}
+
+/// Has the strokes of a step change places with those there are, and gives
+/// the first of them.
+size_t Painting::swap(Step& step)
+{
+    size_t first = _strokes->size();
+    if (step.replaced.empty())
+        return first;
+    std::vector<SurfaceStroke>& strokes = own();
+    for (auto& [i, stroke] : step.replaced)
+    {
+        std::swap(strokes[i], stroke);
+        first = std::min(first, i);
+    }
+    return first;
 }
 
 bool Painting::colorAt(const Camera& view, double x, double y, Color& color) const
@@ -547,10 +626,10 @@ void Painting::takeOut(Step& step)
         if (std::any_of(stroke.dabs.begin(), stroke.dabs.end(), lost))
         {
             step.cut.emplace_back(kept, stroke);
-            std::erase_if(stroke.dabs, lost);
+            std::erase_if(stroke.dabs.own(), lost);
         }
         stroke.part = static_cast<uint32_t>(part);
-        for (SurfaceDab& dab : stroke.dabs)
+        for (SurfaceDab& dab : stroke.dabs.own())
             dab.triangle = static_cast<uint32_t>(Gone::after(gone.triangles, dab.triangle));
         if (kept != i)
             strokes[kept] = std::move(stroke);
@@ -568,7 +647,7 @@ void Painting::putBack(Step& step)
     for (SurfaceStroke& stroke : strokes)
     {
         stroke.part = Gone::before(gone.parts, stroke.part);
-        for (SurfaceDab& dab : stroke.dabs)
+        for (SurfaceDab& dab : stroke.dabs.own())
             dab.triangle = Gone::before(gone.triangles, dab.triangle);
     }
     for (auto& [i, stroke] : step.cut)
@@ -621,6 +700,7 @@ size_t Painting::undo()
         strokes[i].hidden = false;
         first = std::min(first, i);
     }
+    first = std::min(first, swap(step));
     return step.gone.parts.empty() ? first : 0;
 }
 
@@ -639,8 +719,153 @@ size_t Painting::redo()
         strokes[i].hidden = true;
         first = std::min(first, i);
     }
+    first = std::min(first, swap(step));
     takeOut(step);
     return step.gone.parts.empty() ? first : 0;
+}
+
+// Strokes already painted ---------------------------------------------------
+
+namespace {
+
+/// A stroke's dabs as they lie on a part, which is its own or a copy's.
+std::vector<SurfaceDab> dabsOn(const Model& model, const SurfaceStroke& stroke, uint32_t part)
+{
+    std::vector<SurfaceDab> dabs = stroke.dabs;
+    if (part != stroke.part)
+        dabsOnCopy(model, stroke, part, dabs);
+    return dabs;
+}
+
+struct Looking
+{
+    explicit Looking(const Camera& view)
+        : view(view)
+        , axes(cameraAxes(view))
+        , focal(view.height * 0.5 / std::tan(view.fov * kPi / 360.0))
+    {}
+    /// Where a point is seen, and how far ahead it is.
+    fla::Point seen(const Vec3& p, double& depth) const
+    {
+        const Vec3 d = p - view.eye;
+        depth = dot(d, axes.forward);
+        const double scale = depth > 0.0 ? focal / depth : 0.0;
+        return {view.width * 0.5 + dot(d, axes.right) * scale, view.height * 0.5 + dot(d, axes.down) * scale};
+    }
+
+    const Camera& view;
+    CameraAxes axes;
+    double focal;
+};
+
+/// The way a dab's tip is turned on its triangle.
+Vec3 tipOf(const Model& model, const SurfaceDab& dab)
+{
+    const Triangle& t = model.triangles[dab.triangle];
+    const Vec3 along = normalized(model.positions[t.b] - model.positions[t.a]);
+    return along * std::cos(dab.angle) + cross(model.normal(dab.triangle), along) * std::sin(dab.angle);
+}
+
+} // namespace
+
+std::vector<fla::Point> seenAlong(const Model& model, const Camera& view, const SurfaceStroke& stroke, uint32_t part)
+{
+    const Looking looking(view);
+    std::vector<fla::Point> points;
+    for (const SurfaceDab& dab : dabsOn(model, stroke, part))
+    {
+        double depth = 0.0;
+        const fla::Point at = looking.seen(model.at(dab), depth);
+        if (depth > view.nearest)
+            points.push_back(at);
+    }
+    return points;
+}
+
+SurfaceStroke pulled(const Model& model, const Camera& view, const SurfaceStroke& stroke, uint32_t part, double x, double y,
+    double right, double down, double reach)
+{
+    std::vector<SurfaceDab> dabs = dabsOn(model, stroke, part);
+    const Looking looking(view);
+    std::vector<fla::Point> seen(dabs.size());
+    std::vector<double> depths(dabs.size());
+    size_t held = 0;
+    double nearest = 1e300;
+    for (size_t i = 0; i < dabs.size(); ++i)
+    {
+        seen[i] = looking.seen(model.at(dabs[i]), depths[i]);
+        const double off = std::hypot(seen[i].x - x, seen[i].y - y);
+        if (depths[i] > view.nearest && off < nearest)
+        {
+            nearest = off;
+            held = i;
+        }
+    }
+    if (nearest == 1e300)
+        return stroke;
+    // How far each is from the one held, by way of the stroke.
+    std::vector<double> away(dabs.size(), 0.0);
+    const auto step = [&](size_t a, size_t b) { return std::hypot(seen[a].x - seen[b].x, seen[a].y - seen[b].y); };
+    for (size_t i = held + 1; i < dabs.size(); ++i)
+        away[i] = away[i - 1] + step(i, i - 1);
+    for (size_t i = held; i-- > 0;)
+        away[i] = away[i + 1] + step(i, i + 1);
+    for (size_t i = 0; i < dabs.size(); ++i)
+    {
+        const double t = reach > 0.0 ? std::max(1.0 - away[i] / reach, 0.0) : 1.0;
+        const double share = t * t * (3.0 - 2.0 * t);
+        if (share <= 0.0 || depths[i] <= view.nearest)
+            continue;
+        SurfaceDab& dab = dabs[i];
+        const Vec3 ray = rayAt(view, seen[i].x + right * share, seen[i].y + down * share);
+        if (stroke.standing)
+        {
+            model.anchor(dab, dab.triangle, view.eye + ray * depths[i]);
+            continue;
+        }
+        const Vec3 tip = tipOf(model, dab);
+        const double before = std::max(model.stretch(dab.triangle), 1e-6);
+        const Hit hit = model.raycast(view.eye, ray, view.nearest, 1e6, static_cast<int>(model.triangles[dab.triangle].part), true);
+        if (hit.found)
+        {
+            dab.triangle = hit.triangle;
+            dab.u = static_cast<float>(hit.u);
+            dab.v = static_cast<float>(hit.v);
+        }
+        else
+        {
+            // Past the edge, on across the plane it is on.
+            const Vec3 normal = model.normal(dab.triangle);
+            const double fall = dot(ray, normal);
+            const double far = fall < 0.0 ? dot(model.at(dab) - view.eye, normal) / fall : 0.0;
+            if (!(far > depths[i] * 0.5) || !(far < depths[i] * 2.0))
+                continue;
+            const float lift = dab.lift;
+            model.anchor(dab, dab.triangle, view.eye + ray * far);
+            dab.lift = lift;
+        }
+        const Triangle& onto = model.triangles[dab.triangle];
+        const Vec3 along = normalized(model.positions[onto.b] - model.positions[onto.a]);
+        dab.angle = static_cast<float>(std::atan2(dot(tip, cross(model.normal(dab.triangle), along)), dot(tip, along)));
+        const float stretch = static_cast<float>(before / std::max(model.stretch(dab.triangle), 1e-6));
+        dab.width *= stretch;
+        dab.height *= stretch;
+        dab.lift *= stretch;
+    }
+    SurfaceStroke out = stroke;
+    if (part != stroke.part)
+    {
+        if (dabs.size() != stroke.dabs.size())
+            // It goes on to what the copy has none of; that stays.
+            return stroke;
+        for (SurfaceDab& dab : dabs)
+        {
+            const uint32_t on = model.triangles[dab.triangle].part;
+            dab.triangle = dab.triangle - model.parts[on].firstTriangle + model.parts[on - part + stroke.part].firstTriangle;
+        }
+    }
+    out.dabs = std::move(dabs);
+    return out;
 }
 
 // Files --------------------------------------------------------------------
@@ -704,18 +929,19 @@ bool decodePainting(std::string_view bytes, const Model& model, std::vector<Surf
         stroke.facing = reader.take<float>();
         stroke.standing = reader.take<uint32_t>() != 0;
         const uint32_t dabs = reader.take<uint32_t>();
+        std::vector<SurfaceDab> taken;
         bool sound = reader.good && dabs > 0 && dabs <= (bytes.size() - reader.at) / sizeof(SurfaceDab) && bristles <= 15;
         for (const float v : {stroke.color.r, stroke.color.g, stroke.color.b, stroke.opacity, stroke.grain, stroke.haze, stroke.facing})
             sound = sound && std::isfinite(v);
         if (sound)
-            stroke.dabs.reserve(dabs);
+            taken.reserve(dabs);
         for (uint32_t k = 0; sound && k < dabs; ++k)
         {
             const SurfaceDab dab = reader.take<SurfaceDab>();
             sound = dab.triangle < model.triangles.size();
             for (const float v : {dab.u, dab.v, dab.lift, dab.width, dab.height, dab.angle})
                 sound = sound && std::isfinite(v);
-            stroke.dabs.push_back(dab);
+            taken.push_back(dab);
         }
         if (!sound)
         {
@@ -723,6 +949,7 @@ bool decodePainting(std::string_view bytes, const Model& model, std::vector<Surf
             break;
         }
         stroke.bristles = static_cast<int>(bristles);
+        stroke.dabs = std::move(taken);
         stroke.part = model.triangles[stroke.dabs.front().triangle].part;
         read.push_back(std::move(stroke));
     }
@@ -771,8 +998,10 @@ std::string encodeModel(const Model& model, const std::vector<std::string>* name
         }
     }
     std::string out(kModelMark, sizeof(kModelMark));
-    if (model.hasCopies())
-        out.back() = kCopiesMark;
+    const bool cut = std::any_of(model.materials.begin(), model.materials.end(), [](const Material& material) { return material.cutoff > 0.0f; });
+    const bool alike = cut || model.hasCopies();
+    if (alike)
+        out.back() = cut ? kCutMark : kCopiesMark;
     const auto name = [&out](const std::string& text) {
         put(out, static_cast<uint32_t>(text.size()));
         out += text;
@@ -830,7 +1059,7 @@ std::string encodeModel(const Model& model, const std::vector<std::string>* name
             put(out, v);
         put(out, static_cast<int32_t>(home.clip));
         put(out, static_cast<uint32_t>((home.shown ? 1 : 0) | (home.loop ? 2 : 0) | (item.rig && whole ? 4 : 0)));
-        if (model.hasCopies())
+        if (alike)
             put(out, item.like);
         if (item.rig && whole)
             putRig(out, *item.rig);
@@ -844,6 +1073,8 @@ std::string encodeModel(const Model& model, const std::vector<std::string>* name
         put(out, material.image);
         put(out, material.across);
         put(out, material.down);
+        if (cut)
+            put(out, material.cutoff);
     }
     const auto onPoints = [&](const auto& values, size_t each) {
         put(out, static_cast<uint32_t>(values.empty() ? 0 : all.points * each));
@@ -934,11 +1165,12 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
         c = reader.take<char>();
     // Version 1 had one item that stood still, and 2 no pictures. Only one
     // with copies that share their paint is 4.
-    const bool copied = mark[7] == kCopiesMark;
+    const bool cut = mark[7] == kCutMark;
+    const bool copied = cut || mark[7] == kCopiesMark;
     const bool pictured = copied || mark[7] == kModelMark[7];
     const bool several = pictured || mark[7] == '2';
     bool sound = reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && (several || mark[7] == '1');
-    if (!sound && reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && mark[7] > kCopiesMark && mark[7] <= '9')
+    if (!sound && reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && mark[7] > kCutMark && mark[7] <= '9')
     {
         error = "This 3D scene was made with a newer version of Phoenix.";
         return false;
@@ -1070,6 +1302,8 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
             material.image = reader.take<int32_t>();
             material.across = reader.take<Wrap>();
             material.down = reader.take<Wrap>();
+            material.cutoff = cut ? reader.take<float>() : 0.0f;
+            sound = sound && material.cutoff >= 0.0f && material.cutoff <= 1.0f;
             sound = sound && material.image >= -1 && material.image < static_cast<int32_t>(files.size()) && material.across <= Wrap::Mirror
                 && material.down <= Wrap::Mirror;
         }

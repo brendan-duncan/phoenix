@@ -1,6 +1,7 @@
 #include "../../src/gui/paint3d_window.h"
 #include "../../src/gpu/gpu_painter.h"
 #include "../../src/gui/scene3d_picture.h"
+#include "../../src/util/png_writer.h"
 #include "village.h"
 
 #include <QAction>
@@ -528,6 +529,106 @@ void timeCopies(bool animated)
     }
 }
 
+/// How many of the bytes of two pictures are off by more than a little, as a
+/// share of those that are painted.
+double unlike(const Picture& a, const Picture& b, int by = 40)
+{
+    size_t off = 0;
+    size_t shown = 1;
+    for (size_t i = 0; i < a.rgba.size() && i < b.rgba.size(); ++i)
+    {
+        off += std::abs(a.rgba[i] - b.rgba[i]) > by;
+        shown += i % 4 == 3 && (a.rgba[i] > 0 || b.rgba[i] > 0);
+    }
+    return a.rgba.size() == b.rgba.size() ? static_cast<double>(off) / shown : 1.0;
+}
+
+/// A wall, and before it a card whose picture is a round leaf with nothing
+/// around it.
+Model leafy()
+{
+    std::vector<uint8_t> rgba;
+    for (int y = 0; y < 64; ++y)
+        for (int x = 0; x < 64; ++x)
+            for (const int v : {60, 160, 50, std::hypot(x - 31.5, y - 31.5) < 24.0 ? 255 : 0})
+                rgba.push_back(static_cast<uint8_t>(v));
+    Model model;
+    model.images.push_back(readImage(png::encodeRgba(64, 64, rgba)));
+    model.materials.push_back({"wall", {0.7f, 0.6f, 0.5f}});
+    model.materials.push_back({"leaf", {1.0f, 1.0f, 1.0f}, 0, Wrap::Clamp, Wrap::Clamp, 0.5f});
+    for (uint32_t part = 0; part < 2; ++part)
+    {
+        const uint32_t base = part * 4;
+        const double half = part ? 1.0 : 3.0;
+        for (const auto& [x, y] : {std::pair(-1, -1), std::pair(1, -1), std::pair(1, 1), std::pair(-1, 1)})
+        {
+            model.positions.push_back({x * half, y * half, part ? 1.0 : 0.0});
+            model.spots.push_back((x + 1) * 0.5f);
+            model.spots.push_back((1 - y) * 0.5f);
+        }
+        model.parts.push_back({part ? "leaf" : "wall", part * 2, 2, {}});
+        model.triangles.push_back({base, base + 1, base + 2, part, part});
+        model.triangles.push_back({base, base + 2, base + 3, part, part});
+    }
+    model.prepare();
+    return model;
+}
+
+/// Checks that the graphics card and the processor draw the same.
+int tryBoth()
+{
+    int failed = 0;
+    std::string error;
+    const Model model = leafy();
+    Orbit orbit;
+    orbit.distance = 7.0;
+    orbit.turn = 12.0;
+    orbit.rise = 8.0;
+    const Camera view = orbit.camera(640, 360);
+    Painting painting(model);
+    HandBrush brush;
+    brush.size = 14.0;
+    for (int i = 0; i < 22; ++i)
+    {
+        brush.color = {static_cast<float>(i) / 22.0f, 0.4f, 0.7f};
+        painting.begin(view, brush, {160.0, 60.0 + i * 11.0});
+        for (int k = 1; k <= 40; ++k)
+            painting.extend({160.0 + k * 8.0, 60.0 + i * 11.0});
+        painting.finish();
+    }
+    // And above the leaf and in the air beside it.
+    for (const HandBrush::On on : {HandBrush::On::Above, HandBrush::On::Air})
+    {
+        brush.on = on;
+        const double y = on == HandBrush::On::Air ? 150.0 : 210.0;
+        painting.begin(view, brush, {300.0, y});
+        for (int k = 1; k <= 60; ++k)
+            painting.extend({300.0 + k * 5.0, y + k});
+        painting.finish();
+    }
+    const auto card = GpuPainter::make(model, painting.strokes(), error);
+    if (!card)
+    {
+        const bool none = error.rfind("No ", 0) == 0;
+        std::printf("%s: nothing is drawn: %s\n", none ? "skipped" : "FAILED", error.c_str());
+        return none ? 0 : 1;
+    }
+    const auto plain = makeCpuPainter(model, painting.strokes());
+    const auto check = [&](const char* what, const RenderSettings& air, const PictureOptions& how, double most) {
+        const Picture a = plain->render(view, air, nullptr, how, error);
+        const Picture b = card->render(view, air, nullptr, how, error);
+        const double off = unlike(a, b);
+        const bool good = !a.rgba.empty() && off < most;
+        failed += !good;
+        std::printf("%s: %s (%.2f%% off) %s\n", good ? "ok" : "FAILED", what, off * 100.0, error.c_str());
+        return std::pair(a, b);
+    };
+    check("a cut out leaf is drawn the same", {}, {false, Guide::Materials}, 0.03);
+    check("and as clay", {}, {false, Guide::Clay}, 0.03);
+    check("and hides as much of the paint", {}, {}, 0.03);
+    return failed;
+}
+
 /// Checks that the graphics card draws copies that share their paint as it
 /// draws copies that each have their own, while they are painted, rubbed out
 /// and moved. With \a animated, on a model that has a clip to play.
@@ -709,7 +810,7 @@ int main(int argc, char** argv)
         int failed = tryOut(studio, tryFolder);
         failed += tryLayingOut(studio, tryFolder);
 #ifdef PHOENIX_GPU
-        failed += tryCopies(false) + tryCopies(true);
+        failed += tryBoth() + tryCopies(false) + tryCopies(true);
 #endif
         return failed ? 1 : 0;
     }

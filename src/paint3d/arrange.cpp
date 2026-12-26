@@ -402,7 +402,7 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
             if (strokes[k].hidden || from < first || from - first >= item.partCount)
                 continue;
             SurfaceStroke stroke = strokes[k];
-            dabsOnCopy(model, strokes[k], item.firstPart + (from - first), stroke.dabs);
+            dabsOnCopy(model, strokes[k], item.firstPart + (from - first), stroke.dabs.own());
             stroke.part = item.firstPart + (from - first);
             if (!stroke.dabs.empty())
                 out.paint.push_back(std::move(stroke));
@@ -427,11 +427,11 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
         {
             SurfaceStroke stroke = strokes[i];
             if (painted != from)
-                dabsOnCopy(model, strokes[i], from, stroke.dabs);
+                dabsOnCopy(model, strokes[i], from, stroke.dabs.own());
             stroke.part = nextPart;
             // One that went on to another object is copied as far as this one.
-            std::erase_if(stroke.dabs, [&](const SurfaceDab& dab) { return model.triangles[dab.triangle].part != from; });
-            for (SurfaceDab& dab : stroke.dabs)
+            std::erase_if(stroke.dabs.own(), [&](const SurfaceDab& dab) { return model.triangles[dab.triangle].part != from; });
+            for (SurfaceDab& dab : stroke.dabs.own())
             {
                 if (asItStands)
                 {

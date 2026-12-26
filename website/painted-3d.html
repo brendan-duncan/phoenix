@@ -72,15 +72,37 @@
   <dt>Brush</dt><dd><strong>Bristles</strong> has streaks in it, <strong>Flat</strong> is one even color, and <strong>Grass and fur</strong> makes strokes that stand off the surface. <kbd>[</kbd> and <kbd>]</kbd> change the size, and <kbd>Ctrl</kbd>-click takes a color from the picture.</dd>
   <dt>Erase (<kbd>E</kbd>)</dt><dd>Rubs out whole strokes, the ones on top. <kbd>B</kbd> goes back to painting.</dd>
   <dt>Model color (<kbd>T</kbd>)</dt><dd>Gives each stroke the model's own color, from its material or texture, at the spot where the stroke begins. The stroke keeps that one color to its end, so begin a new one where the color changes.</dd>
+  <dt>Where it paints (<kbd>A</kbd>)</dt><dd><strong>On surface</strong> keeps strokes on the model. <strong>Above surface</strong> holds them some way off it, by <strong>Height</strong>, and lets them run past its outline, for leaves, fur and ragged edges. <strong>In the air</strong> paints on a level facing you, as far off as the model is where the stroke begins, for smoke, branches and birds.</dd>
   <dt>One object</dt><dd>Keeps each stroke to the object it begins on, so paint for a wall does not land on the roof in front of it.</dd>
-  <dt>Guide (<kbd>G</kbd>)</dt><dd>Shows or hides the model under the paint.</dd>
-  <dt>Materials (<kbd>Shift</kbd>+<kbd>G</kbd>)</dt><dd>Shows the model in its own colors and textures instead of plain clay.</dd>
-  <dt>Wireframe (<kbd>Shift</kbd>+<kbd>W</kbd>)</dt><dd>Draws the edges of the model's triangles over the guide, to see how a surface runs.</dd>
   <dt>From Camera (<kbd>C</kbd>)</dt><dd>Looks through the layer's camera on the current frame. The dimmed sides are outside the stage.</dd>
   <dt>Set Camera (<kbd>K</kbd>)</dt><dd>Puts the camera where you are looking from, as a keyframe on the current frame.</dd>
 </dl>
 
 <p>Strokes are steps in the document's own history, so <kbd>Ctrl</kbd>+<kbd>Z</kbd> undoes them in either window.</p>
+
+<h3 id="edit-strokes">Changing strokes</h3>
+
+<p>Press <strong>Strokes</strong> (<kbd>Q</kbd>) to pick strokes that are painted already, from any side. Click one, <kbd>Shift</kbd>-click to add or remove one, or drag a frame around several.</p>
+
+<dl class="defs">
+  <dt>Bend</dt><dd>Drag a stroke, and it follows from where you took hold of it, along the surface.</dd>
+  <dt>Move</dt><dd><kbd>Shift</kbd>-drag takes all the picked ones along.</dd>
+  <dt>Recolor (<kbd>I</kbd>)</dt><dd>Gives them the brush's color and opacity.</dd>
+  <dt>Thickness</dt><dd><kbd>[</kbd> thins them and <kbd>]</kbd> thickens them.</dd>
+  <dt>Delete (<kbd>Backspace</kbd>)</dt><dd>Takes them away.</dd>
+</dl>
+
+<h3 id="paint-show">What to see while you paint</h3>
+
+<p>The <strong>Show</strong> menu has:</p>
+
+<dl class="defs">
+  <dt>Guide (<kbd>G</kbd>)</dt><dd>The model under the paint.</dd>
+  <dt>Materials (<kbd>Shift</kbd>+<kbd>G</kbd>)</dt><dd>The model in its own colors and textures instead of plain clay.</dd>
+  <dt>Wireframe (<kbd>Shift</kbd>+<kbd>W</kbd>)</dt><dd>The edges of the model's triangles, to see how a surface runs.</dd>
+  <dt>Bare Spots (<kbd>O</kbd>)</dt><dd>Marks in pink every place the camera will see unpainted at some moment of the shot, so you paint those and leave the rest. The marks go as you paint over them. Turn it off and on to look again after you move the camera.</dd>
+  <dt>Turn Round (<kbd>Space</kbd>)</dt><dd>Keeps turning the view round the model.</dd>
+</dl>
 
 <h2 id="model-materials">Showing the model</h2>
 
@@ -260,7 +282,7 @@
   <li>Only a Phoenix document (.phx) keeps the scene and the pins in it. FLA and XFL files leave it out, and Phoenix says so before it saves one. SWF movies leave it out too, but art pinned in it still moves as it does here.</li>
   <li>Images, image sequences, GIFs and video show the paint. An HTML5 page gets the layer as a picture for each frame, which makes a long shot large.</li>
   <li>A face counts only from its front. Seen from behind it is not there, so you can look into a room or a sky dome from outside and paint its far wall. If the model's material is double-sided, each side takes paint of its own.</li>
-  <li>Of a glTF material, the base color and its texture are used (PNG or JPEG), and the colors of a model's points. Transparency, bumps, metal and shine are not, and neither are the file's lights.</li>
+  <li>Of a glTF material, the base color and its texture are used (PNG or JPEG), and the colors of a model's points. The transparent parts of a cut-out texture, such as the space around painted leaves, are left out. Half-transparent surfaces, bumps, metal and shine are not, and neither are the file's lights.</li>
   <li>A graphics card draws the paint quickly, in the web editor too if your browser has WebGPU. Without one, a scene with many strokes is slow.</li>
 </ul>
 

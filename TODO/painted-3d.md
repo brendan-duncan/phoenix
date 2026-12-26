@@ -59,15 +59,15 @@ What it showed:
 
 ## 3. Painting
 
-- [ ] Paint on the surface, at an offset from it, or on a free plane, including past the silhouette for foliage and fur.
-- [ ] Select, erase, recolor and reshape strokes from any view.
-- [ ] Order strokes by when they were painted within a surface, and by depth between objects.
-- [ ] Split or taper strokes cleanly where they pass out of view, and fade those turning away from the camera.
-- [ ] Fix smoothing and dab spacing when a stroke is painted, and keep outline simplification from shimmering.
+- [x] Paint on the surface, at an offset from it, or on a free plane, including past the silhouette for foliage and fur.
+- [x] Select, erase, recolor and reshape strokes from any view.
+- [x] Order strokes by when they were painted within a surface, and by depth between objects.
+- [x] Split or taper strokes cleanly where they pass out of view, and fade those turning away from the camera.
+- [x] Fix smoothing and dab spacing when a stroke is painted, and keep outline simplification from shimmering.
 - [x] Fill gaps with the model's own colors, drawn under the paint.
 - [x] Take each stroke's color from the model's texture where it begins.
-- [ ] Leave out the transparent parts of textures, such as the space around painted leaves.
-- [ ] Highlight the bare areas the camera will see over the whole shot.
+- [x] Leave out the transparent parts of textures, such as the space around painted leaves.
+- [x] Highlight the bare areas the camera will see over the whole shot.
 
 ## 4. Output
 
@@ -79,8 +79,8 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 - [x] Export image sequences and video through the normal movie export.
 - [ ] Consider drawing strokes live with WebGPU in published HTML5.
 - [x] Keep the picture while the camera and scene are still.
-- [ ] Leave out dabs that add nothing when a scene is saved. The samples tool drops half of them.
-- [ ] Start a stroke without copying the painting: 65 to 80 ms with 306,000 strokes, too little to notice with a few thousand.
+- [x] Leave out dabs that add nothing, as each stroke is painted.
+- [x] Start a stroke without copying the painting.
 
 ## 5. Stylization
 

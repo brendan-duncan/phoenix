@@ -27,7 +27,9 @@ public:
         /// Picks the scene's models and moves, turns and resizes them.
         Place,
         /// Puts copies of those picked where it goes.
-        Stamp
+        Stamp,
+        /// Picks strokes and bends, moves and recolors them.
+        Strokes
     };
     /// What the handles on the models picked do.
     enum class Handles
@@ -138,6 +140,21 @@ public:
     void setTool(Tool tool);
     const painted3d::Orbit& orbit() const { return _orbit; }
 
+    /// The strokes picked, the one last taken hold of at the end, each on the
+    /// object it was picked on: its own, or a copy's.
+    struct Chosen
+    {
+        size_t stroke = 0;
+        uint32_t part = 0;
+    };
+    const std::vector<Chosen>& chosen();
+    void chooseNone();
+    /// Gives them the brush's color and opacity, makes them so many times as
+    /// wide, or takes them away.
+    void recolorChosen();
+    void thickenChosen(double by);
+    void eraseChosen();
+
     /// Whether a keyframe on a way is picked.
     bool shaping() const { return _tool == Tool::Place && pickedKnot(); }
     bool busy() const { return _drag != Drag::None; }
@@ -147,6 +164,10 @@ public:
     void focusOn(const QPointF& at);
     void focusOnPicked();
     void fit();
+    /// Finds what is bare to the camera over the whole shot, marks to show on
+    /// the model; and whether they are shown.
+    std::function<std::vector<painted3d::SurfaceStroke>()> findBare;
+    void showBare(bool on);
     /// Lets go of whatever the pointer is doing.
     void end();
 
@@ -178,6 +199,8 @@ private:
         /// Pressed beside the models: a frame around some.
         Frame,
         Stamp,
+        /// Pressed on a stroke, and then pulling it.
+        Bend,
         /// On a way: a keyframe, what the camera looks at, or a handle that
         /// bends it.
         Knot
@@ -217,6 +240,14 @@ private:
     void move(const QPointF& at, double pressure, const QPointerEvent* event);
 
     void rub(const QPointF& at);
+
+    // In paint3d_strokes.cpp.
+    void pickStroke(const QPointF& at, Qt::KeyboardModifiers held);
+    void bendStrokes(const QPointF& at, Qt::KeyboardModifiers held);
+    void letGoOfStrokes();
+    void frameStrokes(const QPointF& at, bool add);
+    void replaceStrokes(std::vector<std::pair<size_t, painted3d::SurfaceStroke>> with, const char* what);
+    void drawChosen(QPainter& painter);
 
     /// The ray through a point of the window, ahead by one.
     painted3d::Vec3 rayAt(const QPointF& at) const;
@@ -297,6 +328,11 @@ private:
 
     std::vector<size_t> _picked;
     std::vector<size_t> _locked;
+    std::vector<Chosen> _chosen;
+    /// The marks where it is bare, as a scene on the same model.
+    fla::scene3d::ScenePtr _bare;
+    /// Those being pulled, as they are by now.
+    std::vector<std::pair<size_t, painted3d::SurfaceStroke>> _bent;
     /// While they are moved: where they stood and where they were taken hold
     /// of, by the surface, by the foot or by a handle.
     std::vector<painted3d::Placement> _stood;

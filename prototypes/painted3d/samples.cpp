@@ -75,9 +75,7 @@ bool read(const std::string& path, Model& model)
     return good;
 }
 
-/// The strokes with fewer dabs. A stroke is drawn as the brush swept from
-/// each dab to the next, so those along a straight, even run say nothing.
-/// Some stay all the same, as what hides a stroke is asked at each dab.
+/// The strokes with fewer dabs, and no finer than can be seen.
 std::vector<SurfaceStroke> sparser(const Model& model, std::vector<SurfaceStroke> strokes)
 {
     size_t before = 0;
@@ -85,39 +83,7 @@ std::vector<SurfaceStroke> sparser(const Model& model, std::vector<SurfaceStroke
     for (SurfaceStroke& stroke : strokes)
     {
         before += stroke.dabs.size();
-        const auto place = [&](const SurfaceDab& dab) {
-            const Triangle& t = model.triangles[dab.triangle];
-            const Vec3& a = model.positions[t.a];
-            return a + (model.positions[t.b] - a) * dab.u + (model.positions[t.c] - a) * dab.v + model.normal(dab.triangle) * dab.lift;
-        };
-        std::vector<SurfaceDab> kept{stroke.dabs.front()};
-        for (size_t i = 0; i + 1 < stroke.dabs.size();)
-        {
-            const SurfaceDab& a = stroke.dabs[i];
-            size_t next = i + 1;
-            for (size_t j = i + 2; j < stroke.dabs.size(); ++j)
-            {
-                const SurfaceDab& b = stroke.dabs[j];
-                const Vec3 from = place(a);
-                const Vec3 to = place(b);
-                bool even = length(to - from) < 2.5 * std::min(a.width, b.width);
-                for (size_t k = i + 1; k < j && even; ++k)
-                {
-                    const SurfaceDab& c = stroke.dabs[k];
-                    const Vec3 at = place(c);
-                    const double whole = dot(to - from, to - from);
-                    const double t = whole > 0.0 ? std::clamp(dot(at - from, to - from) / whole, 0.0, 1.0) : 0.0;
-                    const double off = 0.05 * c.width;
-                    even = length(from + (to - from) * t - at) < off && std::fabs(a.width + (b.width - a.width) * t - c.width) < off
-                        && std::fabs(a.height + (b.height - a.height) * t - c.height) < off;
-                }
-                if (!even)
-                    break;
-                next = j;
-            }
-            kept.push_back(stroke.dabs[next]);
-            i = next;
-        }
+        std::vector<SurfaceDab> kept = thinned(model, stroke.dabs);
         // No finer than can be seen, which packs better.
         const auto rough = [](float v, float parts) { return std::round(v * parts) / parts; };
         for (SurfaceDab& dab : kept)

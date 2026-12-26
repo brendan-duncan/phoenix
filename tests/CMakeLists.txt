@@ -206,7 +206,7 @@ endif()
 # And the window to paint in by hand: --target painted3d_studio
 if(TARGET phoenix_webgpu AND TARGET Qt6::Widgets AND NOT EMSCRIPTEN)
     add_executable(painted3d_studio EXCLUDE_FROM_ALL ../prototypes/painted3d/studio.cpp
-        ../src/gui/paint3d_canvas.cpp ../src/gui/paint3d_models.cpp ../src/gui/paint3d_window.cpp ../src/gui/scene3d_picture.cpp ../src/gpu/gpu_painter.cpp
+        ../src/gui/paint3d_canvas.cpp ../src/gui/paint3d_strokes.cpp ../src/gui/paint3d_models.cpp ../src/gui/paint3d_window.cpp ../src/gui/scene3d_picture.cpp ../src/gpu/gpu_painter.cpp
         ../prototypes/painted3d/village.cpp)
     target_link_libraries(painted3d_studio PRIVATE ${TEST_CORE} phoenix_webgpu Qt6::Widgets)
     target_compile_definitions(painted3d_studio PRIVATE PHOENIX_GPU PHOENIX_PAINTED3D_DATA="${CMAKE_CURRENT_SOURCE_DIR}/data/painted3d")

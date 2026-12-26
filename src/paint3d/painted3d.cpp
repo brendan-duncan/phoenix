@@ -501,25 +501,46 @@ Color Model::colorAt(uint32_t index, double u, double v, double pixel) const
     }
     if (material.image >= 0 && !spots.empty() && !images[static_cast<size_t>(material.image)]->levels.empty())
     {
-        const Image& image = *images[static_cast<size_t>(material.image)];
-        double at[2] = {};
-        for (int i = 0; i < 3; ++i)
-            for (int k = 0; k < 2; ++k)
-                at[k] += share[i] * spots[static_cast<size_t>(corners[i]) * 2 + k];
-        double level = 0.0;
-        if (pixel > 0.0)
-        {
-            // How many of its pixels go to one of the eye's.
-            const auto side = [&](uint32_t to, int k) { return static_cast<double>(spots[to * size_t(2) + k]) - spots[t.a * size_t(2) + k]; };
-            const double on = std::fabs(side(t.b, 0) * side(t.c, 1) - side(t.b, 1) * side(t.c, 0)) * image.levels[0].width
-                * image.levels[0].height;
-            const double area = length(cross(positions[t.b] - positions[t.a], positions[t.c] - positions[t.a]));
-            level = area > 0.0 && on > 0.0 ? std::log2(std::sqrt(on / area) * pixel) : 0.0;
-        }
-        const Color texel = image.at(at[0], at[1], material.across, material.down, level);
+        float alpha = 1.0f;
+        const Color texel = textureAt(index, u, v, pixel, alpha);
         color = {color.r * texel.r, color.g * texel.g, color.b * texel.b};
     }
     return color;
+}
+
+bool Model::cutAt(uint32_t index, double u, double v, double pixel) const
+{
+    const Material& material = materials[triangles[index].material];
+    if (!(material.cutoff > 0.0f) || material.image < 0 || spots.empty())
+        return false;
+    float alpha = 1.0f;
+    textureAt(index, u, v, pixel, alpha);
+    return alpha < material.cutoff;
+}
+
+/// The picture on a triangle, which has one, at a place.
+Color Model::textureAt(uint32_t index, double u, double v, double pixel, float& alpha) const
+{
+    const Triangle& t = triangles[index];
+    const Material& material = materials[t.material];
+    const double share[3] = {1.0 - u - v, u, v};
+    const uint32_t corners[3] = {t.a, t.b, t.c};
+    const Image& image = *images[static_cast<size_t>(material.image)];
+    double at[2] = {};
+    for (int i = 0; i < 3; ++i)
+        for (int k = 0; k < 2; ++k)
+            at[k] += share[i] * spots[static_cast<size_t>(corners[i]) * 2 + k];
+    double level = 0.0;
+    if (pixel > 0.0)
+    {
+        // How many of its pixels go to one of the eye's.
+        const auto side = [&](uint32_t to, int k) { return static_cast<double>(spots[to * size_t(2) + k]) - spots[t.a * size_t(2) + k]; };
+        const double on = std::fabs(side(t.b, 0) * side(t.c, 1) - side(t.b, 1) * side(t.c, 0)) * image.levels[0].width
+            * image.levels[0].height;
+        const double area = length(cross(positions[t.b] - positions[t.a], positions[t.c] - positions[t.a]));
+        level = area > 0.0 && on > 0.0 ? std::log2(std::sqrt(on / area) * pixel) : 0.0;
+    }
+    return image.at(at[0], at[1], material.across, material.down, level, &alpha);
 }
 
 size_t Model::itemOf(uint32_t part) const
@@ -569,6 +590,102 @@ Bounds Model::bounds() const
     if (all.low.x > all.high.x)
         all = {{-1.0, -1.0, -1.0}, {1.0, 1.0, 1.0}};
     return all;
+}
+
+Hit Model::nearest(const Vec3& point, double most, int only) const
+{
+    Hit best;
+    best.distance = most;
+    // The nearest places on the boxes first, so that most are never opened.
+    std::vector<std::pair<double, uint32_t>> open;
+    const auto offer = [&](uint32_t node) {
+        const double off = _nodes[node].bounds.nearest(point);
+        if (off < best.distance)
+        {
+            open.emplace_back(off, node);
+            std::push_heap(open.begin(), open.end(), std::greater<>());
+        }
+    };
+    for (size_t p = only >= 0 ? static_cast<size_t>(only) : 0; p < (only >= 0 ? static_cast<size_t>(only) + 1 : parts.size()) && p < _roots.size(); ++p)
+        if (parts[p].triangleCount > 0)
+            offer(_roots[p]);
+    while (!open.empty())
+    {
+        std::pop_heap(open.begin(), open.end(), std::greater<>());
+        const auto [off, index] = open.back();
+        open.pop_back();
+        if (off >= best.distance)
+            break;
+        const Node& node = _nodes[index];
+        if (node.count == 0)
+        {
+            offer(node.right);
+            offer(index + 1);
+            continue;
+        }
+        for (uint32_t i = node.first; i < node.first + node.count; ++i)
+        {
+            const Triangle& t = triangles[_order[i]];
+            const Vec3& a = positions[t.a];
+            const Vec3 ab = positions[t.b] - a;
+            const Vec3 ac = positions[t.c] - a;
+            const Vec3 to = point - a;
+            const double bb = dot(ab, ab);
+            const double bc = dot(ab, ac);
+            const double cc = dot(ac, ac);
+            const double whole = bb * cc - bc * bc;
+            // One of something hidden is only a point.
+            if (!(whole > 1e-14 * bb * cc) || !(bb > 0.0) || !(cc > 0.0))
+                continue;
+            double u = (dot(to, ab) * cc - dot(to, ac) * bc) / whole;
+            double v = (dot(to, ac) * bb - dot(to, ab) * bc) / whole;
+            if (u < 0.0 || v < 0.0 || u + v > 1.0)
+            {
+                // Over none of it: the nearest of its sides.
+                double least = 1e300;
+                const auto side = [&](double u0, double v0, double u1, double v1) {
+                    const Vec3 from = ab * u0 + ac * v0;
+                    const Vec3 way = ab * (u1 - u0) + ac * (v1 - v0);
+                    const double share = std::clamp(dot(to - from, way) / dot(way, way), 0.0, 1.0);
+                    const Vec3 apart = to - from - way * share;
+                    if (dot(apart, apart) >= least)
+                        return;
+                    least = dot(apart, apart);
+                    u = u0 + (u1 - u0) * share;
+                    v = v0 + (v1 - v0) * share;
+                };
+                side(0.0, 0.0, 1.0, 0.0);
+                side(0.0, 0.0, 0.0, 1.0);
+                side(1.0, 0.0, 0.0, 1.0);
+            }
+            const double distance = length(to - ab * u - ac * v);
+            if (distance >= best.distance || cutAt(_order[i], u, v))
+                continue;
+            best = {true, _order[i], u, v, distance};
+        }
+    }
+    return best;
+}
+
+void Model::anchor(SurfaceDab& dab, uint32_t triangle, const Vec3& point) const
+{
+    const Triangle& t = triangles[triangle];
+    const Vec3 ab = positions[t.b] - positions[t.a];
+    const Vec3 ac = positions[t.c] - positions[t.a];
+    const Vec3 to = point - positions[t.a];
+    const Vec3 square = cross(ab, ac);
+    const double whole = std::max(dot(square, square), 1e-300);
+    dab.triangle = triangle;
+    dab.u = static_cast<float>(dot(cross(to, ac), square) / whole);
+    dab.v = static_cast<float>(dot(cross(ab, to), square) / whole);
+    dab.lift = static_cast<float>(dot(to, square) / std::sqrt(whole) / std::max(stretch(triangle), 1e-6));
+}
+
+Vec3 Model::at(const SurfaceDab& dab) const
+{
+    const Triangle& t = triangles[dab.triangle];
+    const Vec3& a = positions[t.a];
+    return a + (positions[t.b] - a) * dab.u + (positions[t.c] - a) * dab.v + normal(dab.triangle) * (dab.lift * stretch(dab.triangle));
 }
 
 Model joined(const Model& model, const Model& added, const Placement& home)
@@ -680,7 +797,7 @@ Hit Model::raycast(const Vec3& origin, const Vec3& direction, double least, doub
                 if (v < 0.0 || u + v > 1.0)
                     continue;
                 const double distance = dot(ac, r) / det;
-                if (distance < least || distance >= hit.distance)
+                if (distance < least || distance >= hit.distance || cutAt(_order[i], u, v))
                     continue;
                 hit.found = true;
                 hit.triangle = _order[i];
@@ -877,6 +994,12 @@ public:
             }
             Material& material = _model.materials[i];
             material.image = taken[image];
+            // Half seen through is not made: it is there or not.
+            const std::string& how = _root["materials"][i]["alphaMode"].toString();
+            if (how == "MASK")
+                material.cutoff = static_cast<float>(std::clamp(_root["materials"][i]["alphaCutoff"].toNumber(0.5), 0.0, 1.0));
+            else if (how == "BLEND")
+                material.cutoff = 0.5f;
             size_t sampler = 0;
             if (!indexIn(given["sampler"], _root["samplers"].toArray().size(), sampler))
                 continue;
@@ -892,6 +1015,18 @@ public:
             for (size_t i = from; i < to; ++i)
                 _model.images[i] = readImage(std::move(files[i]));
         });
+        // One that is solid all over cuts nothing out.
+        for (Material& material : _model.materials)
+        {
+            if (!(material.cutoff > 0.0f) || material.image < 0)
+                continue;
+            const Image& image = *_model.images[static_cast<size_t>(material.image)];
+            bool solid = true;
+            for (size_t k = 3; !image.levels.empty() && solid && k < image.levels[0].rgba.size(); k += 4)
+                solid = image.levels[0].rgba[k] >= material.cutoff * 255.0f;
+            if (solid)
+                material.cutoff = 0.0f;
+        }
     }
 
     /// Puts the points where they are in the world, once every node is known,
@@ -1465,6 +1600,44 @@ Camera cameraAt(const std::vector<CameraKey>& keys, double time, int width, int 
 
 // Painting -----------------------------------------------------------------
 
+Hit meetsAbove(const Model& model, const Camera& view, const Vec3& ray, double above, int part)
+{
+    const double pace = 1.0 / length(ray);
+    const Vec3 way = ray * pace;
+    // From where it comes near anything at all, by steps as long as it is
+    // still away.
+    Bounds box;
+    if (part >= 0)
+        box = model.parts[static_cast<size_t>(part)].bounds;
+    else
+        box = model.bounds();
+    double along = std::max(view.nearest, box.nearest(view.eye) - above);
+    const double end = box.farthest(view.eye) + above;
+    Hit nearest;
+    double least = 1e300;
+    for (int step = 0; step < 200 && along <= end; ++step)
+    {
+        const Hit hit = model.nearest(view.eye + way * along, 1e30, part);
+        if (!hit.found)
+            return {};
+        const double off = hit.distance - above;
+        if (hit.distance < least)
+        {
+            least = hit.distance;
+            nearest = hit;
+            nearest.distance = along * pace;
+        }
+        if (above > 0.0 && off <= 0.01 * above)
+        {
+            nearest.found = true;
+            return nearest;
+        }
+        along += std::max(off, above > 0.0 ? 0.02 * above : 0.002 * end);
+    }
+    nearest.found = least < 1e300 && above <= 0.0;
+    return nearest;
+}
+
 std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const std::vector<fla::BrushSample>& pen,
     const fla::BrushSettings& brush, const PaintOptions& options)
 {
@@ -1496,6 +1669,41 @@ std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const s
         const double step = before ? std::hypot(dab.x - before->x, dab.y - before->y) : 0.0;
         before = &dab;
         const Vec3 ray = lens.ray(dab.x, dab.y);
+        const double share = dabs.size() > 1 ? static_cast<double>(i) / (dabs.size() - 1) : 0.0;
+        if (options.air > 0.0 || options.above > 0.0)
+        {
+            // Off the surface: a place in space, kept by a triangle near it.
+            Hit hit;
+            if (options.air > 0.0)
+                hit = {true, options.airBy, 0.0, 0.0, options.air};
+            else
+                hit = meetsAbove(model, view, ray, options.above, options.within >= 0 ? options.within : options.part);
+            if (!hit.found || hit.distance > options.farthest
+                || (last.found && std::fabs(hit.distance - last.distance) > std::max(options.jump, options.jumpShare * last.distance)))
+            {
+                finish();
+                continue;
+            }
+            SurfaceDab out;
+            model.anchor(out, hit.triangle, view.eye + ray * hit.distance);
+            const Triangle& t = model.triangles[hit.triangle];
+            Vec3 along;
+            Vec3 across;
+            Vec3 normal;
+            surfaceAxes(model.positions[t.a], model.positions[t.b], model.positions[t.c], along, across, normal);
+            const double stretch = std::max(model.stretch(hit.triangle), 1e-6);
+            const double scale = hit.distance / lens.focal / stretch;
+            const Vec3 tip = lens.right * std::cos(dab.angle) + lens.down * std::sin(dab.angle);
+            out.lift += static_cast<float>((options.liftStart + (options.liftEnd - options.liftStart) * share) / stretch);
+            out.width = static_cast<float>(dab.width * scale);
+            out.height = static_cast<float>(dab.height * scale);
+            out.angle = static_cast<float>(std::atan2(dot(tip, across), dot(tip, along)));
+            if (current.dabs.empty())
+                current.part = t.part;
+            current.dabs.push_back(out);
+            last = hit;
+            continue;
+        }
         Hit hit = model.raycast(view.eye, ray, view.nearest, options.farthest, options.part, true);
         if (hit.found && options.material >= 0 && model.triangles[hit.triangle].material != static_cast<uint32_t>(options.material))
             hit = Hit();
@@ -1556,7 +1764,6 @@ std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const s
         out.triangle = hit.triangle;
         out.u = static_cast<float>(hit.u);
         out.v = static_cast<float>(hit.v);
-        const double share = dabs.size() > 1 ? static_cast<double>(i) / (dabs.size() - 1) : 0.0;
         out.lift = static_cast<float>((options.liftStart + (options.liftEnd - options.liftStart) * share) / stretch);
         out.width = static_cast<float>(dab.width * scale);
         out.height = static_cast<float>(dab.height * scale);
@@ -1569,6 +1776,56 @@ std::vector<SurfaceStroke> paint(const Model& model, const Camera& view, const s
     }
     finish();
     return strokes;
+}
+
+std::vector<SurfaceDab> thinned(const Model& model, const std::vector<SurfaceDab>& dabs)
+{
+    if (dabs.size() < 3)
+        return dabs;
+    // By the size they have now, as they are kept in the model's own.
+    struct Spot
+    {
+        Vec3 at;
+        double width = 0.0;
+        double height = 0.0;
+        double angle = 0.0;
+    };
+    std::vector<Spot> spots;
+    spots.reserve(dabs.size());
+    for (const SurfaceDab& dab : dabs)
+    {
+        const double stretch = model.stretch(dab.triangle);
+        spots.push_back({model.at(dab), dab.width * stretch, dab.height * stretch, dab.angle});
+    }
+    // What bends may be straight only now.
+    const double farthest = model.items[model.itemOf(model.triangles[dabs.front().triangle].part)].rig ? 1.0 : 2.5;
+    std::vector<SurfaceDab> kept{dabs.front()};
+    for (size_t i = 0; i + 1 < dabs.size();)
+    {
+        const Spot& a = spots[i];
+        size_t next = i + 1;
+        for (size_t j = i + 2; j < dabs.size(); ++j)
+        {
+            const Spot& b = spots[j];
+            const Vec3 way = b.at - a.at;
+            const double whole = dot(way, way);
+            bool even = std::sqrt(whole) < farthest * std::min(a.width, b.width);
+            for (size_t k = i + 1; k < j && even; ++k)
+            {
+                const Spot& c = spots[k];
+                const double t = whole > 0.0 ? std::clamp(dot(c.at - a.at, way) / whole, 0.0, 1.0) : 0.0;
+                const double off = 0.05 * c.width;
+                even = length(a.at + way * t - c.at) < off && std::fabs(a.width + (b.width - a.width) * t - c.width) < off
+                    && std::fabs(a.height + (b.height - a.height) * t - c.height) < off;
+            }
+            if (!even)
+                break;
+            next = j;
+        }
+        kept.push_back(dabs[next]);
+        i = next;
+    }
+    return kept;
 }
 
 // Drawing ------------------------------------------------------------------
@@ -1628,6 +1885,19 @@ void coverTriangle(const Camera& camera, const Lens& lens, const Vec3 (&corner)[
     }
 }
 
+/// Where on the plane of a triangle a point is, by its shares.
+void sharesAt(const Model& model, uint32_t face, const Vec3& point, double& u, double& v)
+{
+    const Triangle& t = model.triangles[face];
+    const Vec3 ab = model.positions[t.b] - model.positions[t.a];
+    const Vec3 ac = model.positions[t.c] - model.positions[t.a];
+    const Vec3 at = point - model.positions[t.a];
+    const Vec3 square = cross(ab, ac);
+    const double whole = dot(square, square);
+    u = whole > 0.0 ? std::clamp(dot(cross(at, ac), square) / whole, 0.0, 1.0) : 0.0;
+    v = whole > 0.0 ? std::clamp(dot(cross(ab, at), square) / whole, 0.0, 1.0 - u) : 0.0;
+}
+
 /// Calls \a pixel for every face over every pixel, bands of rows at once.
 template <typename Pixel>
 void coverModel(const Model& model, const Camera& camera, const Pixel& pixel)
@@ -1650,7 +1920,19 @@ void coverModel(const Model& model, const Camera& camera, const Pixel& pixel)
                 const Vec3 corner[3] = {seen[t.a], seen[t.b], seen[t.c]};
                 if (std::max({corner[0].z, corner[1].z, corner[2].z}) < camera.nearest)
                     continue;
-                coverTriangle(camera, lens, corner, top, bottom, [&](size_t at, double w) { pixel(i, at, w); });
+                if (!(model.materials[t.material].cutoff > 0.0f))
+                {
+                    coverTriangle(camera, lens, corner, top, bottom, [&](size_t at, double w) { pixel(i, at, w); });
+                    continue;
+                }
+                coverTriangle(camera, lens, corner, top, bottom, [&](size_t at, double w) {
+                    const uint32_t face = static_cast<uint32_t>(i);
+                    double u = 0.0;
+                    double v = 0.0;
+                    sharesAt(model, face, lens.eye + lens.ray(static_cast<double>(at % camera.width) + 0.5, static_cast<double>(at / camera.width) + 0.5) * (1.0 / w), u, v);
+                    if (!model.cutAt(face, u, v, 1.0 / w / lens.focal))
+                        pixel(i, at, w);
+                });
             }
         }
     });
@@ -1712,14 +1994,18 @@ public:
         size_t first = 0;
         double depth = 0.0;
         size_t counted = 0;
+        // Whether it goes on out of the picture where it begins and ends.
+        bool goesOn = false;
         for (size_t i = 0; i < stroke.dabs.size(); ++i)
         {
             const SurfaceDab& dab = stroke.dabs[i];
             fla::BrushDab flat;
             double z = 0.0;
-            if (!project(stroke, dab, flat, z))
+            bool beside = false;
+            if (!project(stroke, dab, flat, z, beside))
             {
-                finish(stroke, index, run, first, counted ? depth / counted : 0.0, out);
+                finish(stroke, index, run, first, counted ? depth / counted : 0.0, goesOn || beside, out);
+                goesOn = beside;
                 depth = 0.0;
                 counted = 0;
                 continue;
@@ -1734,11 +2020,12 @@ public:
                 flat.angle += kPi * std::round((run.back().angle - flat.angle) / kPi);
             run.push_back(flat);
         }
-        finish(stroke, index, run, first, counted ? depth / counted : 0.0, out);
+        finish(stroke, index, run, first, counted ? depth / counted : 0.0, goesOn, out);
     }
 
 private:
-    bool project(const SurfaceStroke& stroke, const SurfaceDab& kept, fla::BrushDab& flat, double& depth) const
+    /// \a beside says whether it is only not there for being out of the picture.
+    bool project(const SurfaceStroke& stroke, const SurfaceDab& kept, fla::BrushDab& flat, double& depth, bool& beside) const
     {
         SurfaceDab dab = kept;
         const float stretch = static_cast<float>(_model.stretch(dab.triangle));
@@ -1753,8 +2040,8 @@ private:
         const Vec3& c = _model.positions[t.c];
         const Vec3 ground = a + (b - a) * dab.u + (c - a) * dab.v;
         // The cheap test first: most strokes are out of the picture.
-        const Vec3 rough = _lens.seen(ground);
-        const double reach = std::max(dab.width, dab.height) + std::fabs(dab.lift);
+        const Vec3 rough = _lens.seen(ground + _model.normal(dab.triangle) * dab.lift);
+        const double reach = std::max(dab.width, dab.height);
         if (rough.z - reach < _camera.nearest)
             return false;
         // With room to spare, so that a sweep runs on past the picture's edge.
@@ -1762,7 +2049,10 @@ private:
         const double roughX = _lens.cx + rough.x * _lens.focal / rough.z;
         const double roughY = _lens.cy + rough.y * _lens.focal / rough.z;
         if (roughX + most < 0.0 || roughX - most > _camera.width || roughY + most < 0.0 || roughY - most > _camera.height)
+        {
+            beside = true;
             return false;
+        }
 
         Vec3 along;
         Vec3 across;
@@ -1868,7 +2158,7 @@ private:
         return within ? open / within : 1.0;
     }
 
-    void finish(const SurfaceStroke& stroke, uint32_t index, std::vector<fla::BrushDab>& run, size_t first, double depth,
+    void finish(const SurfaceStroke& stroke, uint32_t index, std::vector<fla::BrushDab>& run, size_t first, double depth, bool goesOn,
         std::vector<PaintedShape>& out) const
     {
         if (run.empty())
@@ -1878,7 +2168,7 @@ private:
         double shown = 0.0;
         for (const fla::BrushDab& dab : run)
             shown += dab.opacity;
-        const double whole = std::min(1.0, shown / std::min<double>(4.0, stroke.dabs.size() * 0.75));
+        const double whole = goesOn ? 1.0 : std::min(1.0, shown / std::min<double>(4.0, stroke.dabs.size() * 0.4));
         for (fla::BrushDab& dab : run)
         {
             dab.width *= whole;
@@ -1890,7 +2180,7 @@ private:
         Color color = stroke.color;
         if (_settings.hazeHalf > 0.0)
             color = blend(color, _settings.haze, stroke.haze * (1.0 - std::pow(0.5, depth / _settings.hazeHalf)));
-        const std::vector<fla::BrushDab> kept = fla::BrushStroke::reduceDabs(run, 0.2);
+        const std::vector<fla::BrushDab> kept = fla::BrushStroke::reduceDabs(run, 0.05);
         PaintedShape body;
         body.color = color;
         body.opacity = stroke.opacity;
@@ -1933,7 +2223,7 @@ private:
                 line.color = shade(color, 1.0 + stroke.grain * tone);
                 line.opacity = static_cast<float>(stroke.opacity * streaks);
                 line.stroke = index;
-                addPolygons(line, fla::BrushStroke::sweep(fla::BrushStroke::reduceDabs(streak, 0.15), 1.0));
+                addPolygons(line, fla::BrushStroke::sweep(fla::BrushStroke::reduceDabs(streak, 0.05), 1.0));
                 out.push_back(std::move(line));
             }
         }
@@ -1954,6 +2244,20 @@ std::vector<float> depthBuffer(const Model& model, const Camera& camera)
     std::vector<float> depths(static_cast<size_t>(camera.width) * camera.height, 0.0f);
     coverModel(model, camera, [&](size_t, size_t at, double w) { depths[at] = std::max(depths[at], static_cast<float>(w)); });
     return depths;
+}
+
+std::vector<uint32_t> facesSeen(const Model& model, const Camera& camera, std::vector<float>& depths)
+{
+    depths.assign(static_cast<size_t>(camera.width) * camera.height, 0.0f);
+    std::vector<uint32_t> faces(depths.size(), 0);
+    coverModel(model, camera, [&](size_t face, size_t at, double w) {
+        if (w > depths[at])
+        {
+            depths[at] = static_cast<float>(w);
+            faces[at] = static_cast<uint32_t>(face) + 1;
+        }
+    });
+    return faces;
 }
 
 CameraAxes cameraAxes(const Camera& camera)
@@ -1999,26 +2303,6 @@ std::vector<uint32_t> objectOrder(const Model& model, const Vec3& eye)
     return order;
 }
 
-namespace {
-
-SurfaceStroke withoutDabs(const SurfaceStroke& stroke)
-{
-    SurfaceStroke bare;
-    bare.color = stroke.color;
-    bare.opacity = stroke.opacity;
-    bare.part = stroke.part;
-    bare.bristles = stroke.bristles;
-    bare.seed = stroke.seed;
-    bare.grain = stroke.grain;
-    bare.haze = stroke.haze;
-    bare.facing = stroke.facing;
-    bare.standing = stroke.standing;
-    bare.hidden = stroke.hidden;
-    return bare;
-}
-
-} // namespace
-
 std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera,
     const RenderSettings& settings, RenderStats* stats)
 {
@@ -2053,6 +2337,7 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
     std::vector<std::vector<PaintedShape>> chunks((order.size() + kChunk - 1) / kChunk);
     fla::parallelFor(chunks.size(), 1, [&](size_t from, size_t to) {
         SurfaceStroke copy;
+        std::vector<SurfaceDab> dabs;
         for (size_t chunk = from; chunk < to; ++chunk)
         {
             for (size_t i = chunk * kChunk; i < std::min(order.size(), (chunk + 1) * kChunk); ++i)
@@ -2066,11 +2351,10 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
                 }
                 else
                 {
-                    std::vector<SurfaceDab> dabs = std::move(copy.dabs);
                     dabsOnCopy(model, stroke, part, dabs);
-                    copy = withoutDabs(stroke);
+                    copy = stroke;
                     copy.part = part;
-                    copy.dabs = std::move(dabs);
+                    copy.dabs = dabs;
                     projector.draw(copy, index, chunks[chunk]);
                 }
                 for (size_t k = before; k < chunks[chunk].size(); ++k)
@@ -2285,15 +2569,8 @@ Picture guidePicture(const Model& model, const Camera& camera, Guide look, const
     Picture picture;
     picture.width = camera.width;
     picture.height = camera.height;
-    std::vector<float> depths(static_cast<size_t>(camera.width) * camera.height, 0.0f);
-    std::vector<uint32_t> faces(depths.size(), 0);
-    coverModel(model, camera, [&](size_t face, size_t at, double w) {
-        if (w > depths[at])
-        {
-            depths[at] = static_cast<float>(w);
-            faces[at] = static_cast<uint32_t>(face) + 1;
-        }
-    });
+    std::vector<float> depths;
+    const std::vector<uint32_t> faces = facesSeen(model, camera, depths);
     picture.rgba.assign(depths.size() * 4, 0);
     // Both looks as gpu_painter.wgsl.h has them.
     const Lens lens(camera);
@@ -2348,13 +2625,9 @@ Picture guidePicture(const Model& model, const Camera& camera, Guide look, const
             {
                 const Triangle& t = model.triangles[face];
                 const double depth = 1.0 / depths[i];
-                const Vec3 ab = model.positions[t.b] - model.positions[t.a];
-                const Vec3 ac = model.positions[t.c] - model.positions[t.a];
-                const Vec3 at = lens.eye + lens.ray(x + 0.5, y + 0.5) * depth - model.positions[t.a];
-                const Vec3 square = cross(ab, ac);
-                const double whole = dot(square, square);
-                const double u = whole > 0.0 ? std::clamp(dot(cross(at, ac), square) / whole, 0.0, 1.0) : 0.0;
-                const double v = whole > 0.0 ? std::clamp(dot(cross(ab, at), square) / whole, 0.0, 1.0 - u) : 0.0;
+                double u = 0.0;
+                double v = 0.0;
+                sharesAt(model, face, lens.eye + lens.ray(x + 0.5, y + 0.5) * depth, u, v);
                 const size_t corner = static_cast<size_t>(face - model.parts[t.part].firstTriangle) * 3;
                 const std::vector<Vec3>& ways = facing[t.part];
                 const Vec3 way = normalized(ways[corner] * (1.0 - u - v) + ways[corner + 1] * u + ways[corner + 2] * v);

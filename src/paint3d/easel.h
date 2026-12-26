@@ -58,6 +58,17 @@ struct HandBrush
     bool modelColor = false;
     /// Paint on the object the stroke begins on and no other.
     bool keepToObject = true;
+    enum class On
+    {
+        Surface,
+        /// So many times its own width above the surface, and past its outline.
+        Above,
+        /// On a level facing the eye, as far off as the model is where the
+        /// stroke begins, or where it comes nearest to there.
+        Air
+    };
+    On on = On::Surface;
+    double height = 1.0;
 };
 
 /// The strokes painted on one model, and what was done to undo.
@@ -71,6 +82,7 @@ public:
 
     const std::vector<SurfaceStroke>& strokes() const { return *_strokes; }
     /// The strokes as they are now, which stay so whatever is painted after.
+    /// They share their dabs with those, so that going on costs little.
     std::shared_ptr<const std::vector<SurfaceStroke>> snapshot() const { return _strokes; }
 
     /// A stroke of the brush, seen from \a view: begin() with the pen's first
@@ -90,6 +102,11 @@ public:
     int erase(const Camera& view, double x, double y);
     /// False when nothing was.
     bool finishErase();
+
+    /// Another step: rubs out strokes, by their place, or has others in place
+    /// of them. They give the first that is different.
+    size_t eraseAll(std::vector<size_t> strokes);
+    size_t replace(std::vector<std::pair<size_t, SurfaceStroke>> strokes);
 
     /// The color at a point: the paint's, or the model's own where it is bare.
     bool colorAt(const Camera& view, double x, double y, Color& color) const;
@@ -123,6 +140,8 @@ private:
         size_t added = 0;
         std::vector<SurfaceStroke> kept;
         std::vector<size_t> erased;
+        /// Those put in place of others, or while it is done the others.
+        std::vector<std::pair<size_t, SurfaceStroke>> replaced;
         /// What the model lost, the strokes that went with it, and those
         /// that lost only some of their dabs, as they were.
         Gone gone;
@@ -132,6 +151,7 @@ private:
     void takeOut(Step& step);
     void putBack(Step& step);
     void did(Step step);
+    size_t swap(Step& step);
     Color colorUnder(const Camera& view, const fla::BrushSample& sample, double size) const;
     void repaint();
     std::vector<SurfaceStroke>& own();
@@ -150,6 +170,17 @@ private:
     std::vector<fla::BrushSample> _pen;
     std::vector<size_t> _rubbed;
 };
+
+/// Pulls a stroke across a view, as it is seen on \a part: the dab nearest to
+/// a point of the picture by so many pixels, and those within \a reach pixels
+/// along the stroke less the farther they are, or with 0 all of it. What is
+/// on the surface goes over that; what is off it stays as far from the eye.
+SurfaceStroke pulled(const Model& model, const Camera& view, const SurfaceStroke& stroke, uint32_t part, double x, double y,
+    double right, double down, double reach);
+
+/// Where the dabs of a stroke are seen on \a part, leaving out those behind
+/// the eye.
+std::vector<fla::Point> seenAlong(const Model& model, const Camera& view, const SurfaceStroke& stroke, uint32_t part);
 
 /// Strokes as bytes, those rubbed out left out, and back again for the model
 /// they are on; and a model, its points as floats. Its items may be given

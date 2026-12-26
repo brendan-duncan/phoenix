@@ -59,8 +59,10 @@ Image::Level halved(const Image::Level& from)
 
 } // namespace
 
-Color Image::at(double u, double v, Wrap across, Wrap down, double level) const
+Color Image::at(double u, double v, Wrap across, Wrap down, double level, float* alpha) const
 {
+    if (alpha)
+        *alpha = 1.0f;
     if (levels.empty() || !std::isfinite(u) || !std::isfinite(v) || std::fabs(u) > 1e5 || std::fabs(v) > 1e5)
         return {1.0f, 1.0f, 1.0f};
     const Level& from = levels[static_cast<size_t>(std::clamp(level + 0.5, 0.0, static_cast<double>(levels.size() - 1)))];
@@ -68,7 +70,7 @@ Color Image::at(double u, double v, Wrap across, Wrap down, double level) const
     const double y = v * from.height - 0.5;
     const int left = static_cast<int>(std::floor(x));
     const int top = static_cast<int>(std::floor(y));
-    double sum[3] = {};
+    double sum[4] = {};
     for (const int dy : {0, 1})
         for (const int dx : {0, 1})
         {
@@ -76,9 +78,11 @@ Color Image::at(double u, double v, Wrap across, Wrap down, double level) const
             const uint8_t* texel = &from.rgba[(static_cast<size_t>(wrapped(top + dy, from.height, down)) * from.width
                                                   + wrapped(left + dx, from.width, across))
                 * 4];
-            for (int k = 0; k < 3; ++k)
+            for (int k = 0; k < 4; ++k)
                 sum[k] += share * texel[k] / 255.0;
         }
+    if (alpha)
+        *alpha = static_cast<float>(sum[3]);
     return {static_cast<float>(sum[0]), static_cast<float>(sum[1]), static_cast<float>(sum[2])};
 }
 

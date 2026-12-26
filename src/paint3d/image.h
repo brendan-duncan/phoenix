@@ -42,7 +42,8 @@ struct Image
 
     /// The color at a place, \a u across and \a v down from 0 to 1, out of
     /// the level nearest to \a level.
-    Color at(double u, double v, Wrap across, Wrap down, double level = 0.0) const;
+    /// How solid it is there goes to \a alpha.
+    Color at(double u, double v, Wrap across, Wrap down, double level = 0.0, float* alpha = nullptr) const;
 };
 
 /// Never null: an image that can't be read has no levels.
