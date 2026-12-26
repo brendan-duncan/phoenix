@@ -733,12 +733,11 @@ void MainWindow::paint3DScene()
         window->setObjectName("paint3DWindow");
         window->setAttribute(Qt::WA_DeleteOnClose);
         window->toolBar()->addSeparator();
-        QAction* look = window->act("From Camera", Qt::Key_C, "Look through the layer's camera on this frame",
+        using paint3dicons::Icon;
+        window->act("paint3DFromCamera", Icon::FromCamera, "From Camera", Qt::Key_C, "Look through the layer's camera on this frame",
             [this] { look3DFromCamera(); });
-        look->setObjectName("paint3DFromCamera");
-        QAction* key = window->act("Set Camera", Qt::Key_K, "Put the layer's camera here on this frame, as a keyframe",
+        window->act("paint3DSetCamera", Icon::SetCamera, "Set Camera", Qt::Key_K, "Put the layer's camera here on this frame, as a keyframe",
             [this] { set3DCameraHere(); });
-        key->setObjectName("paint3DSetCamera");
         // The document's own history: a stroke is a step like any other.
         window->undoing = [this] { undo(); };
         window->redoing = [this] { redo(); };
@@ -802,11 +801,10 @@ void MainWindow::paint3DScene()
                 pose3DPainting();
             }});
         _shows3DCameraWay = false;
-        QAction* keyModel = window->act("Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
+        QAction* keyModel = window->act("paint3DKeyModel", Icon::KeyModel, "Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
             "Give the models picked a keyframe where they are on this frame. From then on, placing them on another frame moves them there over time",
             [this] { key3DModelHere(); });
-        window->toolBar()->widgetForAction(keyModel)->setObjectName("paint3DKeyModel");
-        window->whilePlacing(keyModel);
+        window->whilePicked(keyModel);
         connect(_player, &Player::currentFrameChanged, window, [this] { pose3DPainting(); });
     }
     const bool another = _paint3DLayer != layer || !_paint3D->canvas()->scene();

@@ -237,6 +237,7 @@ set(HEADERS
     src/gui/camera_tool.h
     src/gui/paint3d_canvas.h
     src/gui/paint3d_models.h
+    src/gui/paint3d_icons.h
     src/gui/paint3d_window.h
     src/gui/scene3d_picture.h
     src/gui/bone_tool.h
@@ -619,6 +620,7 @@ set(SOURCES
     src/gui/paint3d_canvas.cpp
     src/gui/paint3d_strokes.cpp
     src/gui/paint3d_models.cpp
+    src/gui/paint3d_icons.cpp
     src/gui/paint3d_window.cpp
     src/gui/scene3d_picture.cpp
     src/gui/stage_drawers.cpp

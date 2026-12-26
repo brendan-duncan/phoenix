@@ -1,6 +1,7 @@
 #pragma once
 
 #include "paint3d_canvas.h"
+#include "paint3d_icons.h"
 #include "paint3d_models.h"
 
 #include <QMainWindow>
@@ -9,13 +10,13 @@
 
 class QAction;
 class QComboBox;
-class QCheckBox;
 class QKeySequence;
 class QSlider;
 class QToolBar;
 class QToolButton;
 
-/// The window a 3D scene is painted in: its canvas under a bar of brushes.
+/// The window a 3D scene is painted in: its canvas, with the tools down the
+/// left side, and above it a bar of commands and one of the tool's settings.
 /// What undo goes back through is the owner's to say.
 class Paint3DWindow : public QMainWindow
 {
@@ -78,25 +79,28 @@ public:
 
     Paint3DCanvas* canvas() const { return _canvas; }
     QToolBar* toolBar() const { return _bar; }
-    /// A button on the bar, before \a before or at its end.
-    QAction* act(const QString& text, const QKeySequence& key, const QString& tip, const std::function<void()>& run,
-        QAction* before = nullptr);
+    /// A button at the end of the bar of commands.
+    QAction* act(const char* name, paint3dicons::Icon icon, const QString& text, const QKeySequence& key, const QString& tip,
+        const std::function<void()>& run);
 
-    /// Shows the model in its own colors, as the box on the bar does.
+    /// Shows the model in its own colors, as Show > Materials does.
     void setMaterials(bool on);
 
     void undo();
     void redo();
-    /// Shows \a action only while models are placed.
-    void whilePlacing(QAction* action);
+    /// Has \a action work only while there are models picked.
+    void whilePicked(QAction* action);
     /// Brings the bar in line with the canvas and the history.
     void refresh();
     /// Brings the list of models in line with how they stand.
     void refreshModels();
 
 private:
-    QSlider* slider(const QString& name, const QString& tip, int least, int most, int value, const std::function<void(int)>& run);
-    QCheckBox* check(const QString& text, const QString& tip, bool on, const std::function<void(bool)>& run);
+    QSlider* slider(const QString& name, const QString& tip, int least, int most, int value, const std::function<void(int)>& run,
+        std::vector<QAction*>& with);
+    /// A button on \a bar, before \a before or at its end.
+    QAction* put(QToolBar* bar, const char* name, paint3dicons::Icon icon, const QString& text, const QKeySequence& key, const QString& tip,
+        const std::function<void()>& run, Qt::ToolButtonStyle style = Qt::ToolButtonIconOnly, QAction* before = nullptr);
     /// The menu of the brush's options, and that of the drawings.
     QAction* addOptions();
     void addDrawings();
@@ -110,6 +114,9 @@ private:
 
     Paint3DCanvas* _canvas = nullptr;
     QToolBar* _bar = nullptr;
+    QToolBar* _tools = nullptr;
+    /// What the tool in use can be set to.
+    QToolBar* _settings = nullptr;
     QAction* _paint = nullptr;
     QAction* _erase = nullptr;
     QAction* _strokes = nullptr;
@@ -121,6 +128,11 @@ private:
     std::vector<QAction*> _heights;
     QAction* _place = nullptr;
     std::vector<QAction*> _placing;
+    /// Those that stay in sight while there is nothing to place.
+    std::vector<QAction*> _enabledPlacing;
+    QAction* _delete = nullptr;
+    QAction* _afterDelete = nullptr;
+    QAction* _stampLine = nullptr;
     /// The brush's things on the bar, which make room for them.
     std::vector<QAction*> _brushes;
     Layout _layout3D;
@@ -138,7 +150,6 @@ private:
     /// Those that need models picked, and what they need of them.
     std::vector<QAction*> _needPicked;
     QAction* _sharePaint = nullptr;
-    QCheckBox* _snap = nullptr;
     class QDoubleSpinBox* _step = nullptr;
     class QLabel* _hint = nullptr;
     QAction* _undo = nullptr;
@@ -154,6 +165,7 @@ private:
     QAction* _modelColor = nullptr;
     /// Drawings shown in turn.
     QToolButton* _drawing = nullptr;
+    QAction* _drawingOnBar = nullptr;
     std::vector<QAction*> _drawingItems;
     QAction* _onion = nullptr;
 };

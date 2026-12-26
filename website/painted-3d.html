@@ -66,6 +66,16 @@
 
 <p>The sky, the sea and the beam of light are 2D. The camera circles the middle of the tower, so the lamp stays in one place on the stage and the beam needs no following. One layer of light is above the scene and one below, which makes the beam pass in front of the tower and then behind it.</p>
 
+<h2 id="paint-window">The Paint window</h2>
+
+<ul>
+  <li><strong>Tools</strong> are down the left side: Paint, Erase and Strokes work on the paint, and Place and Stamp on the models.</li>
+  <li><strong>The top row</strong> is always the same. It has undo and redo, the buttons that add, duplicate, delete and arrange models, the <strong>Drawing</strong> and <strong>Show</strong> menus, and the camera's buttons. A button is faint while there is nothing for it to work on.</li>
+  <li><strong>The row under it</strong> has the settings of the tool you are using, such as the brush for Paint, or Move, Turn and Resize for Place.</li>
+</ul>
+
+<p>Rest the pointer on a button to see what it does and its key.</p>
+
 <h2 id="painting">Painting</h2>
 
 <dl class="defs">
@@ -89,7 +99,7 @@
   <dt>Move</dt><dd><kbd>Shift</kbd>-drag takes all the picked ones along.</dd>
   <dt>Recolor (<kbd>I</kbd>)</dt><dd>Gives them the brush's color and opacity.</dd>
   <dt>Thickness</dt><dd><kbd>[</kbd> thins them and <kbd>]</kbd> thickens them.</dd>
-  <dt>Delete (<kbd>Backspace</kbd>)</dt><dd>Takes them away.</dd>
+  <dt>Delete (<kbd>Delete</kbd> or <kbd>Backspace</kbd>)</dt><dd>Takes them away.</dd>
 </dl>
 
 <h3 id="fill-strokes">Filling an object with strokes</h3>
@@ -114,6 +124,8 @@
   <dt>Wireframe (<kbd>Shift</kbd>+<kbd>W</kbd>)</dt><dd>The edges of the model's triangles, to see how a surface runs.</dd>
   <dt>Bare Spots (<kbd>O</kbd>)</dt><dd>Marks in pink every place the camera will see unpainted at some moment of the shot, so you paint those and leave the rest. The marks go as you paint over them. Turn it off and on to look again after you move the camera.</dd>
   <dt>Turn Round (<kbd>Space</kbd>)</dt><dd>Keeps turning the view round the model.</dd>
+  <dt>Camera's Path (<kbd>P</kbd>)</dt><dd>The way the camera goes, to <a href="#shape-paths">shape</a> while Place is on.</dd>
+  <dt>List of Models (<kbd>Shift</kbd>+<kbd>M</kbd>)</dt><dd>The <a href="#models-list">list</a> beside the picture.</dd>
 </dl>
 
 <h2 id="stroke-look">Strokes that move by themselves</h2>
@@ -176,7 +188,7 @@
 
 <h2 id="layout">Laying out a scene</h2>
 
-<p>Press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window to arrange the models. The bar changes to the tools below, and a model's paint goes along with everything you do to it.</p>
+<p>Press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window to arrange the models. The row of settings changes to the ones below, and a model's paint goes along with everything you do to it.</p>
 
 <figure>
   <img src="assets/shots/paint3d-forest.webp" alt="The Paint window with a small wood of painted fir trees; one tree is picked, with a box around it and red, green and blue arrows at its foot, and a list of the models on the right" width="1400" height="800" loading="lazy">
@@ -214,7 +226,7 @@
   <li><strong>Find:</strong> type part of a name in the box at the top to list only the models that match.</li>
 </ul>
 
-<p>The eye and the lock on a picked model change all the models you have picked. To close the list or bring it back, press <kbd>Shift</kbd>+<kbd>M</kbd>, or choose <span class="menu-path">Arrange &rsaquo; List of Models</span> while Place is on.</p>
+<p>The eye and the lock on a picked model change all the models you have picked. To close the list or bring it back, press <kbd>Shift</kbd>+<kbd>M</kbd>, or choose <span class="menu-path">Show &rsaquo; List of Models</span>.</p>
 
 <h3 id="copies">From one tree to a forest</h3>
 
@@ -230,7 +242,7 @@
 <p><strong>Duplicate</strong> (<kbd>Ctrl</kbd>+<kbd>D</kbd>) puts one copy beside the original. Move, turn or resize the copy, and Duplicate again repeats the same change, for a row of fence posts or a winding stair. A copy of a model with keyframes makes the same move from its own place.</p>
 <h3 id="share-paint">Copies that share their paint</h3>
 <p>New copies share the paint of the model they were made from. Paint or erase on any one of them and it changes on all, so you can stamp a forest first and finish the tree afterwards. The paint is stored once however many copies there are, which keeps the file small. Each copy still has its own place, turn, size, stretch and animation.</p>
-<p>To make one different, pick it and choose <span class="menu-path">Arrange &rsaquo; Give Its Own Paint</span> (<kbd>U</kbd>). It looks the same at first, and from then on it is painted on its own. Joining or separating a copy also gives it its own paint. To have copies share again, pick them, Shift-clicking last the one whose paint they should all get, and choose <span class="menu-path">Arrange &rsaquo; Share Paint of the Last Picked</span> (<kbd>Shift</kbd>+<kbd>U</kbd>). It replaces the paint the others had, and Undo brings that back. To have every new copy start out with its own paint, turn off <strong>Share paint</strong> on the bar before you duplicate or stamp.</p>
+<p>To make one different, pick it and choose <span class="menu-path">Arrange &rsaquo; Give Its Own Paint</span> (<kbd>U</kbd>). It looks the same at first, and from then on it is painted on its own. Joining or separating a copy also gives it its own paint. To have copies share again, pick them, Shift-clicking last the one whose paint they should all get, and choose <span class="menu-path">Arrange &rsaquo; Share Paint of the Last Picked</span> (<kbd>Shift</kbd>+<kbd>U</kbd>). It replaces the paint the others had, and Undo brings that back. To have every new copy start out with its own paint, turn off <strong>Share paint</strong> before you duplicate or stamp.</p>
 
 <h3 id="arrange-menu">The Arrange menu</h3>
 
@@ -275,7 +287,7 @@
   <li><kbd>Ctrl</kbd>-click a dot to have the path go smoothly through it by itself again.</li>
 </ul>
 
-<p>The camera's path can be shaped too: press <kbd>P</kbd>, or choose <span class="menu-path">Arrange &rsaquo; Camera's Path</span>. It is drawn in pink, with the camera where it is on this frame. Turn the view and zoom out to see it from outside. Click one of its dots, and a ring also shows the point the camera looks at there; drag that to aim it.</p>
+<p>The camera's path can be shaped too: with Place on, press <kbd>P</kbd> or choose <span class="menu-path">Show &rsaquo; Camera's Path</span>. It is drawn in pink, with the camera where it is on this frame. Turn the view and zoom out to see it from outside. Click one of its dots, and a ring also shows the point the camera looks at there; drag that to aim it.</p>
 
 <h2 id="animated-models">Animated models</h2>
 

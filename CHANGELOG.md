@@ -2,6 +2,11 @@
 
 What changed in each release of Phoenix, newest first.
 
+## Unreleased
+
+- The [Paint window](https://phoenixanimate.com/painted-3d.html#paint-window) for 3D scenes has icons and a clearer layout: tools down the left side, a row of commands that stays the same, and under it the settings of the tool you are using. Delete works on picked strokes as well as models, and List of Models and Camera's Path are now in the Show menu
+- The Paint Bucket fills areas drawn with a textured brush, such as Dry Bristle. The paint goes under the stroke as a shape of its own, and several strokes that cross can close an area together. Before, the fill was added but could not be seen
+
 ## 0.36.0
 
 - [Painted 3D scenes](https://phoenixanimate.com/painted-3d.html): bring in a 3D model (glTF), paint brush strokes on it from any side, and film the paint with an animated 3D camera that can circle, fly through and look round, or be shared by several scenes. A scene can hold several models, and animated ones play with the paint following them, one animation blending into the next with their steps in time. Models can be keyframed to cross the scene, facing the way they go and staying on its hills, with their steps matched to the ground. [Paths](https://phoenixanimate.com/painted-3d.html#shape-paths) of models and of the camera show in 3D and are shaped with handles, and Function Curves shows the 3D camera's values. Strokes can take their color from a model's textures, and the model can stay a hidden guide or be drawn under the paint. Paint on the surface, above it or in the air, [bend, move and recolor strokes](https://phoenixanimate.com/painted-3d.html#edit-strokes) you have painted, and see every bare spot the camera will find. Copy Layers and Paste Layers take a scene into another document. Scenes are kept in Phoenix documents (.phx) only

@@ -39,9 +39,9 @@ public:
     Studio()
         : Paint3DWindow(nullptr)
     {
-        QAction* first = toolBar()->actions().value(0);
-        act("Open\u2026", QKeySequence::Open, "Open a glTF model or a painting", [this] { open(); }, first);
-        act("Save", QKeySequence::Save, "Save the painting", [this] { save(); }, first);
+        toolBar()->addSeparator();
+        act("studioOpen", paint3dicons::Icon::None, "Open\u2026", QKeySequence::Open, "Open a glTF model or a painting", [this] { open(); });
+        act("studioSave", paint3dicons::Icon::None, "Save", QKeySequence::Save, "Save the painting", [this] { save(); });
         undoing = [this] { scene()->changed(scene()->painting.undo()); };
         redoing = [this] { scene()->changed(scene()->painting.redo()); };
         canUndo = [this] { return scene() && scene()->painting.canUndo(); };
