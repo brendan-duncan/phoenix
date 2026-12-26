@@ -206,8 +206,8 @@ bool ItemPose::alike(const ItemPose& o) const
     const Placement& a = place;
     const Placement& b = o.place;
     return a.at == b.at && a.turn == b.turn && a.tilt == b.tilt && a.lean == b.lean && a.scale == b.scale
-        && a.stretch == b.stretch && a.shown == b.shown && a.clip == b.clip
-        && std::equal(before.begin(), before.end(), o.before.begin(), o.before.end(), [](const auto& x, const auto& y) { return x.clip == y.clip; });
+        && a.stretch == b.stretch && a.shown == b.shown && a.clip == b.clip && onSpot == o.onSpot
+        && std::equal(before.begin(), before.end(), o.before.begin(), o.before.end(), [](const auto& x, const auto& y) { return x.clip == y.clip && x.onSpot == y.onSpot; });
 }
 
 void Model::prepare()
@@ -313,7 +313,7 @@ void Model::place(const Item& item, const ItemPose& pose, Vec3* out) const
     if (played)
     {
         std::vector<Rig::Playing> playing = pose.before;
-        playing.push_back({at.clip, pose.time, pose.share});
+        playing.push_back({at.clip, pose.time, pose.share, pose.onSpot});
         item.rig->pose(playing, out);
     }
     else
@@ -375,11 +375,9 @@ void Model::settle(const std::vector<bool>& changed)
         const Item& item = items[i];
         ItemPose moment = _pose[i];
         // Going over from one clip to another, over all of both.
-        std::vector<int> clips;
-        for (const Rig::Playing& each : moment.before)
-            clips.push_back(each.clip);
-        clips.push_back(moment.place.clip);
-        const bool played = item.rig && (clips.size() > 1 || clips[0] >= 0);
+        std::vector<Rig::Playing> clips = moment.before;
+        clips.push_back({moment.place.clip, 0.0, 1.0, moment.onSpot});
+        const bool played = item.rig && (clips.size() > 1 || clips[0].clip >= 0);
         const int moments = played ? 16 : 1;
         moment.before.clear();
         for (uint32_t p = item.firstPart; p < item.firstPart + item.partCount; ++p)
@@ -390,7 +388,8 @@ void Model::settle(const std::vector<bool>& changed)
             if (played)
             {
                 points.resize(item.positionCount);
-                moment.place.clip = clips[static_cast<size_t>(k / moments)];
+                moment.place.clip = clips[static_cast<size_t>(k / moments)].clip;
+                moment.onSpot = clips[static_cast<size_t>(k / moments)].onSpot;
                 if (moment.place.clip < 0 && k % moments)
                     continue;
                 moment.time = moment.place.clip < 0 ? 0.0

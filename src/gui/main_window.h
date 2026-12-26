@@ -86,6 +86,7 @@ class Model;
 struct Vec3;
 }
 namespace fla::scene3d {
+struct HeldScene;
 class Scene;
 struct Copy;
 }
@@ -1258,9 +1259,11 @@ private:
     /// waits (bitmaps, sounds); they are read again when it is shown.
     void releaseParkedMedia(DocumentTab& tab);
 
-    /// Copy Layers: copies of the layers, for the document they came from.
+    /// Copy Layers: copies of the layers, for the document they came from,
+    /// and the 3D scenes among them for any.
     std::vector<std::unique_ptr<fla::Layer>> _copiedLayers;
     const fla::Document* _copiedLayersFrom = nullptr;
+    std::vector<fla::scene3d::HeldScene> _copiedScenes;
     /// Scene: the document's scenes.
     class ScenePanel* _scenes = nullptr;
     QDockWidget* _scenesDock = nullptr;

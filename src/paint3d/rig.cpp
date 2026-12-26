@@ -163,8 +163,20 @@ std::vector<Matrix> Rig::places(const std::vector<Node>& now)
 void Rig::pose(const std::vector<Playing>& playing, Vec3* out) const
 {
     Stance now = playing.empty() ? stance(-1, 0.0) : stance(playing[0].clip, playing[0].time);
+    // How far those have carried the body that are to stay on the spot, mixed
+    // as they are.
+    Vec3 back;
+    const auto gone = [&](const Playing& one) {
+        const double length = one.onSpot && one.clip >= 0 && static_cast<size_t>(one.clip) < clips.size() ? clips[static_cast<size_t>(one.clip)].length : 0.0;
+        return length > 0.0 ? carried(one.clip) * (one.time / length) : Vec3{};
+    };
+    if (!playing.empty())
+        back = gone(playing[0]);
     for (size_t i = 1; i < playing.size(); ++i)
+    {
         mix(now, stance(playing[i].clip, playing[i].time), playing[i].share);
+        back = painted3d::mix(back, gone(playing[i]), playing[i].share);
+    }
     const std::vector<std::vector<float>>& weights = now.weights;
     const std::vector<Matrix> place = places(now.nodes);
     for (size_t b = 0; b < bodies.size(); ++b)
@@ -198,13 +210,19 @@ void Rig::pose(const std::vector<Playing>& playing, Vec3* out) const
                     whole += by;
                     pulled = pulled + pull[joints[at * 4 + k]].map(p) * by;
                 }
-                out[at] = whole > 0.0 ? pulled * (1.0 / whole) : place[body.node].map(p);
+                out[at] = (whole > 0.0 ? pulled * (1.0 / whole) : place[body.node].map(p)) - back;
             }
         });
     }
 }
 
-Vec3 Rig::ground(int clip) const
+Vec3 Rig::carried(int clip) const
+{
+    const Walk walk = known(clip);
+    return walk.carries ? walk.ground : Vec3{};
+}
+
+Rig::Walk Rig::known(int clip) const
 {
     const std::lock_guard<std::mutex> lock(_known.mutex);
     const auto found = _known.grounds.find(clip);
@@ -213,7 +231,7 @@ Vec3 Rig::ground(int clip) const
     return _known.grounds[clip] = walked(clip);
 }
 
-Vec3 Rig::walked(int which) const
+Rig::Walk Rig::walked(int which) const
 {
     const size_t count = pointCount();
     if (which < 0 || static_cast<size_t>(which) >= clips.size() || !(clips[static_cast<size_t>(which)].length > 0.0) || count == 0)
@@ -306,7 +324,7 @@ Vec3 Rig::walked(int which) const
         gone = gone + (before[i] - start[i]) * (1.0 / count);
     gone.y = 0.0;
     if (painted3d::length(gone) > tall * 0.05)
-        return {};
+        return {gone, true};
     // In the middle of all those on the ground, so that a heel that comes
     // down or a toe that turns doesn't count for much.
     std::vector<double> x;
@@ -324,7 +342,7 @@ Vec3 Rig::walked(int which) const
     if (x.empty())
         return {};
     const Vec3 whole{-middle(x) * kMoments, 0.0, -middle(z) * kMoments};
-    return painted3d::length(whole) > tall * 0.15 ? whole : Vec3{};
+    return {painted3d::length(whole) > tall * 0.15 ? whole : Vec3{}, false};
 }
 
 std::optional<Rig::Steps> Rig::steps(int first, int second) const
@@ -445,12 +463,38 @@ std::optional<Rig::Steps> Rig::compared(int first, int second) const
     for (size_t on = 0; on < kMoments; ++on)
         likeness[on] = alike(strideA, strideB, on);
     const size_t best = static_cast<size_t>(std::max_element(likeness.begin(), likeness.end()) - likeness.begin());
+    // Legs that swing alike but in another order, as in a walk and a gallop:
+    // each joint by itself, when it goes best with itself in the other. How
+    // far they swing has to be much alike too, or a body that only breathes
+    // would go with some of them.
+    double each = 0.0;
+    double sizes[2] = {};
+    for (size_t j = 0; j < wide; ++j)
+    {
+        double most = 0.0;
+        for (size_t on = 0; on < kMoments; ++on)
+        {
+            double both = 0.0;
+            for (size_t k = 0; k < kMoments; ++k)
+                both += dot(strideA[k * wide + j], strideB[(k + on) % kMoments * wide + j]);
+            most = std::max(most, both);
+        }
+        each += most;
+        for (size_t k = 0; k < kMoments; ++k)
+        {
+            sizes[0] += dot(strideA[k * wide + j], strideA[k * wide + j]);
+            sizes[1] += dot(strideB[k * wide + j], strideB[k * wide + j]);
+        }
+    }
+    const double all = std::sqrt(sizes[0] * sizes[1]);
+    const double apart = all > 0.0 && std::min(sizes[0], sizes[1]) > 0.16 * std::max(sizes[0], sizes[1]) ? each / all : 0.0;
+    const double well = apart > 0.7 ? std::max(likeness[best], apart) : likeness[best];
     // Between two moments, where a curve through three of them is highest.
     const double low = likeness[(best + kMoments - 1) % kMoments];
     const double high = likeness[(best + 1) % kMoments];
     const double bend = low - 2.0 * likeness[best] + high;
     const double more = bend < 0.0 ? std::clamp(0.5 * (low - high) / bend, -0.5, 0.5) : 0.0;
-    return Steps{static_cast<double>(inA), static_cast<double>(inB), (best + more) / kMoments, likeness[best]};
+    return Steps{static_cast<double>(inA), static_cast<double>(inB), (best + more) / kMoments, well};
 }
 
 double Rig::handedness(const Body& body) const

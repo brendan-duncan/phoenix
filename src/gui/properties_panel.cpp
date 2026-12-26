@@ -4483,7 +4483,7 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
         ground->setEnabled(walks);
         ground->setChecked(walks && shown.byGround);
         ground->setToolTip(walks ? "Step as far as the model moves, so that its feet don't slide; Speed is then 100% for a perfect match"
-                                 : "For an animation that walks on the spot and loops, on a model that moves between keyframes");
+                                 : "For an animation that walks and loops, on a model that moves between keyframes");
         connect(ground, &QCheckBox::clicked, this, [=](bool on) { choose("Match Steps to the Ground", [on](Placement& p) { p.byGround = on; }); });
         section->addWide(14, ground);
     }

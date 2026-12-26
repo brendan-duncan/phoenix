@@ -49,13 +49,13 @@ What it showed:
 - [x] Shape a model's path by hand, and keep it on the ground of another model.
 - [x] Blend from one of a model's animations into the next.
 - [x] Line up the steps of a walk and a run while one goes into the other.
-- [ ] Line up different gaits of four-legged models, such as a walk and a gallop.
+- [x] Line up different gaits of four-legged models, such as a walk and a gallop.
 - [x] Match the speed of a walk to the ground it covers.
-- [ ] Use walks that carry the body forward themselves, by taking that out of them.
+- [x] Use walks that carry the body forward themselves, by taking that out of them.
 - [x] Show the guide shaded or hidden.
 - [x] Show it in the model's own colors and textures, and draw it in the movie when asked.
 - [x] Show it as a wireframe.
-- [ ] Copy a scene's layer into another document.
+- [x] Copy a scene's layer into another document.
 
 ## 3. Painting
 

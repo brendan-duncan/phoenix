@@ -221,14 +221,16 @@
   <dt>Loop</dt><dd>Begins again at the end instead of holding the last pose.</dd>
   <dt>Switch Here</dt><dd>Plays something else from the current frame on, such as a walk that ends in a stand. Press it, then choose under <strong>Plays</strong>.</dd>
   <dt>Blend</dt><dd>After a switch, how many frames it takes to go from the old animation into the new one. Both keep playing meanwhile, and the paint follows. 0 changes at once.</dd>
-  <dt>Keep in step</dt><dd>Lines up the steps of two animations that loop, such as a walk and a run. The new one begins on the step the old one is at, whatever foot its file starts on, and the pace changes smoothly while they blend. <strong>From frame</strong> is then not used. It is on for a new switch, and can't be chosen when the two move too differently, such as a walk and a stand.</dd>
+  <dt>Keep in step</dt><dd>Lines up the steps of two animations that loop, such as a walk and a run, or a dog's walk and gallop. The new one begins on the step the old one is at, whatever foot its file starts on, and the pace changes smoothly while they blend. <strong>From frame</strong> is then not used. It is on for a new switch, and can't be chosen when the two move too differently, such as a walk and a stand.</dd>
 </dl>
 
 <h3 id="match-steps">Walking without sliding</h3>
 
-<p>A walk is usually made on the spot. When you key a model that plays one, <strong>Match steps to the ground</strong> comes on, and the model steps as far as it moves. Its feet stay where they come down, however you ease the move, and it stops walking when it stops moving. Leave <strong>Speed</strong> at 100% for a perfect match.</p>
+<p>When you key a model that plays one, <strong>Match steps to the ground</strong> comes on, and the model steps as far as it moves. Its feet stay where they come down, however you ease the move, and it stops walking when it stops moving. Leave <strong>Speed</strong> at 100% for a perfect match.</p>
 
-<p>When the model comes to a stop, use <strong>Switch Here</strong> to go into a stand, or it holds the middle of a step. The check box can't be used when an animation doesn't walk or loop, or already carries the model forward itself.</p>
+<p>When the model comes to a stop, use <strong>Switch Here</strong> to go into a stand, or it holds the middle of a step. The check box can't be used when an animation doesn't walk or loop.</p>
+
+<p>It makes no difference whether a walk was made on the spot or carries the model forward itself. While such an animation loops, the model stays with its keyframes instead of jumping back at the end of each round. Played once, without <strong>Loop</strong>, a leap still lands where it was made to.</p>
 
 <h2 id="pin-layer">Pinning 2D art to a place</h2>
 

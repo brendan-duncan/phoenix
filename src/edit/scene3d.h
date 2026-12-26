@@ -463,6 +463,25 @@ private:
     bool _made = false;
 };
 
+/// A scene as it was when its layer was copied, to go into any document.
+struct HeldScene
+{
+    std::string name;
+    LazyBytes model;
+    LazyBytes paint;
+};
+/// The scenes \a layers show, each once.
+std::vector<HeldScene> hold(const Document& document, const std::vector<const Layer*>& layers);
+/// Of \a layers those that can go into another document: the ones that show
+/// scenes, and the folders they are in.
+std::vector<const Layer*> portable(const std::vector<const Layer*>& layers);
+/// Puts copies of such layers' scenes into \a document, by commands to undo,
+/// and has the layers, not on a timeline yet, show those. A layer that
+/// followed the camera of one not among them has its own. False, with
+/// nothing done, when a scene can't be read.
+bool bring(CommandStack& commands, Document& document, const std::vector<HeldScene>& scenes, const std::vector<Layer*>& layers,
+    std::string& error);
+
 /// Puts a scene's files in a document. The layer that shows it is added by
 /// a command of its own.
 class AddSceneCommand : public Command

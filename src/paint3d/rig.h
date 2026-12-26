@@ -92,8 +92,10 @@ struct Rig
         int clip = -1;
         double time = 0.0;
         double share = 1.0;
+        /// Without going along, when the clip carries the body along itself.
+        bool onSpot = false;
 
-        bool operator==(const Playing& o) const { return clip == o.clip && time == o.time && share == o.share; }
+        bool operator==(const Playing& o) const { return clip == o.clip && time == o.time && share == o.share && onSpot == o.onSpot; }
     };
 
     size_t pointCount() const { return points.size() / 3; }
@@ -104,7 +106,8 @@ struct Rig
     /// not the points, so that what turns keeps its length.
     void pose(const std::vector<Playing>& playing, Vec3* out) const;
     /// How the steps of two clips that go round go together, such as a walk's
-    /// and a run's. A clip may hold several strides, a stride being both
+    /// and a run's, or a walk's and a gallop's, whose legs swing alike but in
+    /// another order. A clip may hold several strides, a stride being both
     /// feet's steps: how many each has, how many strides on in the second
     /// the same moment of one is, and how well they go together, 1 at most.
     struct Steps
@@ -118,9 +121,12 @@ struct Rig
     std::optional<Steps> steps(int first, int second) const;
     /// How far a clip that is walked on the spot would go in one round, in the
     /// model's own units along the ground, y being up: as far as what is on
-    /// the ground is drawn back under the body. Zero for one that doesn't
-    /// walk, or that carries the body along itself. Remembered as well.
-    Vec3 ground(int clip) const;
+    /// the ground is drawn back under the body; or as far as it goes when it
+    /// carries the body along itself. Zero for one that doesn't walk.
+    /// Remembered as well.
+    Vec3 ground(int clip) const { return known(clip).ground; }
+    /// How far it carries the body along itself in one round.
+    Vec3 carried(int clip) const;
     /// Which way round a body is: under 0 when it is mirrored.
     double handedness(const Body& body) const;
     /// Whether every number in it that points at something else does.
@@ -136,7 +142,13 @@ private:
     Stance stance(int clip, double time) const;
     static void mix(Stance& into, const Stance& other, double share);
     static std::vector<Matrix> places(const std::vector<Node>& nodes);
-    Vec3 walked(int clip) const;
+    struct Walk
+    {
+        Vec3 ground;
+        bool carries = false;
+    };
+    Walk walked(int clip) const;
+    Walk known(int clip) const;
     std::optional<Steps> compared(int first, int second) const;
 
     /// A copy, which may be changed, works them out for itself.
@@ -152,7 +164,7 @@ private:
         }
         std::mutex mutex;
         std::map<std::pair<int, int>, std::optional<Steps>> of;
-        std::map<int, Vec3> grounds;
+        std::map<int, Walk> grounds;
     };
     mutable Known _known;
 };

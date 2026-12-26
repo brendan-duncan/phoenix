@@ -1056,7 +1056,18 @@ void MainWindow::forgetDocument(const fla::FLADocument* document)
     // address.
     if (document->document && document->document == _copiedLayersFrom)
     {
-        _copiedLayers.clear();
+        // 3D scenes were copied whole, and go into any document.
+        std::vector<const fla::Layer*> copied;
+        for (const auto& layer : _copiedLayers)
+            copied.push_back(layer.get());
+        const std::vector<const fla::Layer*> kept = fla::scene3d::portable(copied);
+        const auto stays = [&](const fla::Layer* layer) { return std::find(kept.begin(), kept.end(), layer) != kept.end(); };
+        for (const auto& layer : _copiedLayers)
+            if (layer->parentLayer && !stays(layer->parentLayer))
+                layer->parentLayer = nullptr;
+        _copiedLayers.erase(std::remove_if(_copiedLayers.begin(), _copiedLayers.end(),
+                                [&](const auto& layer) { return !stays(layer.get()); }),
+            _copiedLayers.end());
         _copiedLayersFrom = nullptr;
     }
     // Bitmaps out in an editor for this document have nowhere to go.
@@ -7213,7 +7224,7 @@ void MainWindow::layerClipboard(int action)
     picked = fla::layers::withContents(*timeline, picked);
 
     // Copies of the layers go in above layer index, in its folder.
-    const auto insert = [&](const std::vector<const fla::Layer*>& source, int index, const char* name, bool renamed) {
+    const auto insert = [&](const std::vector<const fla::Layer*>& source, int index, const char* name, bool renamed, bool foreign = false) {
         std::vector<fla::Layer*> copies = fla::layers::cloneLayers(source, *timeline);
         std::vector<std::string> names;
         for (fla::Layer* copy : copies)
@@ -7225,6 +7236,17 @@ void MainWindow::layerClipboard(int action)
                 copy->autoNamed = false;
             }
         }
+        fla::CommandStack& stack = _editContext.commandStack();
+        stack.beginMacro(name);
+        std::string error;
+        if (foreign && !fla::scene3d::bring(stack, *_flaDocument->document, _copiedScenes, copies, error))
+        {
+            stack.endMacro();
+            for (fla::Layer* copy : copies)
+                delete copy;
+            statusBar()->showMessage("The 3D scene could not be pasted. " + QString::fromStdString(error), 6000);
+            return false;
+        }
         fla::layers::untangleCopies(copies, names, *timeline);
         fla::Layer* folder = nullptr;
         if (index >= 0 && index < static_cast<int>(timeline->layers.size()))
@@ -7233,8 +7255,6 @@ void MainWindow::layerClipboard(int action)
             if (at && at->parentLayer && at->parentLayer->layerType == fla::Layer::Type::Folder)
                 folder = at->parentLayer;
         }
-        fla::CommandStack& stack = _editContext.commandStack();
-        stack.beginMacro(name);
         for (size_t i = 0; i < copies.size(); ++i)
         {
             if (!copies[i]->parentLayer)
@@ -7245,6 +7265,7 @@ void MainWindow::layerClipboard(int action)
         stack.breakMergeChain();
         _timelineView->refresh();
         onVisibilityChanged();
+        return true;
     };
 
     std::vector<const fla::Layer*> source;
@@ -7262,6 +7283,7 @@ void MainWindow::layerClipboard(int action)
         for (fla::Layer* copy : copies)
             _copiedLayers.emplace_back(copy);
         _copiedLayersFrom = document;
+        _copiedScenes = fla::scene3d::hold(*document, source);
         if (action == 0)
             removeLayers(timeline, picked, "Cut Layers");
         break;
@@ -7273,18 +7295,28 @@ void MainWindow::layerClipboard(int action)
             statusBar()->showMessage("Copy or cut layers first.", 3000);
             return;
         }
-        if (_copiedLayersFrom != document)
-        {
-            statusBar()->showMessage("Layers paste into the document they were copied from.", 4000);
-            return;
-        }
         std::vector<const fla::Layer*> copied;
         for (const auto& layer : _copiedLayers)
             copied.push_back(layer.get());
+        const bool foreign = _copiedLayersFrom != document;
+        if (foreign)
+            copied = fla::scene3d::portable(copied);
+        if (copied.empty())
+        {
+            statusBar()->showMessage("Layers paste into the document they were copied from. Only the layers of 3D scenes go into others.", 5000);
+            return;
+        }
         fla::Timeline* currentTimeline = nullptr;
         int current = 0;
         const int at = _timelineView->currentLayer(currentTimeline, current) && currentTimeline == timeline ? current : 0;
-        insert(copied, at, "Paste Layers", false);
+        if (insert(copied, at, "Paste Layers", false, foreign) && foreign)
+        {
+            const bool phoenix = _documentPath.isEmpty() || _documentPath.endsWith(".phx", Qt::CaseInsensitive);
+            if (!phoenix)
+                statusBar()->showMessage("Save As a Phoenix document (.phx) to keep the 3D scene: other formats leave it out.", 10000);
+            else if (copied.size() < _copiedLayers.size())
+                statusBar()->showMessage("Only the layers of 3D scenes were pasted. The others stay in the document they were copied from.", 6000);
+        }
         break;
     }
     case 3:

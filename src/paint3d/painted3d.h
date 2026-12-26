@@ -133,6 +133,8 @@ struct ItemPose
     /// its own clip there is by now.
     std::vector<Rig::Playing> before;
     double share = 1.0;
+    /// As Rig::Playing's.
+    bool onSpot = false;
 
     /// The same but for the moment.
     bool alike(const ItemPose& o) const;

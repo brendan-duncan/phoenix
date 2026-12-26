@@ -1618,11 +1618,13 @@ painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double
             Moment moment = momentAt(going, plays, k, frame);
             now.time = moment.time;
             now.share = mixed(plays[k].place.blend, frame - plays[k].since);
+            // One that goes round would jump back each time if it went along.
+            now.onSpot = plays[k].place.loop;
             for (double share = now.share; k > 0 && share < 1.0; --k)
             {
                 moment = momentBefore(going, plays, k, moment, frame);
                 share = k > 1 ? mixed(plays[k - 1].place.blend, frame - plays[k - 1].since) : 1.0;
-                now.before.insert(now.before.begin(), {plays[k - 1].place.clip, moment.time, share});
+                now.before.insert(now.before.begin(), {plays[k - 1].place.clip, moment.time, share, plays[k - 1].place.loop});
             }
         }
         pose.push_back(now);
@@ -2393,6 +2395,70 @@ AddModelCommand::AddModelCommand(Document* document, ScenePtr scene, std::shared
 void AddModelCommand::take(const std::shared_ptr<painted3d::Model>& model)
 {
     scene3d::take(*_document, *_scene, model);
+}
+
+std::vector<HeldScene> hold(const Document& document, const std::vector<const Layer*>& layers)
+{
+    std::vector<HeldScene> held;
+    for (const Layer* layer : layers)
+    {
+        const std::string name = nameOf(*layer);
+        if (std::any_of(held.begin(), held.end(), [&](const HeldScene& each) { return each.name == name; }))
+            continue;
+        if (const ScenePtr scene = find(document, name))
+            held.push_back({name, modelBytes(scene->model), paintBytes(*scene)});
+    }
+    return held;
+}
+
+std::vector<const Layer*> portable(const std::vector<const Layer*>& layers)
+{
+    std::set<const Layer*> kept;
+    for (const Layer* layer : layers)
+        if (isScene(*layer))
+        {
+            kept.insert(layer);
+            for (const Layer* above = layer->parentLayer; above && above->layerType == Layer::Type::Folder; above = above->parentLayer)
+                kept.insert(above);
+        }
+    std::vector<const Layer*> some;
+    for (const Layer* layer : layers)
+        if (kept.count(layer))
+            some.push_back(layer);
+    return some;
+}
+
+bool bring(CommandStack& commands, Document& document, const std::vector<HeldScene>& scenes, const std::vector<Layer*>& layers,
+    std::string& error)
+{
+    std::vector<std::pair<std::string, ScenePtr>> brought;
+    for (const HeldScene& held : scenes)
+    {
+        painted3d::Model model;
+        std::vector<painted3d::SurfaceStroke> strokes;
+        if (!painted3d::decodeModel(text(held.model.get()), model, error)
+            || !painted3d::decodePainting(text(held.paint.get()), model, strokes, error))
+            return false;
+        const ScenePtr scene = make(document, std::move(model), std::move(strokes), error);
+        if (!scene)
+            return false;
+        // Known from here on, for the next to get another name.
+        document.scenes3d[scene->name] = scene;
+        brought.emplace_back(held.name, scene);
+    }
+    for (const auto& each : brought)
+        commands.push(CommandPtr(new AddSceneCommand(&document, each.second)));
+    for (Layer* layer : layers)
+    {
+        const std::string name = nameOf(*layer);
+        for (const auto& each : brought)
+            if (each.first == name)
+                put(layer->extraAttributes, kScene, each.second->name);
+        const std::string followed = followedBy(*layer);
+        if (!followed.empty() && std::none_of(layers.begin(), layers.end(), [&](const Layer* other) { return other->name == followed; }))
+            setFollowed(layer->extraAttributes, {});
+    }
+    return true;
 }
 
 AddSceneCommand::AddSceneCommand(Document* document, ScenePtr scene)

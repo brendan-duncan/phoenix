@@ -933,7 +933,8 @@ TEST(scene3d_steps_go_by_the_ground)
     CLOSE(rig->ground(0).x, 0.0, 1e-6);
     CLOSE(rig->ground(1).z, 2.0, 0.02);
     CHECK(rig->ground(2) == Vec3() && rig->ground(-1) == Vec3() && rig->ground(7) == Vec3());
-    // One whose clip carries it along is left as it is.
+    // One whose clip carries it along goes as far as that, and stays on the
+    // spot when it is to.
     {
         Rig along = *rig;
         for (uint32_t i = 0; i < 3; ++i)
@@ -944,13 +945,45 @@ TEST(scene3d_steps_go_by_the_ground)
         along.nodes.resize(4);
         for (uint32_t i = 0; i < 3; ++i)
             along.bodies[i].node = i + 1;
-        for (Rig::Track& track : along.clips[0].tracks)
-            ++track.node;
+        for (Rig::Clip& clip : along.clips)
+            for (Rig::Track& track : clip.tracks)
+                ++track.node;
         Rig::Track body;
         body.times = {0, 1};
         body.values = {0, 0, 0, 0, 0, 4};
         along.clips[0].tracks.push_back(body);
-        CHECK(along.sound() && along.ground(0) == Vec3());
+        CHECK(along.sound());
+        CLOSE(along.ground(0).z, 4.0, 1e-5);
+        CLOSE(along.carried(0).z, 4.0, 1e-5);
+        CHECK(along.carried(1) == Vec3() && rig->carried(0) == Vec3());
+        std::vector<Vec3> as(3), on(3), was(3);
+        for (const double time : {0.0, 0.3, 0.8, 0.999})
+        {
+            along.pose({{0, time}}, as.data());
+            along.pose({{0, time, 1.0, true}}, on.data());
+            rig->pose({{0, time}}, was.data());
+            for (size_t i = 0; i < 3; ++i)
+            {
+                CLOSE(length(on[i] - was[i]), 0.0, 1e-5);
+                CLOSE(as[i].z - on[i].z, 4.0 * time, 1e-5);
+            }
+        }
+        // Half gone over into one on the spot, only its half is taken back.
+        along.pose({{0, 0.5, 1.0, true}, {1, 1.0, 0.5, true}}, on.data());
+        rig->pose({{0, 0.5}, {1, 1.0, 0.5}}, was.data());
+        CLOSE(length(on[2] - was[2]), 0.0, 1e-5);
+
+        // It goes round without jumping back, and steps by the ground.
+        Made made;
+        Model model = boxes();
+        model.items[0].rig = std::make_shared<Rig>(along);
+        model.items[0].home.clip = 0;
+        const auto pose = scene3d::poseAt(*made.layer, model, 30, 24.0)[0];
+        CHECK(pose.onSpot && pose.place.loop);
+        Placement once = scene3d::placementOf(*made.layer, model, 0);
+        once.loop = false;
+        scene3d::place(made.stack, *made.layer, model, 0, 0, once);
+        CHECK(!scene3d::poseAt(*made.layer, model, 30, 24.0)[0].onSpot);
     }
 
     Made made;
@@ -1041,6 +1074,39 @@ TEST(scene3d_steps_go_by_the_ground)
     off.byGround = false;
     scene3d::place(made.stack, layer, model, 0, 0, off);
     CLOSE(at(6).time, 0.25, 1e-9);
+}
+
+TEST(scene3d_a_walk_and_a_gallop_keep_step)
+{
+    // Four legs, that in a walk come down one after another and in a gallop
+    // two and two; and a dog that sits and wags.
+    auto rig = std::make_shared<Rig>();
+    rig->nodes.resize(6);
+    const auto clip = [&](const char* name, double length, std::vector<double> on, double swing, double wag) {
+        Rig::Clip made{name, length, {}};
+        for (uint32_t node = 0; node < 6; ++node)
+        {
+            Rig::Track track;
+            track.node = node;
+            for (int k = 0; k <= 48; ++k)
+            {
+                const double turn = 2.0 * 3.14159265358979 * (k / 48.0 + (node < 4 ? on[node] : 0.0));
+                track.times.push_back(static_cast<float>(length * k / 48.0));
+                const double z = node < 4 ? swing * std::sin(turn) : 0.0;
+                const double y = node < 4 ? swing * 0.3 * std::max(std::cos(turn), 0.0) : 0.0;
+                for (const double v : {node == 5 ? wag * std::sin(turn) : 0.0, y, z})
+                    track.values.push_back(static_cast<float>(v));
+            }
+            made.tracks.push_back(track);
+        }
+        rig->clips.push_back(made);
+    };
+    clip("walk", 1.0, {0.0, 0.5, 0.75, 0.25}, 1.0, 0.0);
+    clip("gallop", 0.6, {0.0, 0.1, 0.5, 0.6}, 1.6, 0.0);
+    clip("sit", 2.0, {0.0, 0.0, 0.0, 0.0}, 0.0, 1.0);
+    const auto steps = rig->steps(0, 1);
+    CHECK(steps && steps->likeness > 0.7 && steps->ofFirst == 1.0 && steps->ofSecond == 1.0);
+    CHECK(rig->steps(0, 2) && rig->steps(0, 2)->likeness < 0.5);
 }
 
 TEST(scene3d_models_blend_into_what_they_play_next)
@@ -1639,6 +1705,43 @@ TEST(scene3d_copies_have_the_paint_and_the_keyframes)
         return;
     const scene3d::ScenePtr scene = scene3d::find(*opened->document, *opened->document->timelines[0]->layers[0]);
     CHECK(scene && same(scene->painting.strokes(), made.scene->painting.strokes()) && scene->model->items.size() == 3);
+}
+
+TEST(scene3d_a_layer_goes_into_another_document)
+{
+    Made from;
+    Made to;
+    Placement moved = scene3d::placementOf(*from.layer, *from.scene->model, 0);
+    moved.at = {3.0, 0.0, 1.0};
+    scene3d::place(from.stack, *from.layer, *from.scene->model, 0, 0, moved);
+    scene3d::setFollowed(from.layer->extraAttributes, "Another");
+    fla::Layer plain(from.timeline);
+    CHECK(scene3d::portable({&plain}).empty() && scene3d::portable({from.layer, &plain}).size() == 1);
+    const auto held = scene3d::hold(*from.document, {from.layer, from.layer});
+    CHECK(held.size() == 1);
+    // What is done to it later doesn't count.
+    moved.at = {9.0, 0.0, 0.0};
+    const std::vector<fla::Layer*> copies = fla::layers::cloneLayers({from.layer}, *to.timeline);
+    scene3d::place(from.stack, *from.layer, *from.scene->model, 0, 0, moved);
+    const size_t files = to.document->extraFiles.size();
+    std::string error;
+    to.stack.beginMacro("Paste Layers");
+    CHECK(scene3d::bring(to.stack, *to.document, held, copies, error));
+    to.stack.push(fla::CommandPtr(new fla::AddLayerCommand(to.timeline, 0, copies[0], "Paste Layers")));
+    to.stack.endMacro();
+    const scene3d::ScenePtr scene = scene3d::find(*to.document, *copies[0]);
+    CHECK(scene && scene != to.scene && scene->name != to.scene->name);
+    if (!scene)
+        return;
+    CHECK(scene->model->triangles.size() == from.scene->model->triangles.size());
+    CHECK(scene->painting.strokes().size() == from.scene->painting.strokes().size());
+    CHECK(scene3d::placementOf(*copies[0], *scene->model, 0).at == Vec3(3.0, 0.0, 1.0));
+    CHECK(scene3d::followedBy(*copies[0]).empty());
+    CHECK(to.document->extraFiles.size() == files + 2);
+    to.stack.undo();
+    CHECK(to.document->extraFiles.size() == files && to.timeline->layers.size() == 1);
+    to.stack.redo();
+    CHECK(scene3d::find(*to.document, *to.timeline->layers[0]) == scene);
 }
 
 TEST(scene3d_copies_share_one_paint)
