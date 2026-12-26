@@ -96,7 +96,7 @@
 
 <p>With the scene's layer current, the Camera tool moves its 3D camera instead of the scene's 2D one: drag to go round the model, <kbd>Shift</kbd>-drag up or down to go nearer or farther, <kbd>Alt</kbd>-drag to slide the view, and <kbd>Ctrl</kbd>-drag to look round from where the camera stands. To fly through a scene, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>-drag: up goes forward the way the camera looks, down goes back, and left and right step sideways. It goes slower the closer you are to what is ahead. The Frame tab of the Properties panel has the exact numbers, with the view angle and roll. Through several tweened keyframes in a row the camera follows a smooth path, and each tween can have an ease.</p>
 
-<p>A tween with no ease starts and stops at once. Give the first one an ease in and the last an ease out, and leave those between without, or the camera slows down at every keyframe.</p>
+<p>A tween with no ease starts and stops at once. Give the first one an ease in and the last an ease out, and leave those between without, or the camera slows down at every keyframe. To bend its path by hand, see <a href="#shape-paths">Shaping a path</a>; to change one of its numbers over time, such as its height, use <a href="rigging.html#function-curves">Function Curves</a>.</p>
 
 <p>Several scenes can be filmed as one. On the Frame tab, set <strong>Camera</strong> to another 3D scene's layer, and the current one moves with that layer's camera from then on. The layers still stack in timeline order, so nothing on one can be both in front of and behind something on the other. For that, put the models <a href="#several-models">in one scene</a>.</p>
 
@@ -194,6 +194,21 @@
   <dt>Ease</dt><dd>Below 0 it starts slowly, and above 0 it comes to a stop slowly.</dd>
   <dt>Faces its way</dt><dd>Turns the model to face where it is going. <strong>Turn</strong> is added to that, so set it to 180 for a model that walks backward, or 90 for one that goes sideways.</dd>
 </dl>
+
+<p><strong>Ground</strong>, beside Faces its way, keeps the model's feet on another model, such as a hill or a road. Choose the hill there, and only lay the path out from above: the height comes from what is under it on every frame. A model that is animated can't be a ground.</p>
+
+<h3 id="shape-paths">Shaping a path</h3>
+
+<p>While Place is on in the Paint window, click a dot on a model's path. The playhead goes to that keyframe, and two square handles show which way the path goes through it.</p>
+
+<ul>
+  <li>Drag a handle to bend the path. Pull it farther out to have the model go through faster.</li>
+  <li>Drag a dot to move the keyframe without going to its frame.</li>
+  <li>Hold <kbd>Shift</kbd> to drag up and down instead of along the ground.</li>
+  <li><kbd>Ctrl</kbd>-click a dot to have the path go smoothly through it by itself again.</li>
+</ul>
+
+<p>The camera's path can be shaped too: press <kbd>P</kbd>, or choose <span class="menu-path">Arrange &rsaquo; Camera's Path</span>. It is drawn in pink, with the camera where it is on this frame. Turn the view and zoom out to see it from outside. Click one of its dots, and a ring also shows the point the camera looks at there; drag that to aim it.</p>
 
 <h2 id="animated-models">Animated models</h2>
 

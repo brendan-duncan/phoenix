@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <utility>
 
 // Painted 3D scenes: bringing a model in, and the window to paint it in.
 
@@ -436,38 +437,107 @@ void MainWindow::pose3DPainting()
             locked.push_back(item);
     _paint3D->canvas()->setLocked(std::move(locked));
     std::vector<Paint3DCanvas::Way> ways;
+    const auto follow = [](Paint3DCanvas::Way& way, const auto& at) {
+        // Enough of them to look smooth, however long it is, and through
+        // every keyframe.
+        for (size_t k = 0; k < way.knots.size(); ++k)
+        {
+            way.points.push_back(at(way.knots[k].frame));
+            if (k + 1 == way.knots.size() || way.knots[k].after <= 0)
+                continue;
+            const int steps = std::clamp(way.knots[k].after, 24, 200);
+            for (int i = 1; i < steps; ++i)
+                way.points.push_back(at(way.knots[k].frame + way.knots[k].after * static_cast<double>(i) / steps));
+        }
+    };
     for (size_t item = 0; item < scene->model->items.size(); ++item)
     {
-        std::vector<int> keys;
-        fla::scene3d::ModelKey key;
-        for (const fla::Frame* frame : _paint3DLayer->frames)
-            if (frame && fla::scene3d::modelKeyOf(*frame, item, key))
-                keys.push_back(frame->index);
-        if (keys.empty())
-            continue;
-        std::sort(keys.begin(), keys.end());
         Paint3DCanvas::Way way;
-        // Enough of them to look smooth, however long it is.
-        const int step = std::max(1, (keys.back() - keys.front()) / 400);
-        size_t next = 0;
-        for (int at = keys.front(); at <= keys.back(); at += step)
-        {
-            for (; next < keys.size() && keys[next] <= at; ++next)
-            {
-                way.keys.push_back(way.points.size());
-                way.points.push_back(fla::scene3d::placementAt(*_paint3DLayer, *scene->model, item, keys[next]).at);
-            }
-            way.points.push_back(fla::scene3d::placementAt(*_paint3DLayer, *scene->model, item, at).at);
-        }
-        for (; next < keys.size(); ++next)
-        {
-            way.keys.push_back(way.points.size());
-            way.points.push_back(fla::scene3d::placementAt(*_paint3DLayer, *scene->model, item, keys[next]).at);
-        }
+        way.item = static_cast<int>(item);
+        way.knots = fla::scene3d::modelKnots(*_paint3DLayer, item);
+        const auto at = [&](double frame) {
+            return fla::scene3d::standingAt(*_paint3DLayer, *scene->model, item, frame,
+                fla::scene3d::placementAt(*_paint3DLayer, *scene->model, item, frame)).at;
+        };
+        follow(way, at);
+        // On its ground, where it is seen.
+        for (fla::scene3d::Knot& knot : way.knots)
+            knot.at = at(knot.frame);
+        if (!way.knots.empty())
+            ways.push_back(std::move(way));
+    }
+    _paint3D->canvas()->filming.reset();
+    if (_shows3DCameraWay)
+    {
+        const fla::Layer& camera = fla::scene3d::cameraLayer(*_paint3DLayer);
+        Paint3DCanvas::Way way;
+        way.knots = fla::scene3d::cameraKnots(camera);
+        follow(way, [&](double frame) { return fla::scene3d::shotAt(camera, frame).camera(1, 1).eye; });
+        for (const fla::scene3d::Knot& knot : way.knots)
+            way.targets.push_back(fla::scene3d::shotAt(camera, knot.frame).target);
+        _paint3D->canvas()->filming = fla::scene3d::shotAt(camera, _phoenixView ? _phoenixView->playheadFrame() : 0).camera(1600, 900);
         ways.push_back(std::move(way));
     }
     _paint3D->canvas()->setWays(std::move(ways));
     _paint3D->refreshModels();
+}
+
+/// Shapes the path of a model or the camera: shown as it goes, and one step
+/// when it is done.
+void MainWindow::bend3DWay(const Paint3DCanvas::Bend& bend, bool done)
+{
+    if (!_paint3D || !_paint3DLayer)
+        return;
+    fla::Layer& layer = bend.item < 0 ? fla::scene3d::cameraLayer(*_paint3DLayer) : *_paint3DLayer;
+    if (layer.isLocked())
+    {
+        _paint3D->statusBar()->showMessage("The layer is locked.", 3000);
+        return;
+    }
+    fla::Frame* frame = nullptr;
+    for (fla::Frame* each : layer.frames)
+        if (each && each->index == bend.frame)
+            frame = each;
+    if (!frame)
+        return;
+    const fla::scene3d::Attributes before = frame->extraAttributes;
+    if (bend.item < 0)
+    {
+        fla::scene3d::moveCameraKnot(frame->extraAttributes, bend.by);
+        fla::scene3d::moveCameraTarget(frame->extraAttributes, bend.targetBy);
+        if (bend.way || bend.straight)
+            fla::scene3d::bendCameraKnot(frame->extraAttributes, bend.way);
+    }
+    else
+    {
+        const size_t item = static_cast<size_t>(bend.item);
+        fla::scene3d::moveModelKnot(*frame, item, bend.by);
+        if (bend.way || bend.straight)
+            fla::scene3d::bendModelKnot(*frame, item, bend.way);
+    }
+    // Shown while it is so, and then as it was: only the step changes it.
+    if (!done)
+    {
+        pose3DPainting();
+        frame->extraAttributes = before;
+        return;
+    }
+    const fla::scene3d::Attributes after = std::exchange(frame->extraAttributes, before);
+    if (after != before)
+    {
+        fla::CommandStack& stack = _editContext.commandStack();
+        stack.push(fla::CommandPtr(new fla::SetPropertyCommand<fla::scene3d::Attributes>(frame->extraAttributes, before, after,
+            bend.item < 0 ? "Shape Camera Path" : "Shape 3D Path")));
+        stack.breakMergeChain();
+    }
+    if (_phoenixView)
+    {
+        _phoenixView->clearCaches();
+        _phoenixView->update();
+    }
+    if (_propertiesPanel)
+        _propertiesPanel->refresh();
+    pose3DPainting();
 }
 
 void MainWindow::after3DPlacing(size_t item)
@@ -658,6 +728,8 @@ void MainWindow::paint3DScene()
             if (keyed)
                 _paint3D->statusBar()->showMessage(QString("The model is here on frame %1.").arg(at + 1), 3000);
         };
+        window->canvas()->bending = [this](const Paint3DCanvas::Bend& bend, bool done) { bend3DWay(bend, done); };
+        window->canvas()->goTo = [this](int frame) { _player->setCurrentFrame(frame); };
         window->canvas()->stamped = [this](const std::vector<fla::scene3d::Copy>& copies) { stamp3DModels(copies); };
         window->setLayout3D({[this](int shape) { add3DShape(shape, true); },
             [this] {
@@ -673,7 +745,12 @@ void MainWindow::paint3DScene()
                 lock3DModels(all, false);
             },
             [this](size_t item, const std::string& name) { rename3DModel(item, name); },
-            [] { return Paint3DModels::Signs{layericons::visible(), layericons::hidden(), layericons::locked(), layericons::unlocked()}; }});
+            [] { return Paint3DModels::Signs{layericons::visible(), layericons::hidden(), layericons::locked(), layericons::unlocked()}; },
+            [this](bool on) {
+                _shows3DCameraWay = on;
+                pose3DPainting();
+            }});
+        _shows3DCameraWay = false;
         QAction* keyModel = window->act("Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
             "Give the models picked a keyframe where they are on this frame. From then on, placing them on another frame moves them there over time",
             [this] { key3DModelHere(); });

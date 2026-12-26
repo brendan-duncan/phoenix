@@ -31,7 +31,7 @@ What it showed:
 - [x] Add a 3D camera with keyframes for position, target, roll and field of view, with easing and a smooth path through the keys.
 - [x] Go forward, back and sideways through a scene, and tween a look round without leaving the spot.
 - [x] Let several scenes' layers share one camera.
-- [ ] Show the camera's path in 3D and shape it by hand. Add its values to Function Curves.
+- [x] Show the camera's path in 3D and shape it by hand. Add its values to Function Curves.
 - [x] Save models, strokes and cameras in the document, with undo.
 - [x] Place, turn and scale several models in one scene.
 - [x] Take a model out of a scene for good, with its paint.
@@ -46,7 +46,7 @@ What it showed:
 - [x] Lean stamped copies with the slope, and scatter them over an area by density.
 - [x] Snap a model to the edges and corners of others.
 - [x] Key where a model stands over time, and have it face the way it goes.
-- [ ] Shape a model's path by hand, and keep it on the ground of another model.
+- [x] Shape a model's path by hand, and keep it on the ground of another model.
 - [x] Blend from one of a model's animations into the next.
 - [x] Line up the steps of a walk and a run while one goes into the other.
 - [ ] Line up different gaits of four-legged models, such as a walk and a gallop.

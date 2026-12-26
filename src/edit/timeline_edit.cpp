@@ -458,7 +458,7 @@ Frame* insertKeyframe(Layer& layer, int index, bool blank)
 
     // A 3D scene's camera is where it was, tweened or not.
     const bool filmed = scene3d::isScene(layer);
-    const scene3d::Shot shot = filmed ? scene3d::shotAt(layer, index) : scene3d::Shot();
+    const scene3d::Shot shot = filmed ? scene3d::shotToKey(layer, index) : scene3d::Shot();
 
     Frame* span = spanAt(layer, index);
     const bool inside = span != nullptr;

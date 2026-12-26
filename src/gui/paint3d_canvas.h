@@ -9,6 +9,7 @@
 #include <QWidget>
 
 #include <functional>
+#include <optional>
 #include <random>
 #include <vector>
 
@@ -83,14 +84,37 @@ public:
     const fla::scene3d::ScenePtr& scene() const { return _scene; }
     void setOrbit(const painted3d::Orbit& orbit);
     void setAir(const painted3d::RenderSettings& air);
-    /// The ways keyframed models go, shown while placing: a point for each
-    /// frame, and which of them are keyframes.
+    /// The ways keyframed models and the camera go, shown while placing: a
+    /// point for each frame, and the keyframes, where they are seen.
     struct Way
     {
         std::vector<painted3d::Vec3> points;
-        std::vector<size_t> keys;
+        std::vector<fla::scene3d::Knot> knots;
+        /// The model, or -1 for the camera, and what that looks at on each
+        /// of its keyframes.
+        int item = -1;
+        std::vector<painted3d::Vec3> targets;
     };
     void setWays(std::vector<Way> ways);
+    /// What a hand does to a way: moves one of its keyframes or what the
+    /// camera looks at there, or has it go through as \a way says, or by
+    /// itself again.
+    struct Bend
+    {
+        int item = -1;
+        int frame = 0;
+        painted3d::Vec3 by;
+        painted3d::Vec3 targetBy;
+        std::optional<painted3d::Vec3> way;
+        bool straight = false;
+    };
+    /// Called again and again, from where it was at first, and at last with
+    /// \a done.
+    std::function<void(const Bend& bend, bool done)> bending;
+    /// A keyframe was clicked: the playhead goes there.
+    std::function<void(int frame)> goTo;
+    /// The camera at the playhead, drawn along with its way.
+    std::optional<painted3d::Camera> filming;
     /// The models picked, the one last taken hold of at the end.
     const std::vector<size_t>& picked() const { return _picked; }
     void setPicked(std::vector<size_t> items);
@@ -114,6 +138,8 @@ public:
     void setTool(Tool tool);
     const painted3d::Orbit& orbit() const { return _orbit; }
 
+    /// Whether a keyframe on a way is picked.
+    bool shaping() const { return _tool == Tool::Place && pickedKnot(); }
     bool busy() const { return _drag != Drag::None; }
     void setSpinning(bool on);
     bool spinning() const { return _spin.isActive(); }
@@ -151,7 +177,10 @@ private:
         Handle,
         /// Pressed beside the models: a frame around some.
         Frame,
-        Stamp
+        Stamp,
+        /// On a way: a keyframe, what the camera looks at, or a handle that
+        /// bends it.
+        Knot
     };
     /// One of the handles: an axis (0 to 2) it goes along or about.
     struct Grip
@@ -229,12 +258,42 @@ private:
     void handOverStroke() { _scene->changed(_scene->painting.strokeStart()); }
     void tell();
     void drawWays(QPainter& painter) const;
+    /// What of a way is under the pointer.
+    struct Reach
+    {
+        enum class Kind
+        {
+            None,
+            Knot,
+            Target,
+            /// The handles after it and before it.
+            Ahead,
+            Behind
+        };
+        Kind kind = Kind::None;
+        int item = -1;
+        int frame = 0;
+    };
+    Reach reachAt(const QPointF& at) const;
+    const Way* wayOf(int item) const;
+    /// The knot picked, and where its handles are: false for one there is no
+    /// way to or from.
+    const fla::scene3d::Knot* pickedKnot() const;
+    bool handleOf(const fla::scene3d::Knot& knot, bool ahead, painted3d::Vec3& at) const;
+    void bend(const QPointF& at, Qt::KeyboardModifiers held, bool done);
 
     fla::scene3d::ScenePtr _scene;
     painted3d::Orbit _orbit;
     painted3d::RenderSettings _air;
     painted3d::Pose _pose;
     std::vector<Way> _ways;
+    /// The keyframe picked on one: with no item, none.
+    static constexpr int kNoWay = -2;
+    int _knotItem = kNoWay;
+    int _knotFrame = 0;
+    Reach _reach;
+    fla::scene3d::Knot _knot;
+    Bend _bend;
 
     std::vector<size_t> _picked;
     std::vector<size_t> _locked;

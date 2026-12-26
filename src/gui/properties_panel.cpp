@@ -4390,6 +4390,24 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
             });
         });
         section->addField(9, 0, "", facing);
+        auto* ground = new QComboBox(this);
+        ground->setObjectName("scene3DGround");
+        ground->setToolTip("Keeps the model's feet on another one, such as a hill, however its path goes");
+        ground->addItem("No ground", -1);
+        for (size_t i = 0; i < count; ++i)
+            if (i != item && fla::scene3d::canBeGround(*model, i))
+                ground->addItem("On " + named(model->items[i].name), static_cast<int>(i));
+        ground->setCurrentIndex(std::max(ground->findData(fla::scene3d::groundOf(*layer, item)), 0));
+        connect(ground, &QComboBox::activated, this, [=](int index) {
+            const int which = ground->itemData(index).toInt();
+            step([&](fla::CommandStack& stack) {
+                auto after = layer->extraAttributes;
+                fla::scene3d::setGround(after, item, which);
+                stack.push(std::make_unique<fla::SetPropertyCommand<decltype(after)>>(layer->extraAttributes, layer->extraAttributes, after,
+                    "Stay on Ground"));
+            });
+        });
+        section->addField(9, 1, "", ground);
     }
     if (!held.rig || held.rig->clips.empty())
         return;

@@ -14,6 +14,7 @@
 #include "../data/timeline.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <optional>
 #include <cmath>
@@ -81,18 +82,35 @@ double through(double before, double after)
 {
     return before * after <= 0.0 ? 0.0 : 2.0 * before * after / (before + after);
 }
+painted3d::Vec3 through(const painted3d::Vec3& before, const painted3d::Vec3& after)
+{
+    return {through(before.x, after.x), through(before.y, after.y), through(before.z, after.z)};
+}
+
+std::string wayText(const painted3d::Vec3& way)
+{
+    char buffer[80];
+    std::snprintf(buffer, sizeof(buffer), "%.7g %.7g %.7g", way.x, way.y, way.z);
+    return buffer;
+}
+bool waySound(const painted3d::Vec3& way)
+{
+    return std::fabs(way.x) < 1e9 && std::fabs(way.y) < 1e9 && std::fabs(way.z) < 1e9;
+}
 
 /// A value \a t of the way from one key to the next, \a span frames on. How
 /// fast it goes before the first and after the second counts when it comes
 /// from a key there or goes on to one.
-double between(double before, double a, double b, double after, bool comes, bool goes, double span, double t)
+double between(double before, double a, double b, double after, bool comes, bool goes, double span, double t, const double* leaves = nullptr,
+    const double* arrives = nullptr)
 {
     // An ease that swings past the end goes on straight.
     if (t < 0.0 || t > 1.0)
         return a + (b - a) * t;
     const double speed = (b - a) / span;
-    const double start = comes ? through(before, speed) : speed;
-    const double end = goes ? through(speed, after) : speed;
+    // How fast it goes at the keys may be given.
+    const double start = leaves ? *leaves : comes ? through(before, speed) : speed;
+    const double end = arrives ? *arrives : goes ? through(speed, after) : speed;
     const double t2 = t * t;
     const double t3 = t2 * t;
     return a * (2.0 * t3 - 3.0 * t2 + 1.0) + b * (3.0 * t2 - 2.0 * t3) + start * span * (t3 - 2.0 * t2 + t) + end * span * (t3 - t2);
@@ -126,7 +144,10 @@ Frame* cameraBefore(const Layer& layer, int index)
 
 // What keyframes hold of models is a list with a semicolon between, each
 // with the model's number and a letter: "m" for where it stands, "c" for
-// what it plays from there on, begun so many frames after the keyframe.
+// what it plays from there on, begun so many frames after the keyframe, "w"
+// for how its path goes through there when that was shaped by hand. What the
+// layer itself says is of the same kind: "f" when a model faces its way, "l"
+// when it is locked, "g" for the model whose ground it stays on.
 
 std::string recordOf(size_t item, char kind)
 {
@@ -216,6 +237,7 @@ void setKey(Attributes& attributes, size_t item, const ModelKey& key)
     std::snprintf(buffer, sizeof(buffer), "%.9g %.9g %.9g %.7g %.7g %.7g %.7g %d %d %.5g%s", p.at.x, p.at.y, p.at.z, p.turn, p.tilt, p.lean,
         p.scale, p.shown ? 1 : 0, key.moves ? 1 : 0, key.ease, stretchText(p.stretch).c_str());
     setRecord(attributes, item, 'm', buffer);
+    setRecord(attributes, item, 'w', key.way ? wayText(*key.way) : std::string());
 }
 
 void setClip(Attributes& attributes, size_t item, const painted3d::Placement& p, int frame)
@@ -320,10 +342,15 @@ painted3d::Placement along(const Keys& keys, size_t k, double frame)
         valuesOf(k + 2, after);
     const double span = keys[k + 1].first - keys[k].first;
     const double t = easeProgress((frame - keys[k].first) / span, static_cast<int>(std::lround(keys[k].second.ease)), {});
+    const auto& leaves = keys[k].second.way;
+    const auto& arrives = keys[k + 1].second.way;
+    const double first[3] = {leaves ? leaves->x : 0.0, leaves ? leaves->y : 0.0, leaves ? leaves->z : 0.0};
+    const double last[3] = {arrives ? arrives->x : 0.0, arrives ? arrives->y : 0.0, arrives ? arrives->z : 0.0};
     double at[kMoved];
     for (size_t i = 0; i < kMoved; ++i)
         at[i] = between(comes ? (a[i] - before[i]) / (keys[k].first - keys[k - 1].first) : 0.0, a[i], b[i],
-            goes ? (after[i] - b[i]) / (keys[k + 2].first - keys[k + 1].first) : 0.0, comes, goes, span, t);
+            goes ? (after[i] - b[i]) / (keys[k + 2].first - keys[k + 1].first) : 0.0, comes, goes, span, t, leaves && i < 3 ? &first[i] : nullptr,
+            arrives && i < 3 ? &last[i] : nullptr);
     painted3d::Placement place = keys[k].second.place;
     place.at = {at[0], at[1], at[2]};
     place.turn = at[3];
@@ -489,6 +516,7 @@ Shot Shot::from(const painted3d::Orbit& orbit) const
     shot.rise = orbit.rise;
     shot.roll = roll;
     shot.fov = orbit.fov;
+    shot.way = way;
     return shot;
 }
 
@@ -512,7 +540,7 @@ Shot Shot::looking(double left, double down) const
 bool Shot::operator==(const Shot& other) const
 {
     return target.x == other.target.x && target.y == other.target.y && target.z == other.target.z && distance == other.distance
-        && turn == other.turn && rise == other.rise && roll == other.roll && fov == other.fov;
+        && turn == other.turn && rise == other.rise && roll == other.roll && fov == other.fov && way == other.way;
 }
 
 bool isScene(const Layer& layer)
@@ -531,10 +559,12 @@ bool keyed(const Frame& frame)
     return attribute(frame.extraAttributes, kCamera) != nullptr;
 }
 
-Shot shotOf(const Frame& frame)
+namespace {
+
+Shot shotIn(const Attributes& attributes)
 {
     Shot shot;
-    const std::string* held = attribute(frame.extraAttributes, kCamera);
+    const std::string* held = attribute(attributes, kCamera);
     if (!held)
         return shot;
     double* const members[kHeld] = {&shot.target.x, &shot.target.y, &shot.target.z, &shot.distance, &shot.turn, &shot.rise,
@@ -553,7 +583,17 @@ Shot shotOf(const Frame& frame)
     shot.distance = std::clamp(shot.distance, 0.05, 5000.0);
     shot.rise = std::clamp(shot.rise, -89.0, 89.0);
     shot.fov = std::clamp(shot.fov, 1.0, 150.0);
+    painted3d::Vec3 way;
+    if (std::sscanf(at, "%lf %lf %lf", &way.x, &way.y, &way.z) == 3 && waySound(way))
+        shot.way = way;
     return shot;
+}
+
+} // namespace
+
+Shot shotOf(const Frame& frame)
+{
+    return shotIn(frame.extraAttributes);
 }
 
 void setShot(Attributes& attributes, const Shot& shot)
@@ -561,7 +601,141 @@ void setShot(Attributes& attributes, const Shot& shot)
     char buffer[256];
     std::snprintf(buffer, sizeof(buffer), "%.7g %.7g %.7g %.7g %.7g %.7g %.7g %.7g", shot.target.x, shot.target.y, shot.target.z,
         shot.distance, shot.turn, shot.rise, shot.roll, shot.fov);
-    put(attributes, kCamera, buffer);
+    put(attributes, kCamera, buffer + (shot.way ? ' ' + wayText(*shot.way) : std::string()));
+}
+
+namespace {
+
+/// \a shot with the camera at \a eye instead, looking at the same point.
+Shot seenFrom(Shot shot, const painted3d::Vec3& eye)
+{
+    const painted3d::Vec3 off = eye - shot.target;
+    const double far = painted3d::length(off);
+    if (far < 0.05)
+        return shot;
+    shot.distance = std::min(far, 5000.0);
+    // Straight above it, there is no telling which way it is turned.
+    if (std::hypot(off.x, off.z) > far * 1e-6)
+        shot.turn += std::remainder(std::atan2(off.x, off.z) * 180.0 / kPi - shot.turn, 360.0);
+    shot.rise = std::clamp(std::asin(std::clamp(off.y / far, -1.0, 1.0)) * 180.0 / kPi, -89.0, 89.0);
+    return shot;
+}
+
+/// How the path goes through a frame between two keys, when one of them was
+/// shaped by hand: one put in there then leaves the path as it is.
+std::optional<painted3d::Vec3> wayAt(bool shaped, double frame, const std::function<painted3d::Vec3(double)>& at)
+{
+    if (!shaped)
+        return std::nullopt;
+    constexpr double kBit = 1e-3;
+    return (at(frame + kBit) - at(frame - kBit)) * (0.5 / kBit);
+}
+
+std::optional<painted3d::Vec3> cameraWayAt(const Layer& layer, double frame)
+{
+    const Frame* before = nullptr;
+    const Frame* after = nullptr;
+    for (const Frame* each : layer.frames)
+    {
+        if (!each || !keyed(*each))
+            continue;
+        if (each->index <= frame && (!before || each->index > before->index))
+            before = each;
+        if (each->index > frame && (!after || each->index < after->index))
+            after = each;
+    }
+    const bool shaped = before && after && before->index < frame && before->tweenType == TweenType::Motion && (shotOf(*before).way || shotOf(*after).way);
+    return wayAt(shaped, frame, [&](double at) { return shotAt(layer, at).camera(1, 1).eye; });
+}
+
+/// The knots of a path by where its keys are, whether it goes on from each,
+/// and how it goes through when that is given.
+struct Through
+{
+    int frame = 0;
+    painted3d::Vec3 at;
+    bool moves = false;
+    std::optional<painted3d::Vec3> way;
+};
+std::vector<Knot> knotsOf(const std::vector<Through>& keys)
+{
+    std::vector<Knot> knots;
+    for (size_t k = 0; k < keys.size(); ++k)
+    {
+        Knot knot;
+        knot.frame = keys[k].frame;
+        knot.at = keys[k].at;
+        knot.before = k > 0 && keys[k - 1].moves ? keys[k].frame - keys[k - 1].frame : 0;
+        knot.after = k + 1 < keys.size() && keys[k].moves ? keys[k + 1].frame - keys[k].frame : 0;
+        const painted3d::Vec3 came = knot.before ? (keys[k].at - keys[k - 1].at) * (1.0 / knot.before) : painted3d::Vec3{};
+        const painted3d::Vec3 goes = knot.after ? (keys[k + 1].at - keys[k].at) * (1.0 / knot.after) : painted3d::Vec3{};
+        knot.bent = keys[k].way.has_value();
+        knot.way = knot.bent ? *keys[k].way : knot.before && knot.after ? through(came, goes) : knot.before ? came : goes;
+        knots.push_back(knot);
+    }
+    return knots;
+}
+
+} // namespace
+
+std::vector<Knot> cameraKnots(const Layer& layer)
+{
+    std::vector<Through> keys;
+    for (const Frame* each : layer.frames)
+        if (each && keyed(*each))
+        {
+            const Shot shot = shotOf(*each);
+            keys.push_back({each->index, shot.camera(1, 1).eye, each->tweenType == TweenType::Motion, shot.way});
+        }
+    std::sort(keys.begin(), keys.end(), [](const Through& a, const Through& b) { return a.frame < b.frame; });
+    return knotsOf(keys);
+}
+
+std::vector<Knot> modelKnots(const Layer& layer, size_t item)
+{
+    std::vector<Through> keys;
+    for (const auto& [frame, key] : keysOf(layer, item))
+        keys.push_back({frame, key.place.at, key.moves, key.way});
+    return knotsOf(keys);
+}
+
+void moveCameraKnot(Attributes& attributes, const painted3d::Vec3& by)
+{
+    const Shot shot = shotIn(attributes);
+    setShot(attributes, seenFrom(shot, shot.camera(1, 1).eye + by));
+}
+
+void moveCameraTarget(Attributes& attributes, const painted3d::Vec3& by)
+{
+    Shot shot = shotIn(attributes);
+    const painted3d::Vec3 eye = shot.camera(1, 1).eye;
+    shot.target = shot.target + by;
+    setShot(attributes, seenFrom(shot, eye));
+}
+
+void bendCameraKnot(Attributes& attributes, const std::optional<painted3d::Vec3>& way)
+{
+    Shot shot = shotIn(attributes);
+    shot.way = way;
+    setShot(attributes, shot);
+}
+
+void moveModelKnot(Frame& frame, size_t item, const painted3d::Vec3& by)
+{
+    ModelKey key;
+    if (!modelKeyOf(frame, item, key))
+        return;
+    key.place.at = key.place.at + by;
+    setKey(frame.extraAttributes, item, key);
+}
+
+void bendModelKnot(Frame& frame, size_t item, const std::optional<painted3d::Vec3>& way)
+{
+    ModelKey key;
+    if (!modelKeyOf(frame, item, key))
+        return;
+    key.way = way;
+    setKey(frame.extraAttributes, item, key);
 }
 
 Shot shotAt(const Layer& layer, double frame)
@@ -613,6 +787,24 @@ Shot shotAt(const Layer& layer, double frame)
     // Going round a point keeps the point on its path, and the camera swings.
     // Looking round from one spot is the other way about: keep the camera on
     // its own, or it would wander from the spot in between.
+    const Shot first = shotOf(from);
+    const Shot last = shotOf(*keys[k + 1]);
+    if (first.way || last.way)
+    {
+        // Along the path it was given, looking where it would have.
+        const auto speed = [&](const std::optional<painted3d::Vec3>& way) { return way ? std::array{way->x, way->y, way->z} : std::array{0.0, 0.0, 0.0}; };
+        const auto leaves = speed(first.way);
+        const auto arrives = speed(last.way);
+        double eye[3];
+        for (size_t i = 0; i < 3; ++i)
+        {
+            const size_t v = kHeld + i;
+            eye[i] = between(comes ? (a[v] - before[v]) / (from.index - keys[k - 1]->index) : 0.0, a[v], b[v],
+                goes ? (after[v] - b[v]) / (keys[k + 2]->index - keys[k + 1]->index) : 0.0, comes, goes, span, t, first.way ? &leaves[i] : nullptr,
+                last.way ? &arrives[i] : nullptr);
+        }
+        return seenFrom(shot, {eye[0], eye[1], eye[2]});
+    }
     const auto went = [&](size_t i) { return std::hypot(b[i] - a[i], b[i + 1] - a[i + 1], b[i + 2] - a[i + 2]); };
     const double eyeWent = went(kHeld);
     const double targetWent = went(0);
@@ -623,6 +815,14 @@ Shot shotAt(const Layer& layer, double frame)
         const painted3d::Vec3 ahead = shot.target - shot.camera(1, 1).eye;
         shot.target = painted3d::mix(eye + ahead, shot.target, share * share * (3.0 - 2.0 * share));
     }
+    return shot;
+}
+
+Shot shotToKey(const Layer& layer, double frame)
+{
+    Shot shot = shotAt(layer, frame);
+    if (const std::optional<painted3d::Vec3> way = cameraWayAt(layer, frame))
+        shot.way = way;
     return shot;
 }
 
@@ -646,7 +846,7 @@ Frame* cameraKeyframe(CommandStack& commands, Layer& layer, int frame, bool& mad
     if (!made)
         return at;
     commands.push(CommandPtr(new EditFramesCommand({&layer}, "3D Camera", [&layer, frame](std::vector<Frame*>&) {
-        const Shot shot = shotAt(layer, frame);
+        const Shot shot = shotToKey(layer, frame);
         Frame* key = timeline::insertKeyframe(layer, frame, false);
         Frame* last = cameraBefore(layer, frame);
         if (!key)
@@ -838,6 +1038,10 @@ bool modelKeyOf(const Frame& frame, size_t item, ModelKey& key)
     p.shown = shown != 0;
     given.moves = moves != 0;
     given.ease = std::clamp(given.ease, -100.0, 100.0);
+    painted3d::Vec3 way;
+    const char* bent = recordIn(frame.extraAttributes, item, 'w');
+    if (bent && std::sscanf(bent, "%lf %lf %lf", &way.x, &way.y, &way.z) == 3 && waySound(way))
+        given.way = way;
     key = given;
     return true;
 }
@@ -876,6 +1080,22 @@ const Frame* clipSwitchBefore(const Layer& layer, size_t item, double frame)
 bool facesItsWay(const Layer& layer, size_t item)
 {
     return recordIn(layer.extraAttributes, item, 'f') != nullptr;
+}
+
+int groundOf(const Layer& layer, size_t item)
+{
+    const char* held = recordIn(layer.extraAttributes, item, 'g');
+    return held ? std::atoi(held) : -1;
+}
+
+void setGround(Attributes& attributes, size_t item, int ground)
+{
+    setRecord(attributes, item, 'g', ground >= 0 ? std::to_string(ground) : "");
+}
+
+bool canBeGround(const painted3d::Model& model, size_t ground)
+{
+    return ground < model.items.size() && painted3d::present(model.items[ground]) && !model.items[ground].rig;
 }
 
 void setFacesItsWay(Attributes& attributes, size_t item, bool on)
@@ -944,6 +1164,79 @@ painted3d::Placement placementAt(const Layer& layer, const painted3d::Model& mod
     return standing(moves ? along(keys, k, frame) : keys[k].second.place, playing);
 }
 
+namespace {
+
+/// How a model's path goes through a frame that is no key yet.
+std::optional<painted3d::Vec3> modelWayAt(const Layer& layer, size_t item, int frame)
+{
+    const Keys keys = keysOf(layer, item);
+    if (keys.empty())
+        return std::nullopt;
+    const size_t k = keyAt(keys, frame);
+    const bool shaped = k + 1 < keys.size() && keys[k].first < frame && keys[k].second.moves && (keys[k].second.way || keys[k + 1].second.way);
+    return wayAt(shaped, frame, [&](double at) { return along(keys, k, at).at; });
+}
+
+/// The way back from where \a m takes things, or false when it flattens them.
+bool undone(const painted3d::Matrix& m, painted3d::Matrix& out)
+{
+    const painted3d::Vec3 a{m.m[0], m.m[1], m.m[2]};
+    const painted3d::Vec3 b{m.m[4], m.m[5], m.m[6]};
+    const painted3d::Vec3 c{m.m[8], m.m[9], m.m[10]};
+    const double whole = painted3d::dot(a, painted3d::cross(b, c));
+    if (!(std::fabs(whole) > 1e-30))
+        return false;
+    const painted3d::Vec3 rows[3] = {painted3d::cross(b, c) * (1.0 / whole), painted3d::cross(c, a) * (1.0 / whole),
+        painted3d::cross(a, b) * (1.0 / whole)};
+    const painted3d::Vec3 at{m.m[12], m.m[13], m.m[14]};
+    for (int r = 0; r < 3; ++r)
+    {
+        out.m[r] = rows[r].x;
+        out.m[4 + r] = rows[r].y;
+        out.m[8 + r] = rows[r].z;
+        out.m[12 + r] = -painted3d::dot(rows[r], at);
+    }
+    return true;
+}
+
+} // namespace
+
+painted3d::Placement standingAt(const Layer& layer, const painted3d::Model& model, size_t item, double frame, painted3d::Placement place)
+{
+    place.turn += headingAt(layer, item, frame);
+    const int ground = groundOf(layer, item);
+    if (ground < 0 || static_cast<size_t>(ground) == item || !canBeGround(model, static_cast<size_t>(ground)))
+        return place;
+    // The ground as it is on that frame, looked for where it stands now: the
+    // model may be posed for another.
+    painted3d::Placement under = placementAt(layer, model, static_cast<size_t>(ground), frame);
+    under.turn += headingAt(layer, static_cast<size_t>(ground), frame);
+    painted3d::Matrix now;
+    painted3d::Matrix back;
+    if (!model.standing(static_cast<size_t>(ground), now) || !undone(painted3d::placed(under), back))
+        return place;
+    const painted3d::Matrix to = now * back;
+    const painted3d::Vec3 foot = painted3d::placed(place).map(footOf(model, item));
+    const painted3d::Bounds box = model.bounds(model.items[static_cast<size_t>(ground)]);
+    // From higher than any of it, whichever way it is turned.
+    const double above = painted3d::length(box.high - box.low) * 2.0 * std::max({under.scale * under.stretch.x, under.scale * under.stretch.y,
+        under.scale * under.stretch.z, 1.0}) + std::fabs(foot.y - under.at.y) + painted3d::length(under.at) + 1.0;
+    const painted3d::Vec3 from{foot.x, foot.y + above, foot.z};
+    const painted3d::Vec3 start = to.map(from);
+    const painted3d::Vec3 down = to.map(from + painted3d::Vec3{0.0, -1.0, 0.0}) - start;
+    double nearest = 1e12;
+    const painted3d::Item& one = model.items[static_cast<size_t>(ground)];
+    for (uint32_t part = one.firstPart; part < one.firstPart + one.partCount; ++part)
+    {
+        const painted3d::Hit hit = model.raycast(start, down, 0.0, nearest, static_cast<int>(part), true);
+        if (hit.found)
+            nearest = hit.distance;
+    }
+    if (nearest < 1e12)
+        place.at.y += above - nearest;
+    return place;
+}
+
 void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, size_t item, int frame, const painted3d::Placement& to,
     const char* name)
 {
@@ -957,7 +1250,10 @@ void place(CommandStack& commands, Layer& layer, const painted3d::Model& model, 
         if (before)
             modelKeyOf(*before, item, key);
         if (!before || before->index != frame)
+        {
             key.ease = 0.0;
+            key.way = modelWayAt(layer, item, frame);
+        }
         key.place = to;
         edit(commands, layer, frame, name, [item, key](Attributes& held) { setKey(held, item, key); }, before && key.moves);
     }
@@ -998,6 +1294,7 @@ void keyModel(CommandStack& commands, Layer& layer, const painted3d::Model& mode
         if (before->index == frame)
             return;
         key.ease = 0.0;
+        key.way = modelWayAt(layer, item, frame);
     }
     key.place = placementAt(layer, model, item, frame);
     commands.beginMacro("Key 3D Model");
@@ -1029,7 +1326,7 @@ void unkeyModel(CommandStack& commands, Layer& layer, const painted3d::Model& mo
     if (!at || !modelKeyOf(*at, item, key))
         return;
     commands.beginMacro("Remove 3D Model Key");
-    edit(commands, layer, frame, "Remove 3D Model Key", [item](Attributes& held) { setRecord(held, item, 'm', {}); });
+    edit(commands, layer, frame, "Remove 3D Model Key", [item](Attributes& held) { setRecord(held, item, 'm', {}); setRecord(held, item, 'w', {}); });
     if (!modelKeyed(layer, item))
         setLayer(commands, layer, item, standing(key.place, placementOf(layer, model, item)), "Remove 3D Model Key");
     tidy(commands, layer, {frame}, "Remove 3D Model Key");
@@ -1049,7 +1346,7 @@ void unkeyModelWholly(CommandStack& commands, Layer& layer, const painted3d::Mod
         return;
     commands.beginMacro("Remove 3D Model Keys");
     for (const int each : frames)
-        edit(commands, layer, each, "Remove 3D Model Keys", [item](Attributes& held) { setRecord(held, item, 'm', {}); });
+        edit(commands, layer, each, "Remove 3D Model Keys", [item](Attributes& held) { setRecord(held, item, 'm', {}); setRecord(held, item, 'w', {}); });
     // With no way to face, it keeps the turn it had from that.
     if (facesItsWay(layer, item))
     {
@@ -1308,8 +1605,7 @@ painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double
     for (size_t i = 0; i < model.items.size(); ++i)
     {
         const bool inHand = held && held->layer == &layer && held->item == i;
-        painted3d::ItemPose now{inHand ? held->place : placementAt(layer, model, i, frame), 0.0};
-        now.place.turn += headingAt(layer, i, frame);
+        painted3d::ItemPose now{standingAt(layer, model, i, frame, inHand ? held->place : placementAt(layer, model, i, frame)), 0.0};
         if (const painted3d::Rig* rig = model.items[i].rig.get())
         {
             Plays plays = playsOf(layer, model, i, frame);
@@ -1840,6 +2136,8 @@ std::vector<size_t> duplicate(CommandStack& commands, Document& document, const 
             setPlacement(after, numbers[k], moved(k, placementOf(*layer, *model, copies[k].of)));
             if (facesItsWay(*layer, copies[k].of))
                 setFacesItsWay(after, numbers[k], true);
+            if (const int ground = groundOf(*layer, copies[k].of); ground >= 0)
+                setGround(after, numbers[k], ground);
         }
         commands.push(CommandPtr(new SetPropertyCommand<Attributes>(layer->extraAttributes, layer->extraAttributes, after, name)));
         for (Frame* frame : layer->frames)

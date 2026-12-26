@@ -37,6 +37,7 @@ void Paint3DCanvas::show(fla::scene3d::ScenePtr scene, const Orbit& orbit, const
         _picked.clear();
         _pose.clear();
     }
+    _knotItem = kNoWay;
     _scene = std::move(scene);
     _orbit = orbit;
     _air = air;
@@ -59,7 +60,7 @@ void Paint3DCanvas::setAir(const RenderSettings& air)
 void Paint3DCanvas::setPose(const Pose& pose)
 {
     // The one being moved is where the hand has it.
-    if (_drag != Drag::None || !_scene || pose == _pose)
+    if ((_drag != Drag::None && _drag != Drag::Knot) || !_scene || pose == _pose)
         return;
     _pose = pose;
     // An undo may have taken some away.
@@ -105,17 +106,18 @@ void Paint3DCanvas::setWays(std::vector<Way> ways)
 
 void Paint3DCanvas::drawWays(QPainter& painter) const
 {
-    const auto seen = [&](const Vec3& p, QPointF& at) { return onScreen(p, at); };
     painter.save();
     painter.setRenderHint(QPainter::Antialiasing);
+    const fla::scene3d::Knot* picked = pickedKnot();
     for (const Way& way : _ways)
     {
+        const QColor color = way.item < 0 ? QColor(200, 70, 150) : QColor(40, 110, 220);
         QPainterPath path;
         bool on = false;
         for (const Vec3& p : way.points)
         {
             QPointF at;
-            const bool shows = seen(p, at);
+            const bool shows = onScreen(p, at);
             if (shows)
                 on ? path.lineTo(at) : path.moveTo(at);
             on = shows;
@@ -123,15 +125,61 @@ void Paint3DCanvas::drawWays(QPainter& painter) const
         painter.setBrush(Qt::NoBrush);
         painter.setPen(QPen(QColor(255, 255, 255, 200), 4.0));
         painter.drawPath(path);
-        painter.setPen(QPen(QColor(40, 110, 220), 2.0));
+        painter.setPen(QPen(color, 2.0));
         painter.drawPath(path);
-        painter.setPen(QPen(Qt::white, 1.5));
-        painter.setBrush(QColor(40, 110, 220));
-        for (const size_t key : way.keys)
+        for (size_t i = 0; i < way.knots.size(); ++i)
         {
+            const fla::scene3d::Knot& knot = way.knots[i];
+            const bool its = &knot == picked;
+            if (its)
+            {
+                painter.setPen(QPen(QColor(245, 130, 30), 1.4));
+                Vec3 handle;
+                for (const bool ahead : {true, false})
+                {
+                    QPointF end;
+                    if (!handleOf(knot, ahead, handle) || !onScreen(handle, end))
+                        continue;
+                    line(painter, knot.at, handle);
+                    painter.setBrush(Qt::white);
+                    painter.drawRect(QRectF(end - QPointF(4.0, 4.0), QSizeF(8.0, 8.0)));
+                }
+                QPointF target;
+                if (i < way.targets.size() && onScreen(way.targets[i], target))
+                {
+                    painter.setPen(QPen(QColor(245, 130, 30), 1.2, Qt::DashLine));
+                    line(painter, knot.at, way.targets[i]);
+                    painter.setPen(QPen(QColor(245, 130, 30), 2.0));
+                    painter.setBrush(Qt::NoBrush);
+                    painter.drawEllipse(target, 6.0, 6.0);
+                    painter.drawLine(target - QPointF(9.0, 0.0), target + QPointF(9.0, 0.0));
+                    painter.drawLine(target - QPointF(0.0, 9.0), target + QPointF(0.0, 9.0));
+                }
+            }
             QPointF at;
-            if (key < way.points.size() && seen(way.points[key], at))
-                painter.drawEllipse(at, 5.0, 5.0);
+            painter.setPen(QPen(Qt::white, 1.5));
+            painter.setBrush(its ? QColor(245, 130, 30) : color);
+            if (onScreen(knot.at, at))
+                painter.drawEllipse(at, its ? 6.0 : 5.0, its ? 6.0 : 5.0);
+        }
+        if (way.item >= 0 || !filming)
+            continue;
+        // What the camera takes in, from where it is now.
+        const CameraAxes axes = cameraAxes(*filming);
+        const double far = std::max(length(filming->target - filming->eye) * 0.18, 0.01);
+        const double up = far * std::tan(filming->fov * 3.14159265358979 / 360.0);
+        const double wide = up * (aspect > 0.0 ? aspect : 1.6);
+        Vec3 corners[4];
+        for (int k = 0; k < 4; ++k)
+            corners[k] = filming->eye + axes.forward * far + axes.right * (k == 0 || k == 3 ? -wide : wide) + axes.down * (k < 2 ? -up : up);
+        for (const QPen& pen : {QPen(QColor(255, 255, 255, 200), 3.5), QPen(color, 1.6)})
+        {
+            painter.setPen(pen);
+            for (int k = 0; k < 4; ++k)
+            {
+                line(painter, filming->eye, corners[k]);
+                line(painter, corners[k], corners[(k + 1) % 4]);
+            }
         }
     }
     painter.restore();
@@ -353,6 +401,117 @@ bool onPlane(const Vec3& at, const Vec3& normal, const Vec3& eye, const Vec3& ra
 
 } // namespace
 
+const Paint3DCanvas::Way* Paint3DCanvas::wayOf(int item) const
+{
+    for (const Way& way : _ways)
+        if (way.item == item)
+            return &way;
+    return nullptr;
+}
+
+const fla::scene3d::Knot* Paint3DCanvas::pickedKnot() const
+{
+    if (const Way* way = _knotItem == kNoWay ? nullptr : wayOf(_knotItem))
+        for (const fla::scene3d::Knot& knot : way->knots)
+            if (knot.frame == _knotFrame)
+                return &knot;
+    return nullptr;
+}
+
+bool Paint3DCanvas::handleOf(const fla::scene3d::Knot& knot, bool ahead, Vec3& at) const
+{
+    const int frames = ahead ? knot.after : knot.before;
+    const Way* way = wayOf(_knotItem);
+    if (frames <= 0 || !way)
+        return false;
+    // A third of the way there at the pace it has, as curves are shaped.
+    Vec3 off = knot.way * (frames / 3.0 * (ahead ? 1.0 : -1.0));
+    if (!knot.bent && length(off) < 1e-9)
+        // It turns back here; the handle is there to be pulled all the same.
+        for (size_t i = 0; i < way->knots.size(); ++i)
+            if (way->knots[i].frame == knot.frame)
+                off = (way->knots[ahead ? i + 1 : i - 1].at - knot.at) * (1.0 / 3.0);
+    at = knot.at + off;
+    return true;
+}
+
+Paint3DCanvas::Reach Paint3DCanvas::reachAt(const QPointF& at) const
+{
+    Reach best;
+    double nearest = 9.0;
+    const auto offer = [&](const Vec3& p, Reach::Kind kind, int item, int frame) {
+        QPointF seen;
+        if (!onScreen(p, seen))
+            return;
+        const double off = std::hypot(seen.x() - at.x(), seen.y() - at.y());
+        if (off >= nearest)
+            return;
+        nearest = off;
+        best = {kind, item, frame};
+    };
+    if (const fla::scene3d::Knot* knot = pickedKnot())
+    {
+        Vec3 handle;
+        for (const bool ahead : {true, false})
+            if (handleOf(*knot, ahead, handle))
+                offer(handle, ahead ? Reach::Kind::Ahead : Reach::Kind::Behind, _knotItem, knot->frame);
+        const Way& way = *wayOf(_knotItem);
+        const size_t which = static_cast<size_t>(knot - way.knots.data());
+        if (which < way.targets.size())
+            offer(way.targets[which], Reach::Kind::Target, _knotItem, knot->frame);
+    }
+    if (best.kind != Reach::Kind::None)
+        return best;
+    for (const Way& way : _ways)
+        for (const fla::scene3d::Knot& knot : way.knots)
+            offer(knot.at, Reach::Kind::Knot, way.item, knot.frame);
+    return best;
+}
+
+/// Where a hand on a way has it: over the ground, or up and down with Shift.
+void Paint3DCanvas::bend(const QPointF& at, Qt::KeyboardModifiers held, bool done)
+{
+    if (!bending)
+        return;
+    const Camera camera = view();
+    const Vec3 ray = rayAt(at);
+    Vec3 by;
+    if (std::hypot(at.x() - _heldAt.x(), at.y() - _heldAt.y()) >= 3.0)
+    {
+        double up = 0.0;
+        if (held & Qt::ShiftModifier)
+        {
+            const double depth = dot(_hold - camera.eye, cameraAxes(camera).forward);
+            up = -(at.y() - _heldAt.y()) * depth * std::tan(camera.fov * 3.14159265358979 / 360.0) / (std::max(height(), 1) * 0.5);
+            by.y = up;
+        }
+        else
+        {
+            Vec3 on;
+            if (!onPlane(_hold, {0.0, 1.0, 0.0}, camera.eye, ray, on) || length(on - camera.eye) > length(_hold - camera.eye) * 8.0)
+                return;
+            by = on - _hold;
+        }
+        if (snap)
+            by = {toStep(_hold.x + by.x) - _hold.x, held & Qt::ShiftModifier ? toStep(_hold.y + by.y) - _hold.y : 0.0, toStep(_hold.z + by.z) - _hold.z};
+        if (held & Qt::ShiftModifier)
+            by.x = by.z = 0.0;
+    }
+    _bend = {_reach.item, _reach.frame, {}, {}, std::nullopt, false};
+    if (_reach.kind == Reach::Kind::Knot)
+        _bend.by = by;
+    else if (_reach.kind == Reach::Kind::Target)
+        _bend.targetBy = by;
+    else if (length(by) > 0.0 || _knot.bent)
+    {
+        const bool ahead = _reach.kind == Reach::Kind::Ahead;
+        _bend.way = (_hold + by - _knot.at) * (3.0 / (ahead ? _knot.after : -_knot.before));
+    }
+    const Vec3 now = _hold + by;
+    _saying = QString("%1, %2, %3").arg(now.x, 0, 'f', 2).arg(now.y, 0, 'f', 2).arg(now.z, 0, 'f', 2);
+    bending(_bend, done);
+}
+
 Paint3DCanvas::Grip Paint3DCanvas::gripAt(const QPointF& at) const
 {
     Lever is;
@@ -419,7 +578,35 @@ void Paint3DCanvas::pickUp(const QPointF& at, Qt::KeyboardModifiers held)
         for (const size_t item : _picked)
             _stood.push_back(_pose[item].place);
     };
+    _reach = reachAt(at);
     _grip = gripAt(at);
+    // The handles of a way before those of a model, which may be on the same
+    // place; its keyframes only where there are none of those.
+    if (_reach.kind != Reach::Kind::None && (_reach.kind != Reach::Kind::Knot || _grip.kind == Grip::Kind::None))
+    {
+        const bool knot = _reach.kind == Reach::Kind::Knot;
+        _knotItem = _reach.item;
+        _knotFrame = _reach.frame;
+        const Way& way = *wayOf(_knotItem);
+        const fla::scene3d::Knot* picked = pickedKnot();
+        _knot = *picked;
+        _hold = _knot.at;
+        if (_reach.kind == Reach::Kind::Target)
+            _hold = way.targets[static_cast<size_t>(picked - way.knots.data())];
+        else if (!knot)
+            handleOf(_knot, _reach.kind == Reach::Kind::Ahead, _hold);
+        if (held & Qt::ControlModifier && bending)
+        {
+            // By itself again.
+            bending({_reach.item, _reach.frame, {}, {}, std::nullopt, true}, true);
+            return;
+        }
+        // From the middle of what was taken hold of, so that it doesn't jump.
+        _bend = {};
+        _drag = Drag::Knot;
+        return;
+    }
+    _knotItem = kNoWay;
     if (_grip.kind != Grip::Kind::None && lever(_lever))
     {
         stand();
@@ -1061,7 +1248,7 @@ void Paint3DCanvas::drawGrid(QPainter& painter) const
 void Paint3DCanvas::drawLever(QPainter& painter) const
 {
     Lever is;
-    if (_drag != Drag::Frame && _drag != Drag::Stamp && lever(is))
+    if (_drag != Drag::Frame && _drag != Drag::Stamp && _drag != Drag::Knot && lever(is))
     {
         QPointF middle;
         painter.save();
@@ -1213,6 +1400,16 @@ void Paint3DCanvas::end()
             std::erase(_picked, _touched);
             tell();
         }
+    }
+    else if (was == Drag::Knot)
+    {
+        // A click only picks it.
+        const bool moved = std::hypot(_at.x() - _heldAt.x(), _at.y() - _heldAt.y()) >= 3.0;
+        if (moved && bending)
+            bending(_bend, true);
+        else if (_reach.kind == Reach::Kind::Knot && goTo)
+            goTo(_reach.frame);
+        tell();
     }
     else if (was == Drag::Place || was == Drag::Handle)
         hand(_stood);
@@ -1463,6 +1660,9 @@ void Paint3DCanvas::move(const QPointF& at, double pressure, const QPointerEvent
         break;
     case Drag::Handle:
         pull(at, event->modifiers());
+        break;
+    case Drag::Knot:
+        bend(at, event->modifiers(), false);
         break;
     case Drag::Stamp:
         stampAt(at);

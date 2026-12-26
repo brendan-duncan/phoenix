@@ -50,6 +50,8 @@ public:
         std::function<void()> unlockAll;
         std::function<void(size_t item, const std::string& name)> rename;
         std::function<Paint3DModels::Signs()> signs;
+        /// Shows the camera's way, or not.
+        std::function<void(bool on)> showCameraWay;
     };
     void setLayout3D(Layout layout);
     /// Sets the grid's step to suit the scene.

@@ -6,6 +6,7 @@
 #include "../src/data/layer.h"
 #include "../src/data/timeline.h"
 #include "../src/edit/command_stack.h"
+#include "../src/edit/function_curves.h"
 #include "../src/edit/layer_commands.h"
 #include "../src/edit/layer_references.h"
 #include "../src/edit/phoenix_features.h"
@@ -1441,6 +1442,132 @@ TEST(scene3d_a_stretch_is_kept_and_tweened)
     const Bounds box = made.scene->model->bounds();
     CLOSE(box.high.x - box.low.x, 32.0, 1e-4);
     CLOSE(box.high.z - box.low.z, 2.0, 1e-4);
+}
+
+TEST(scene3d_paths_are_shaped_by_hand)
+{
+    Made made;
+    const Model& model = *made.scene->model;
+    const auto frameAt = [&](int index) {
+        for (fla::Frame* each : made.layer->frames)
+            if (each && each->index == index)
+                return each;
+        return static_cast<fla::Frame*>(nullptr);
+    };
+    // A model's, from one place to another two frames of ten on.
+    scene3d::keyModel(made.stack, *made.layer, model, 0, 0);
+    Placement there = scene3d::placementAt(*made.layer, model, 0, 0);
+    const Vec3 from = there.at;
+    there.at = from + Vec3{10.0, 0.0, 0.0};
+    scene3d::place(made.stack, *made.layer, model, 0, 20, there);
+    std::vector<scene3d::Knot> knots = scene3d::modelKnots(*made.layer, 0);
+    CHECK(knots.size() == 2 && !knots[0].bent && knots[0].after == 20 && knots[0].before == 0 && knots[1].before == 20);
+    CLOSE(knots[0].way.x, 0.5, 1e-9);
+    CLOSE(length(scene3d::placementAt(*made.layer, model, 0, 10).at - from - Vec3{5.0, 0.0, 0.0}), 0.0, 1e-9);
+    scene3d::bendModelKnot(*frameAt(0), 0, Vec3{0.5, 0.0, 2.0});
+    knots = scene3d::modelKnots(*made.layer, 0);
+    CHECK(knots[0].bent && !knots[1].bent);
+    const auto at = [&](double frame) { return scene3d::placementAt(*made.layer, model, 0, frame).at; };
+    CLOSE(at(10).z - from.z, 5.0, 1e-6);
+    CLOSE((at(0.001).z - from.z) * 1000.0, 2.0, 1e-2);
+    CLOSE(length(at(20) - there.at), 0.0, 1e-9);
+    // A key put in between two that were shaped leaves the path as it was.
+    scene3d::bendModelKnot(*frameAt(20), 0, Vec3{1.0, 0.0, 0.0});
+    std::vector<Vec3> before;
+    for (int i = 0; i <= 80; ++i)
+        before.push_back(at(i * 0.25));
+    scene3d::keyModel(made.stack, *made.layer, model, 0, 7);
+    CHECK(scene3d::modelKnots(*made.layer, 0).size() == 3);
+    for (int i = 0; i <= 80; ++i)
+        CLOSE(length(at(i * 0.25) - before[static_cast<size_t>(i)]), 0.0, 1e-3);
+    // And by itself again it is straight.
+    scene3d::bendModelKnot(*frameAt(0), 0, std::nullopt);
+    scene3d::bendModelKnot(*frameAt(7), 0, std::nullopt);
+    CHECK(!scene3d::modelKnots(*made.layer, 0)[0].bent);
+
+    // The camera's.
+    scene3d::Shot shot = scene3d::shotAt(*made.layer, 0);
+    scene3d::key(made.stack, *made.layer, 0, shot);
+    shot.turn += 40.0;
+    scene3d::key(made.stack, *made.layer, 23, shot);
+    const Vec3 eye = scene3d::shotAt(*made.layer, 0).camera(1, 1).eye;
+    scene3d::moveCameraKnot(frameAt(0)->extraAttributes, {0.0, 3.0, 1.0});
+    CLOSE(length(scene3d::shotAt(*made.layer, 0).camera(1, 1).eye - eye - Vec3{0.0, 3.0, 1.0}), 0.0, 1e-4);
+    CLOSE(length(scene3d::shotAt(*made.layer, 0).target - shot.target), 0.0, 1e-5);
+    scene3d::moveCameraTarget(frameAt(0)->extraAttributes, {0.5, 0.0, 0.0});
+    CLOSE(length(scene3d::shotAt(*made.layer, 0).camera(1, 1).eye - eye - Vec3{0.0, 3.0, 1.0}), 0.0, 1e-4);
+    scene3d::bendCameraKnot(frameAt(0)->extraAttributes, Vec3{0.0, 1.5, 0.0});
+    scene3d::bendCameraKnot(frameAt(23)->extraAttributes, Vec3{0.2, 0.0, 0.0});
+    const auto eyeAt = [&](double frame) { return scene3d::shotAt(*made.layer, frame).camera(1, 1).eye; };
+    CLOSE((eyeAt(0.01).y - eyeAt(0.0).y) * 100.0, 1.5, 0.05);
+    const std::vector<scene3d::Knot> filmed = scene3d::cameraKnots(*made.layer);
+    CHECK(filmed.size() == 2 && filmed[0].bent && filmed[0].after == 23);
+    CLOSE(length(filmed[1].at - eyeAt(23)), 0.0, 1e-9);
+    const Vec3 middle = eyeAt(15);
+    bool put = false;
+    scene3d::cameraKeyframe(made.stack, *made.layer, 9, put);
+    CHECK(put && scene3d::cameraKnots(*made.layer).size() == 3);
+    CLOSE(length(eyeAt(15) - middle), 0.0, 0.02);
+}
+
+TEST(scene3d_function_curves_show_the_camera)
+{
+    Made made;
+    scene3d::Shot shot = scene3d::shotAt(*made.layer, 0);
+    scene3d::key(made.stack, *made.layer, 0, shot);
+    shot.turn += 90.0;
+    scene3d::key(made.stack, *made.layer, 12, shot);
+    const fla::curves::Context context;
+    CHECK(fla::curves::propertiesOf(*made.layer).size() == 8);
+    const std::vector<fla::curves::Key> keys = fla::curves::keys(*made.layer, "turn", context);
+    CHECK(keys.size() == 2 && keys[1].frame == 12);
+    CLOSE(keys[1].value - keys[0].value, 90.0, 1e-4);
+    double value = 0.0;
+    CHECK(fla::curves::valueAt(*made.layer, 6, "turn", context, value));
+    CLOSE(value - keys[0].value, 45.0, 1e-4);
+    made.stack.push(fla::curves::setKey(*made.layer, 12, "rise", 200.0, context));
+    CLOSE(scene3d::shotAt(*made.layer, 12).rise, 89.0, 1e-9);
+    made.stack.undo();
+    CLOSE(scene3d::shotAt(*made.layer, 12).rise, shot.rise, 1e-4);
+    CHECK(!fla::curves::setKey(*made.layer, 5, "rise", 0.0, context) && !fla::curves::valueAt(*made.layer, 5, "x", context, value));
+}
+
+TEST(scene3d_a_model_stays_on_the_ground)
+{
+    Made made;
+    // A ramp, and a box that goes up it.
+    const auto put = [&](Shape shape, double size, const Vec3& at) {
+        made.stack.push(fla::CommandPtr(new scene3d::AddModelCommand(made.document, made.scene, scene3d::withShape(*made.scene, shape, size, at))));
+        return made.scene->model->items.size() - 1;
+    };
+    const size_t ramp = put(Shape::Ramp, 10.0, {50.0, 0.0, 0.0});
+    const size_t box = put(Shape::Box, 1.0, {50.0, 0.0, 0.0});
+    const Model& model = *made.scene->model;
+    const auto footAt = [&](double frame) {
+        const Pose pose = scene3d::poseAt(*made.layer, model, frame, 24.0);
+        return placed(pose[box].place).map(scene3d::footOf(model, box));
+    };
+    CLOSE(footAt(0).y, 0.0, 1e-6);
+    CHECK(scene3d::canBeGround(model, ramp) && !scene3d::canBeGround(model, 99));
+    scene3d::setGround(made.layer->extraAttributes, box, static_cast<int>(ramp));
+    CHECK(scene3d::groundOf(*made.layer, box) == static_cast<int>(ramp) && scene3d::groundOf(*made.layer, ramp) == -1);
+    made.scene->model->pose(scene3d::poseAt(*made.layer, model, 0, 24.0));
+    const Hit hit = model.raycast({50.0, 100.0, 0.0}, {0.0, -1.0, 0.0}, 0.0, 1e3, static_cast<int>(model.items[ramp].firstPart), true);
+    CHECK(hit.found);
+    CHECK(footAt(0).y > 0.5);
+    CLOSE(footAt(0).y, 100.0 - hit.distance, 1e-6);
+    // Wherever it stood when it was last posed.
+    Placement moved = scene3d::placementAt(*made.layer, model, ramp, 0);
+    moved.at.y += 4.0;
+    moved.turn = 180.0;
+    const double before = footAt(0).y;
+    scene3d::place(made.stack, *made.layer, model, ramp, 0, moved);
+    CLOSE(footAt(0).y, before + 4.0, 1e-6);
+    made.scene->model->pose(scene3d::poseAt(*made.layer, model, 0, 24.0));
+    CLOSE(footAt(0).y, before + 4.0, 1e-6);
+    // Its copies too.
+    const std::vector<size_t> copies = scene3d::duplicate(made.stack, *made.document, made.scene, {{box, {1.0, 0.0, 0.0}}});
+    CHECK(copies.size() == 1 && scene3d::groundOf(*made.layer, copies[0]) == static_cast<int>(ramp));
 }
 
 TEST(scene3d_copies_lean_as_they_are_told)

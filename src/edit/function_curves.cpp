@@ -3,6 +3,7 @@
 #include "camera.h"
 #include "frame_bake.h"
 #include "property_command.h"
+#include "scene3d.h"
 #include "transform_parts.h"
 
 #include "../data/frame.h"
@@ -59,6 +60,13 @@ bool cameraValue(const camera::State& state, const std::string& key, double& val
     return true;
 }
 
+/// The one of a 3D camera's numbers that \a key names, or null.
+double* shotValue(scene3d::Shot& shot, const std::string& key)
+{
+    return key == "lookX" ? &shot.target.x : key == "lookY" ? &shot.target.y : key == "lookZ" ? &shot.target.z : key == "distance" ? &shot.distance
+        : key == "turn" ? &shot.turn : key == "rise" ? &shot.rise : key == "roll" ? &shot.roll : key == "viewAngle" ? &shot.fov : nullptr;
+}
+
 /// What an instance was and becomes.
 class SetInstanceCommand : public Command
 {
@@ -96,6 +104,9 @@ std::vector<Property> propertiesOf(const Layer& layer)
 {
     if (camera::isCamera(layer))
         return {{"x", "Camera X"}, {"y", "Camera Y"}, {"zoom", "Zoom"}, {"rotation", "Camera Rotation"}};
+    if (scene3d::isScene(layer))
+        return {{"distance", "Distance"}, {"turn", "Turn"}, {"rise", "Rise"}, {"roll", "Roll"}, {"viewAngle", "View Angle"}, {"lookX", "Looks at X"},
+            {"lookY", "Looks at Y"}, {"lookZ", "Looks at Z"}};
     return {{"x", "X"}, {"y", "Y"}, {"rotation", "Rotation"}, {"scaleX", "Scale X"}, {"scaleY", "Scale Y"},
         {"skew", "Skew"}, {"alpha", "Alpha"}, {"brightness", "Brightness"}, {"tint", "Tint"}, {"frame", "Frame (graphic)"}};
 }
@@ -169,6 +180,14 @@ bool valueAt(const Layer& layer, int frame, const std::string& key, const Contex
             return false;
         return cameraValue(camera::stateAt(*context.timeline, frame, context.width, context.height), key, value);
     }
+    if (scene3d::isScene(layer))
+    {
+        scene3d::Shot shot = scene3d::shotAt(scene3d::cameraLayer(layer), frame);
+        const double* held = shotValue(shot, key);
+        if (held)
+            value = *held;
+        return held != nullptr;
+    }
     const Frame* next = nullptr;
     const Frame* span = spanAt(layer, frame, &next);
     if (!span)
@@ -195,6 +214,18 @@ bool valueAt(const Layer& layer, int frame, const std::string& key, const Contex
 std::vector<Key> keys(const Layer& layer, const std::string& key, const Context& context)
 {
     std::vector<Key> found;
+    if (scene3d::isScene(layer))
+    {
+        for (const Frame* frame : scene3d::cameraLayer(layer).frames)
+        {
+            if (!frame || !scene3d::keyed(*frame))
+                continue;
+            scene3d::Shot shot = scene3d::shotOf(*frame);
+            if (const double* held = shotValue(shot, key))
+                found.push_back({frame->index, *held});
+        }
+        return found;
+    }
     const bool isCamera = camera::isCamera(layer);
     for (const Frame* frame : layer.frames)
     {
@@ -220,12 +251,30 @@ std::vector<Key> keys(const Layer& layer, const std::string& key, const Context&
 
 CommandPtr setKey(Layer& layer, int frameIndex, const std::string& key, double value, const Context& context)
 {
+    const bool isScene = scene3d::isScene(layer);
+    Layer& from = isScene ? scene3d::cameraLayer(layer) : layer;
+    if (&from != &layer && from.isLocked())
+        return nullptr;
     Frame* frame = nullptr;
-    for (Frame* candidate : layer.frames)
+    for (Frame* candidate : from.frames)
         if (candidate && candidate->index == frameIndex)
             frame = candidate;
     if (!frame)
         return nullptr;
+    if (isScene)
+    {
+        if (!scene3d::keyed(*frame))
+            return nullptr;
+        scene3d::Shot shot = scene3d::shotOf(*frame);
+        double* held = shotValue(shot, key);
+        if (!held)
+            return nullptr;
+        *held = key == "distance" ? std::clamp(value, 0.05, 5000.0) : key == "rise" ? std::clamp(value, -89.0, 89.0)
+            : key == "viewAngle" ? std::clamp(value, 1.0, 150.0) : value;
+        scene3d::Attributes after = frame->extraAttributes;
+        scene3d::setShot(after, shot);
+        return CommandPtr(new SetPropertyCommand<scene3d::Attributes>(frame->extraAttributes, frame->extraAttributes, after, "Change Curve"));
+    }
     if (camera::isCamera(layer))
     {
         camera::State state = camera::stateOf(*frame, context.width, context.height);

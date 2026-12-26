@@ -1,5 +1,6 @@
 #pragma once
 
+#include "paint3d_canvas.h"
 #include "../edit/audio_analysis.h"
 #include "../edit/templates.h"
 #include "phoenix_view.h"
@@ -477,6 +478,7 @@ private slots:
     void sync3DPainting();
     /// Shows the models there as they stand on the current frame.
     void pose3DPainting();
+    void bend3DWay(const Paint3DCanvas::Bend& bend, bool done);
     /// Shows that a model was placed or keyframed.
     void after3DPlacing(size_t item);
     void key3DModelHere();
@@ -906,6 +908,7 @@ private:
     QPointer<BrushPropertiesDialog> _brushProperties;
     QPointer<class Paint3DWindow> _paint3D;
     fla::Layer* _paint3DLayer = nullptr;
+    bool _shows3DCameraWay = false;
     /// The last models duplicated there, each with its copy.
     std::vector<std::pair<size_t, size_t>> _copied3D;
     /// Window > Render Queue, made when first asked for and kept.

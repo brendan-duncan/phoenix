@@ -331,6 +331,14 @@ void Paint3DWindow::setLayout3D(Layout layout)
     menu->addSeparator();
     item("paint3DDelete", "Delete", Qt::Key_Delete, [this] { _layout3D.remove(); });
     menu->addSeparator();
+    auto* way = new QAction("Camera's Path", this);
+    way->setObjectName("paint3DCameraPath");
+    way->setCheckable(true);
+    way->setShortcut(Qt::Key_P);
+    connect(way, &QAction::toggled, this, [this](bool on) { _layout3D.showCameraWay(on); });
+    menu->addAction(way);
+    addAction(way);
+    _placing.push_back(way);
     _models = new Paint3DModels(_canvas, _layout3D.signs, this);
     addDockWidget(Qt::RightDockWidgetArea, _models);
     resizeDocks({_models}, {210}, Qt::Horizontal);
@@ -414,7 +422,9 @@ void Paint3DWindow::refresh()
                                                       : "Shares its paint with %1 others: painting one paints all. U gives it paint of its own").arg(sharing)
             : stamping ? "Click to put a copy there, or drag for a row of them; Area strews them over a circle. Esc goes back to placing"
             : placing
-            ? "Click picks a model, Shift-click one more. Drag it along the ground, Shift-drag up and down, Ctrl-drag to turn, or use the handles"
+            ? _canvas->shaping()
+            ? "Drag the point or its handles to shape the path, Shift-drag up and down. Ctrl-click the point to smooth it again"
+            : "Click picks a model, Shift-click one more. Drag it along the ground, Shift-drag up and down, Ctrl-drag to turn, or use the handles"
             : "Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color");
     _place->setChecked(placing);
     _place->setVisible(static_cast<bool>(_canvas->placed));

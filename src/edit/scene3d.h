@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -45,6 +46,10 @@ struct Shot
     double roll = 0.0;
     /// The vertical view angle.
     double fov = 45.0;
+    /// Which way and how fast, in units a frame, the camera goes through
+    /// this keyframe when its path was shaped by hand there. With none it
+    /// goes smoothly from the one before to the one after.
+    std::optional<painted3d::Vec3> way;
 
     painted3d::Camera camera(int width, int height) const;
     painted3d::Orbit orbit() const;
@@ -72,6 +77,35 @@ void setShot(Attributes& attributes, const Shot& shot);
 /// the keyframes that are tweened, still where they are not. Keyframes that
 /// hold no camera, only where models stand, are passed over.
 Shot shotAt(const Layer& layer, double frame);
+/// The same as a keyframe put in on \a frame holds it, which leaves a path
+/// that was shaped by hand as it is.
+Shot shotToKey(const Layer& layer, double frame);
+
+/// A keyframe on the path of a camera or a model, to shape the path by.
+struct Knot
+{
+    int frame = 0;
+    painted3d::Vec3 at;
+    /// Which way and how fast it goes through there, in units a frame, and
+    /// whether that was set by hand.
+    painted3d::Vec3 way;
+    bool bent = false;
+    /// How many frames it comes from the keyframe before and goes on to the
+    /// next: 0 where it doesn't move.
+    int before = 0;
+    int after = 0;
+};
+/// The camera's, where it stands and not what it looks at.
+std::vector<Knot> cameraKnots(const Layer& layer);
+std::vector<Knot> modelKnots(const Layer& layer, size_t item);
+/// Moves the camera or a model on a keyframe by so much, the camera still
+/// looking at the same point; or that point; or has the path go through as
+/// \a way says, and with none by itself again.
+void moveCameraKnot(Attributes& attributes, const painted3d::Vec3& by);
+void moveCameraTarget(Attributes& attributes, const painted3d::Vec3& by);
+void bendCameraKnot(Attributes& attributes, const std::optional<painted3d::Vec3>& way);
+void moveModelKnot(Frame& frame, size_t item, const painted3d::Vec3& by);
+void bendModelKnot(Frame& frame, size_t item, const std::optional<painted3d::Vec3>& way);
 
 /// Puts the camera at \a shot on \a frame, as one step: on the keyframe
 /// there, or on a new one the span before is tweened to.
@@ -127,6 +161,8 @@ struct ModelKey
     painted3d::Placement place;
     bool moves = true;
     double ease = 0.0;
+    /// As a Shot's.
+    std::optional<painted3d::Vec3> way;
 };
 bool modelKeyed(const Layer& layer, size_t item);
 bool modelKeyOf(const Frame& frame, size_t item, ModelKey& key);
@@ -160,6 +196,12 @@ void setFacesItsWay(Attributes& attributes, size_t item, bool on);
 bool modelLocked(const Layer& layer, size_t item);
 void setModelLocked(Attributes& attributes, size_t item, bool on);
 double headingAt(const Layer& layer, size_t item, double frame);
+/// A model may stay on the ground another one is, however its path goes:
+/// the middle of its foot is then on the highest of that one there. Which
+/// that is, or -1; and whether \a ground can be one: no clip bends it.
+int groundOf(const Layer& layer, size_t item);
+void setGround(Attributes& attributes, size_t item, int ground);
+bool canBeGround(const painted3d::Model& model, size_t ground);
 /// Where a model stands on \a frame, but for facing its way, and what it
 /// plays then.
 painted3d::Placement placementAt(const Layer& layer, const painted3d::Model& model, size_t item, double frame);
@@ -192,6 +234,9 @@ struct HeldModel
     size_t item = 0;
     painted3d::Placement place;
 };
+/// Where a model stands on \a frame with all of that: turned its way and
+/// on its ground. \a place is as placementAt() has it.
+painted3d::Placement standingAt(const Layer& layer, const painted3d::Model& model, size_t item, double frame, painted3d::Placement place);
 /// How all of them are on \a frame.
 painted3d::Pose poseAt(const Layer& layer, const painted3d::Model& model, double frame, double frameRate, const HeldModel* held = nullptr);
 
