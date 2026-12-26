@@ -289,6 +289,8 @@ private:
     fla::Shape* _insideShape = nullptr;
     int _insideFace = -1;
     std::unique_ptr<fla::RegionSplitter> _insideRegions;
+    /// From that shape's space to the tool's.
+    QTransform _insidePlaced;
 };
 
 /// The eraser: takes artwork away along the drag, as wide as the
@@ -351,4 +353,6 @@ private:
     fla::Shape* _insideShape = nullptr;
     int _insideFace = -1;
     std::unique_ptr<fla::RegionSplitter> _insideRegions;
+    /// From that shape's space to the tool's.
+    QTransform _insidePlaced;
 };

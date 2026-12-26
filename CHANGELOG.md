@@ -9,6 +9,7 @@ What changed in each release of Phoenix, newest first.
 - The Paint Bucket fills areas drawn with a textured brush, such as Dry Bristle. The paint goes under the stroke as a shape of its own, and several strokes that cross can close an area together. Before, the fill was added but could not be seen
 - The Paint Bucket's Gap size closes gaps in brush strokes as well as in lines: between the ends of one stroke, or between separate strokes
 - Drawing a brush stroke that starts on the end of the last one no longer erases that stroke
+- The Eraser's Erase Inside and the Brush's Paint Inside work on artwork that has been moved, scaled or rotated. Before, they could do nothing
 
 ## 0.36.0
 

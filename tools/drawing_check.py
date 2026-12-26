@@ -280,6 +280,18 @@ script save.jsfl""")
     assert cut.getpixel((400, 160)) == white and cut.getpixel((340, 160)) == (187, 34, 153)
     print('Cancel and commit on a translated drawing object passed')
 
+    # The brush paints over drawing objects, so its Inside mode needs merge art.
+    document(RECTANGLE.replace('isDrawingObject="true"', ''))
+    capture("""tool Brush
+combo Properties "Paint Inside"
+drag 400,160 540,160
+expect Brush
+script save.jsfl""")
+    inside = exported(1)
+    assert inside.getpixel((450, 160)) == ink and inside.getpixel((520, 160)) == white
+    print('Paint Inside on a translated shape passed')
+    document(RECTANGLE, RECTANGLE)
+
     for mode in ('Scribble', 'Lasso'):
         capture(f"""tool "Paint Bucket"
 combo Properties "From here to the end"

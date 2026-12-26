@@ -1248,6 +1248,7 @@ bool BrushTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF&
             _insideShape = hit.shape;
             _insideFace = face;
             _insideRegions = std::move(hit.regions);
+            _insidePlaced = hit.placed;
         }
     }
 
@@ -1589,6 +1590,7 @@ void BrushTool::finish(PhoenixView& view)
             Arranged began;
             began.shape = _insideShape;
             began.regions = std::move(_insideRegions);
+            began.placed = _insidePlaced;
             arranged.push_back(std::move(began));
             const int face = _insideFace;
             piece = restrictTo(*whole, arranged, [&](const fla::Point& point) {
@@ -2101,6 +2103,7 @@ bool EraserTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF
             _insideShape = hit.shape;
             _insideFace = face;
             _insideRegions = std::move(hit.regions);
+            _insidePlaced = hit.placed;
         }
     }
 
@@ -2245,6 +2248,7 @@ void EraserTool::finish(PhoenixView& view)
             Arranged began;
             began.shape = _insideShape;
             began.regions = std::move(_insideRegions);
+            began.placed = _insidePlaced;
             targets.push_back(std::move(began));
             const int face = _insideFace;
             restricted.reset(restrictTo(*cutter, targets, [&](const fla::Point& point) {
