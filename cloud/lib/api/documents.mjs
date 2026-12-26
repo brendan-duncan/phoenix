@@ -5,13 +5,13 @@ import { atLeast, documentRole, groupRole, mayDownload, mayOpen, SHARE_ROLES, sp
 import { findUser, publicUser } from '../accounts.mjs';
 import { editorAvailable } from '../config.mjs';
 import { UPLOAD_KINDS } from '../convert.mjs';
-import { badRequest, forbidden, HttpError, notFound } from '../http.mjs';
+import { badRequest, forbidden, HttpError, notFound, sendStream } from '../http.mjs';
 import { hashToken, newId, newToken } from '../ids.mjs';
 import { adminIds, notify } from '../notify.mjs';
 import { transferDocument } from '../ownership.mjs';
 import { bundleUrl, ensureBundle, refreshPreview } from '../renders.mjs';
 import { copyRevision, deleteDraft, draftOf, fileBytes, quotaBytes, revisionFile, saveDraft, saveRevision, sendFile, usageBytes } from '../storage.mjs';
-import { writeZip, ZIP_LIMIT, zipSize } from '../zip.mjs';
+import { zipBytes, ZIP_LIMIT, zipSize } from '../zip.mjs';
 
 const LIST_LIMIT = 500;
 // Documents in one ZIP download.
@@ -640,7 +640,7 @@ export function registerDocuments(router, app) {
       ctx.res.end();
       return undefined;
     }
-    await writeZip(entries, ctx.res);
+    await sendStream(zipBytes(entries), ctx.res);
     return undefined;
   });
 

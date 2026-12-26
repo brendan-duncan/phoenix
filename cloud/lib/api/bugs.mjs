@@ -21,7 +21,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { publicUser, validEmail } from '../accounts.mjs';
-import { badRequest, HttpError, notFound, saveBody } from '../http.mjs';
+import { badRequest, HttpError, notFound, saveBody, sendStream } from '../http.mjs';
 import { hashToken, newToken, sameSecret } from '../ids.mjs';
 import { Budget, clientAddress } from '../limits.mjs';
 import { adminIds, notify } from '../notify.mjs';
@@ -364,7 +364,6 @@ export function registerBugs(router, app) {
       'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(a.name)}`,
       'Cache-Control': 'private, no-store',
     });
-    fs.createReadStream(file).pipe(ctx.res);
-    await new Promise((resolve) => ctx.res.on('close', resolve));
+    await sendStream(fs.createReadStream(file), ctx.res);
   });
 }

@@ -14,7 +14,7 @@ import { registerGroups } from './api/groups.mjs';
 import { registerMessages } from './api/messages.mjs';
 import { CLOUD_DIR, editorAvailable } from './config.mjs';
 import { Converter } from './convert.mjs';
-import { HttpError, lockedError, notFound, readBody, readJson, Router, saveBody, sendJson, serveStatic } from './http.mjs';
+import { badRequest, decodePart, HttpError, lockedError, notFound, readBody, readJson, Router, saveBody, sendJson, serveStatic } from './http.mjs';
 import { newId } from './ids.mjs';
 import { Attempts, Budget } from './limits.mjs';
 import { Mailer } from './mail.mjs';
@@ -333,6 +333,14 @@ async function serveEditor(app, req, res, relative) {
  * which come from the document, can reach nothing of the cloud's.
  */
 async function handlePlay(app, req, res) {
+  try {
+    await servePlay(app, req, res);
+  } catch (err) {
+    sendError(res, err);
+  }
+}
+
+async function servePlay(app, req, res) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   if (app.config.playUrl.startsWith('https:')) {
@@ -350,9 +358,15 @@ async function handlePlay(app, req, res) {
     res.end('Phoenix Cloud is closed for maintenance for a while.\n');
     return;
   }
-  const match = /^\/b\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/(.+)$/.exec(new URL(req.url, app.config.playUrl).pathname);
+  let pathname = '';
+  try {
+    pathname = new URL(req.url, app.config.playUrl).pathname;
+  } catch {
+    throw badRequest('Bad address.');
+  }
+  const match = /^\/b\/([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\/(.+)$/.exec(pathname);
   const dir = match ? openPass(app, match[1]) : null;
-  if (dir && await serveStatic(req, res, dir, decodeURIComponent(match[2]), {
+  if (dir && await serveStatic(req, res, dir, decodePart(match[2]), {
     'Cache-Control': 'private, max-age=3600',
     // Shown in the cloud's player page, from another origin.
     'Cross-Origin-Resource-Policy': 'cross-origin',

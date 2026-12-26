@@ -1,10 +1,11 @@
 // HTTP plumbing with no framework: a path router, JSON and body helpers,
 // cookies, and static files with their precompressed copies.
 
-import { once } from 'node:events';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 
 export class HttpError extends Error {
   /**
@@ -61,7 +62,7 @@ export class Router {
       if (route.method === method || (method === 'HEAD' && route.method === 'GET')) {
         const params = {};
         route.names.forEach((name, i) => {
-          params[name] = decodeURIComponent(m[i + 1]);
+          params[name] = decodePart(m[i + 1]);
         });
         return { handler: route.handler, params };
       }
@@ -70,6 +71,30 @@ export class Router {
       throw new HttpError(405, 'method_not_allowed', 'That method is not allowed here.');
     }
     return null;
+  }
+}
+
+/** A percent-encoded part of an address, decoded; 400 when it is not valid. */
+export function decodePart(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    throw badRequest('Bad address.');
+  }
+}
+
+/**
+ * Streams `source` (a stream or an async iterable of Buffers) to `res` and
+ * ends it. A visitor who leaves part way is no error; either way nothing of
+ * the source stays open.
+ */
+export async function sendStream(source, res) {
+  try {
+    await pipeline(Symbol.asyncIterator in source && !(source instanceof Readable) ? Readable.from(source) : source, res);
+  } catch (err) {
+    if (err.code !== 'ERR_STREAM_PREMATURE_CLOSE' && err.code !== 'ECONNRESET' && err.code !== 'EPIPE') {
+      throw err;
+    }
   }
 }
 
@@ -113,22 +138,23 @@ export async function saveBody(req, file, limit) {
     req.resume();
     throw tooLarge(limit);
   }
-  const out = fs.createWriteStream(file);
+  // Written piece by piece, so a write that fails (a full disk) is this
+  // request's error and not the server's.
+  let out = null;
   let size = 0;
   try {
-    for await (const piece of req) {
+    out = await fsp.open(file, 'w');
+    for await (const piece of req.iterator({ destroyOnReturn: false })) {
       size += piece.length;
       if (size > limit) {
         throw tooLarge(limit);
       }
-      if (!out.write(piece)) {
-        await once(out, 'drain');
-      }
+      await out.writeFile(piece);
     }
-    await new Promise((resolve, reject) => out.end((err) => (err ? reject(err) : resolve())));
+    await out.close();
     return size;
   } catch (err) {
-    out.destroy();
+    await out?.close().catch(() => {});
     // Whatever is still coming is read and dropped, so the answer can be sent.
     req.resume();
     await fsp.rm(file, { force: true });
@@ -269,8 +295,6 @@ export async function serveStatic(req, res, root, relative, headers = {}) {
     res.end();
     return true;
   }
-  await new Promise((resolve, reject) => {
-    fs.createReadStream(chosen).on('error', reject).on('end', resolve).pipe(res);
-  });
+  await sendStream(fs.createReadStream(chosen), res);
   return true;
 }

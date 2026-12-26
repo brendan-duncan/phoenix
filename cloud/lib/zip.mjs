@@ -2,7 +2,6 @@
 // (a .phx is compressed already), its CRC worked out on the way and written
 // after it. No ZIP64, so the whole is kept under 4 GB.
 
-import { once } from 'node:events';
 import zlib from 'node:zlib';
 
 export const ZIP_LIMIT = 0xffffffff - 1024 * 1024;
@@ -25,16 +24,10 @@ function dosTime(ms) {
 }
 
 /**
- * Writes the ZIP of `entries` to `out`, then ends it.
+ * The bytes of the ZIP of `entries`, in order.
  * @param {{ name: string, size: number, modifiedAt: number, bytes: () => AsyncIterable<Buffer> }[]} entries
- * @param {import('node:stream').Writable} out
  */
-export async function writeZip(entries, out) {
-  const write = async (buf) => {
-    if (!out.write(buf)) {
-      await once(out, 'drain');
-    }
-  };
+export async function* zipBytes(entries) {
   // UTF-8 names; sizes and CRC in a descriptor after the data.
   const FLAGS = 0x0808;
   let offset = 0;
@@ -50,14 +43,14 @@ export async function writeZip(entries, out) {
     local.writeUInt16LE(time, 10);
     local.writeUInt16LE(date, 12);
     local.writeUInt16LE(name.length, 26);
-    await write(local);
-    await write(name);
+    yield local;
+    yield name;
     let crc = 0;
     let size = 0;
     for await (const piece of e.bytes()) {
       crc = zlib.crc32(piece, crc);
       size += piece.length;
-      await write(piece);
+      yield piece;
     }
     if (size !== e.size) {
       throw new Error(`${e.name} was ${size} bytes, not ${e.size}`);
@@ -67,7 +60,7 @@ export async function writeZip(entries, out) {
     descriptor.writeUInt32LE(crc, 4);
     descriptor.writeUInt32LE(size, 8);
     descriptor.writeUInt32LE(size, 12);
-    await write(descriptor);
+    yield descriptor;
     const entry = Buffer.alloc(46);
     entry.writeUInt32LE(0x02014b50, 0);
     entry.writeUInt16LE(20, 4);
@@ -91,7 +84,6 @@ export async function writeZip(entries, out) {
   end.writeUInt16LE(entries.length, 10);
   end.writeUInt32LE(directory.length, 12);
   end.writeUInt32LE(offset, 16);
-  await write(directory);
-  await write(end);
-  out.end();
+  yield directory;
+  yield end;
 }

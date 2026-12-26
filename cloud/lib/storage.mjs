@@ -3,10 +3,10 @@
 // revision's file as it is sent, quotas and garbage collection. Neither way
 // holds a whole document in memory.
 
-import { once } from 'node:events';
 import fs from 'node:fs';
 import { Readable } from 'node:stream';
-import { HttpError } from './http.mjs';
+import { pipeline } from 'node:stream/promises';
+import { HttpError, sendStream } from './http.mjs';
 import { sha256 } from './ids.mjs';
 import {
   bodyOffset, BufferSource, checksumError, describe, FileSource, isThumbnail, layout, manifestEntry, manifestHashes, PhxError, readContainer,
@@ -201,6 +201,14 @@ export async function saveDraft(store, blobs, doc, userId, file) {
   } finally {
     source.close();
   }
+  // Drafts are not in the space's storage, but a person's together may take
+  // no more than their own quota.
+  const quota = quotaBytes(store, 'user', userId);
+  const others = store.get('SELECT COALESCE(SUM(size), 0) AS bytes FROM drafts WHERE user_id = ? AND document_id <> ?', userId, doc.id).bytes;
+  if (others + split.size > quota) {
+    await Promise.all([...split.staged.values()].map((b) => blobs.discard(b.temp)));
+    throw new HttpError(413, 'quota', 'Your unsaved drafts take more room than your account has. Save or discard some.');
+  }
   const now = Date.now();
   store.transaction(() => {
     for (const blob of split.staged.values()) {
@@ -233,9 +241,7 @@ export function deleteDraft(store, documentId, userId) {
 
 /** Writes a laid-out file (revisionFile) to disk at `file`, a blob at a time. */
 export async function writeFile(blobs, laidOut, file) {
-  const out = fs.createWriteStream(file);
-  await sendFile(blobs, laidOut, out);
-  await once(out, 'close');
+  await pipeline(Readable.from(fileBytes(blobs, laidOut)), fs.createWriteStream(file));
 }
 
 /** Keeps `bytes` (a picture: a preview, a profile picture) as a blob; its hash. */
@@ -279,12 +285,7 @@ export function revisionFile(store, doc, number) {
 
 /** Writes a laid-out file to `out` (a response), a blob at a time. */
 export async function sendFile(blobs, file, out) {
-  for await (const piece of fileBytes(blobs, file)) {
-    if (!out.write(piece)) {
-      await once(out, 'drain');
-    }
-  }
-  out.end();
+  await sendStream(fileBytes(blobs, file), out);
 }
 
 /** A revision file's bytes in order, a stored chunk at a time. */

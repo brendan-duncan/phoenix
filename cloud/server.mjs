@@ -106,6 +106,8 @@ async function serve(mode) {
   };
   tidy();
   setInterval(tidy, HOUR).unref();
+  // One request's mistake is not the end of everyone else's.
+  process.on('unhandledRejection', (err) => console.error('[cloud] unhandled', err));
   const stop = () => {
     cloud.close();
     play.close();
