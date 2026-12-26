@@ -692,3 +692,52 @@ TEST(slivers_are_found_by_their_width)
     nested.build();
     CHECK(nested.widestNeighbor(nested.faceAt(Point(50.0, 50.0))) == nested.faceAt(Point(10.0, 10.0)));
 }
+
+namespace {
+
+/// The inner edges of two brush strokes, the second begun on the end of the
+/// first, closed off well away from where they meet.
+std::vector<Curve> strokesThatPartSlowly()
+{
+    const auto cubic = [](double ax, double ay, double bx, double by, double cx, double cy, double dx, double dy) {
+        return Curve::cubic(Point(ax, ay), Point(bx, by), Point(cx, cy), Point(dx, dy));
+    };
+    return {
+        cubic(298.3162, 269.6016, 299.6469, 269.8600, 300.9708, 270.1174, 302.2879, 270.3736),
+        cubic(302.2879, 270.3736, 303.6051, 270.6299, 304.9061, 270.8081, 306.1910, 270.9082),
+        cubic(306.1910, 270.9082, 309.7105, 271.1520, 313.3207, 271.2277, 317.0215, 271.1355),
+        Curve::line(Point(317.0215, 271.1355), Point(317.0215, 290.0)),
+        Curve::line(Point(317.0215, 290.0), Point(298.3162, 290.0)),
+        Curve::line(Point(298.3162, 290.0), Point(298.3162, 269.6016)),
+
+        cubic(292.7836, 268.9709, 297.2428, 269.6938, 301.7178, 270.3460, 306.2086, 270.9273),
+        cubic(306.2086, 270.9273, 309.1560, 271.1138, 311.4347, 271.7384, 313.0447, 272.8012),
+        cubic(313.0447, 272.8012, 314.6549, 273.8639, 315.6017, 275.1008, 315.8852, 276.5119),
+        Curve::line(Point(315.8852, 276.5119), Point(315.8852, 285.0)),
+        Curve::line(Point(315.8852, 285.0), Point(292.7836, 285.0)),
+        Curve::line(Point(292.7836, 285.0), Point(292.7836, 268.9709)),
+    };
+}
+
+} // namespace
+
+TEST(planar_map_tells_apart_curves_that_part_slowly_beside_a_tiny_edge)
+{
+    // Where the strokes' edges cross, a piece one twip long is left at a
+    // vertex two long curves leave almost side by side. Ordered by where they
+    // are half a twip out, they come out swapped, the first stroke's area
+    // runs into the outside, and drawing the second erases the first.
+    PlanarMap map;
+    int source = 0;
+    for (const Curve& curve : strokesThatPartSlowly())
+        map.addCurve(curve, source++);
+    map.build();
+
+    // In the first alone, in the second alone, and in both.
+    CHECK(map.faceAt(Point(316.5, 280.0)) >= 0);
+    CHECK(map.faceAt(Point(295.0, 280.0)) >= 0);
+    CHECK(map.faceAt(Point(305.0, 280.0)) >= 0);
+    // Every edge of closed outlines has two different sides.
+    for (const HalfEdge& half : map.halfEdges())
+        CHECK(half.face != map.halfEdges()[half.twin].face);
+}

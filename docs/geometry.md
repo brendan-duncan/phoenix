@@ -259,8 +259,9 @@ them apart. Quadratics are raised on entry, so the kernel has one curved case.
    pairs report nothing; the parallel test is relative to the segment lengths
    (`|cross| <= max(1e-12, |r||s| * 1e-10)`).
 2. Otherwise recursive subdivision (`searchMapped`): if the control boxes
-   (grown by the tolerance) miss, stop; if both pieces are flatter than the
-   tolerance, or depth reaches 34, solve them as segments; else halve the longer
+   (grown by the tolerance) miss, stop; if both pieces are flatter than a
+   sixteenth of the tolerance (any looser and curves crossing at a shallow angle
+   can pass each other by), or depth reaches 34, solve them as segments; else halve the longer
    parameter range. Hits within `tolerance` of an existing hit are merged.
    More than 1024 hits aborts (an overlap being chased).
 3. Results are sorted by `t1`.
@@ -318,7 +319,8 @@ sorted by left edge, then for each curve collects cuts from:
   another curve's cut cell is cut at that cell too.
 
 Each piece's ends are pinned to the exact cut point so neighbors weld to one
-vertex. Cuts closer than 1e-9 in t are dropped.
+vertex. Its handles move with its ends, here and when `buildHalfEdges` snaps
+them (`withEndsAt`), or a very short piece would bend back over its neighbors. Cuts closer than 1e-9 in t are dropped.
 
 **buildHalfEdges.** Snaps both ends to twips and gets vertices by hash. Then:
 
@@ -334,7 +336,10 @@ vertex. Cuts closer than 1e-9 in t are dropped.
 `atan2` of where each first crosses a small circle (half the shortest chord at
 the vertex, at least half a twip), not by the tangent: a pen handle pulled onto
 its anchor has no tangent, and curves tangent at the vertex are told apart a
-little way out.
+little way out. One tiny edge makes that circle tiny, so neighbors less than a
+twip apart on it are compared again on larger circles, until they are a twip
+apart or half the shorter one's chord is reached. A wrong order here joins two
+faces, and a drawing joined to the unbounded face is erased by the next merge.
 
 **linkFaces.** For each half-edge `e` arriving at vertex `v`, `e.next` is the
 outgoing edge just before `twin(e)` in `v`'s sorted order:
@@ -978,13 +983,13 @@ passes fill areas in black and skip strokes. Painters are set to
 | Constant | Value | Where | Meaning |
 | --- | --- | --- | --- |
 | `PlanarMap::kTwip` | 1/20 px | planar_map.h | vertex grid |
-| `build()` tolerance | kTwip/4 | planar_map.h | intersection flatness and dedupe |
+| `build()` tolerance | kTwip/4 | planar_map.h | intersection dedupe; flatness is 1/16 of it |
 | `touch` | max(tol, kTwip/2) | `splitAtCrossings` | T-junction reach |
 | pass-through | half a twip from cell center | `passThrough` | snap-rounding extra cuts |
 | `kMinimumPieceLength` | kTwip/2 | planar_map.cpp | collapsed piece |
 | duplicate edge | midpoints within kTwip | `buildHalfEdges` | coincident pieces |
 | sliver | 2A/P < kTwip | `isSliver` | invisible face |
-| `intersectCurves` default | 1/40 px | intersect.h | flatness and merge distance |
+| `intersectCurves` default | 1/40 px | intersect.h | merge distance; flatness is 1/16 of it |
 | `kMaxDepth` | 34 | intersect.cpp | subdivision depth |
 | `joinCurves` in rebuild | kTwip/2 | `rebuildShapeEdges` | refit tolerance |
 | smooth join angle | `|cross| <= 0.05` | `joinsSmoothly` | about three degrees |

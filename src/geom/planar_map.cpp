@@ -27,6 +27,20 @@ int64_t toTwips(double value)
     return static_cast<int64_t>(std::llround(value / PlanarMap::kTwip));
 }
 
+/// \a curve with its ends moved to \a start and \a end, each handle moving
+/// with its end. Left where they were, the handles of a piece not much longer
+/// than the move would bend it back across its neighbors.
+Curve withEndsAt(const Curve& curve, const Point& start, const Point& end)
+{
+    if (curve.isLine())
+        return Curve::line(start, end);
+    const Point& first = curve.controlPoint(1);
+    const Point& second = curve.controlPoint(2);
+    return Curve::cubic(start,
+        Point(first.x + start.x - curve.start().x, first.y + start.y - curve.start().y),
+        Point(second.x + end.x - curve.end().x, second.y + end.y - curve.end().y), end);
+}
+
 /// Twice the signed area contributed by a curve: the integral of
 /// x dy - y dx along it. Summed around a closed boundary this gives twice the
 /// enclosed area, positive for a counter-clockwise walk in a y-down coordinate
@@ -453,10 +467,7 @@ std::vector<PlanarMap::Input> PlanarMap::splitAtCrossings(double tolerance) cons
             {
                 const Point start = from.hasPoint ? from.point : piece.curve.start();
                 const Point end = to.hasPoint ? to.point : piece.curve.end();
-                piece.curve = piece.curve.isLine()
-                    ? Curve::line(start, end)
-                    : Curve::cubic(start, piece.curve.controlPoint(1),
-                        piece.curve.controlPoint(2), end);
+                piece.curve = withEndsAt(piece.curve, start, end);
             }
 
             pieces.push_back(piece);
@@ -555,15 +566,10 @@ void PlanarMap::buildHalfEdges(const std::vector<Input>& pieces)
 
         // Rebuild the geometry on the welded endpoints. The shift is under half
         // a twip, which is below what the format can store anyway.
-        Curve curve = piece.curve.isLine()
-            ? Curve::line(start, end)
-            : Curve::cubic(start, piece.curve.controlPoint(1),
-                piece.curve.controlPoint(2), end);
-
-        Curve reversed = piece.curve.isLine()
+        const Curve curve = withEndsAt(piece.curve, start, end);
+        const Curve reversed = curve.isLine()
             ? Curve::line(end, start)
-            : Curve::cubic(end, piece.curve.controlPoint(2),
-                piece.curve.controlPoint(1), start);
+            : Curve::cubic(end, curve.controlPoint(2), curve.controlPoint(1), start);
 
         const int forward = static_cast<int>(_halfEdges.size());
         const int backward = forward + 1;
@@ -617,7 +623,7 @@ void PlanarMap::sortOutgoingEdges()
         radius = std::max(radius * 0.5, kTwip * 0.5);
 
         const Point& center = vertex.position;
-        const auto departure = [&](int edge) {
+        const auto departure = [&](int edge, double radius) {
             const Curve& curve = _halfEdges[edge].curve;
             // A line leaves along itself: where it crosses the circle is
             // straight out along its direction, no search needed.
@@ -676,8 +682,46 @@ void PlanarMap::sortOutgoingEdges()
 
         std::vector<std::pair<double, int>> keyed;
         for (const int edge : vertex.outgoing)
-            keyed.push_back({departure(edge), edge});
+            keyed.push_back({departure(edge, radius), edge});
         std::sort(keyed.begin(), keyed.end());
+
+        // One tiny edge makes that circle tiny, and two long curves leaving
+        // side by side can be closer together on it than the grid tells
+        // apart, in either order. Such a pair is ordered where the two have
+        // got a twip apart, or as far out as both of them reach. In the wrong
+        // order they would lead one region into the other.
+        constexpr double kTurn = 6.283185307179586;
+        constexpr double kSideBySide = 0.5;
+        const auto swapped = [&](int first, int second) {
+            const double reach = 0.5 * std::min(_halfEdges[first].curve.chordLength(),
+                _halfEdges[second].curve.chordLength());
+            double turn = 0.0;
+            for (double out = radius; out < reach;)
+            {
+                out = std::min(out * 2.0, reach);
+                turn = std::remainder(departure(second, out) - departure(first, out), kTurn);
+                if (std::fabs(turn) * out >= kTwip)
+                    break;
+            }
+            return turn < 0.0;
+        };
+        const size_t edgeCount = keyed.size();
+        for (size_t pass = 0; pass + 1 < edgeCount; ++pass)
+        {
+            bool changed = false;
+            for (size_t i = 0; i < edgeCount; ++i)
+            {
+                auto& first = keyed[i];
+                auto& second = keyed[(i + 1) % edgeCount];
+                const double apart = std::fabs(std::remainder(second.first - first.first, kTurn));
+                if (apart > kSideBySide || apart * radius >= kTwip || !swapped(first.second, second.second))
+                    continue;
+                std::swap(first.second, second.second);
+                changed = true;
+            }
+            if (!changed)
+                break;
+        }
         for (size_t i = 0; i < keyed.size(); ++i)
             vertex.outgoing[i] = keyed[i].second;
     }

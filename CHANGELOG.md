@@ -8,6 +8,7 @@ What changed in each release of Phoenix, newest first.
 - New sample 3D scene: a small [forest](https://phoenixanimate.com/painted-3d.html#painted-3d-samples) made of one painted tree and its copies, to open and rearrange
 - The Paint Bucket fills areas drawn with a textured brush, such as Dry Bristle. The paint goes under the stroke as a shape of its own, and several strokes that cross can close an area together. Before, the fill was added but could not be seen
 - The Paint Bucket's Gap size closes gaps in brush strokes as well as in lines: between the ends of one stroke, or between separate strokes
+- Drawing a brush stroke that starts on the end of the last one no longer erases that stroke
 
 ## 0.36.0
 

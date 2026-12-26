@@ -316,3 +316,21 @@ TEST(a_crossing_at_twip_scale_is_still_found)
         return;
     CHECK(nearly(hits[0].position.x, 5.0 * twip, 1.0e-9));
 }
+
+TEST(curves_crossing_twice_at_a_shallow_angle_are_both_found)
+{
+    // Two edges of brush strokes that lie almost along each other. Taken as
+    // straight at the full tolerance, they pass by without crossing.
+    const Curve a = Curve::cubic(Point(16.315, 38.774), Point(16.234, 34.113),
+        Point(15.609, 27.084), Point(16.287, 24.788));
+    const Curve b = Curve::cubic(Point(16.284, 32.656), Point(15.751, 31.253),
+        Point(16.103, 28.485), Point(16.439, 24.843));
+
+    const std::vector<CurveIntersection> hits = fla::intersectCurves(a, b, 0.0125);
+    CHECK(hits.size() == 2);
+    for (const CurveIntersection& hit : hits)
+    {
+        const Point onB = b.pointAt(hit.t2);
+        CHECK(atPosition(hit, onB.x, onB.y, 0.0125));
+    }
+}

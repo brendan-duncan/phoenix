@@ -109,8 +109,12 @@ void searchMapped(const Curve& wholeA, const Curve& wholeB,
     if (hits.size() > 1024)
         return;
 
-    const bool aStraight = a.flatness() <= tolerance;
-    const bool bStraight = b.flatness() <= tolerance;
+    // Much flatter than the tolerance: two curves crossing at a shallow angle
+    // are within it for a long way, and segments standing in for them that
+    // loosely can pass each other by without crossing at all.
+    const double straight = tolerance / 16.0;
+    const bool aStraight = a.flatness() <= straight;
+    const bool bStraight = b.flatness() <= straight;
 
     if ((aStraight && bStraight) || depth >= kMaxDepth)
     {
