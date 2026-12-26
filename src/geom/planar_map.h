@@ -44,6 +44,10 @@ struct HalfEdge
     /// Which input curve this piece came from, so styles can be carried across.
     int source = -1;
 
+    /// Other input curves running along the same piece, which `source` was
+    /// taken over: usually none.
+    std::vector<int> under;
+
     /// Whether this direction matches the input curve's own. The twin runs the
     /// other way. Styles recorded per side only make sense against a known
     /// direction, so this is what lets them be read back.

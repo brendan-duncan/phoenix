@@ -539,7 +539,33 @@ bool ShapeMerger::combine(Shape& target, const Shape& addition, Operation operat
         return false;
     };
 
-    rebuildShapeEdges(target, merged, combined, keepStroke);
+    // Where outlines coincide, the newer curve stands for them all. One that
+    // draws no stroke does not hide the stroke running along it: a plain fill
+    // dropped flush against an outline leaves the outline there.
+    const auto strokeFor = [&](const HalfEdge& half) {
+        if (half.under.empty() || half.source < 0 || combined[half.source].strokeStyle != -1)
+            return kKeepStroke;
+        const bool fromTarget = static_cast<size_t>(half.source) < targetCurveCount;
+        int found = -1;
+        for (const int source : half.under)
+        {
+            if (source <= found || combined[source].strokeStyle == -1)
+                continue;
+            if (!fromTarget && static_cast<size_t>(source) < targetCurveCount)
+            {
+                // Cutting along an outline takes it, as ever, and so does
+                // covering both its sides.
+                const bool buried = half.twin >= 0 && additionCovers(half.face) &&
+                    additionCovers(merged.halfEdges()[half.twin].face);
+                if (operation != Operation::Paint || (buried && !options.keepStrokes))
+                    continue;
+            }
+            found = source;
+        }
+        return found == -1 ? kKeepStroke : combined[found].strokeStyle;
+    };
+
+    rebuildShapeEdges(target, merged, combined, keepStroke, strokeFor);
     pruneUnusedStyles(target);
     return true;
 }

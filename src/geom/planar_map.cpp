@@ -548,6 +548,9 @@ void PlanarMap::buildHalfEdges(const std::vector<Input>& pieces)
             // direction.
             HalfEdge& forward = _halfEdges[other.halfEdge];
             HalfEdge& backward = _halfEdges[forward.twin];
+            const int covered = std::min(piece.source, forward.source);
+            forward.under.push_back(covered);
+            backward.under.push_back(covered);
             if (piece.source > forward.source)
             {
                 const bool sameWay = forward.from == from;

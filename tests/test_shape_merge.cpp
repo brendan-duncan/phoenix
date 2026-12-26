@@ -1701,3 +1701,27 @@ TEST(a_merge_from_the_uncut_artwork_undoes_to_the_cut)
     stack.redo();
     CHECK(colorAt(*target, Point(75.0, 75.0)) == kBlue);
 }
+
+TEST(a_plain_fill_dropped_against_an_outline_leaves_it_there)
+{
+    // An outline with nothing in it, as lifting a fill out leaves behind.
+    std::unique_ptr<Shape> target = strokedLine(0, 0, 2000, 0);
+    PathParser parser;
+    fla::Edge* rest = parser.parse("!2000 0|2000 1000|0 1000|0 0", target.get());
+    CHECK(rest != nullptr);
+    rest->strokeStyle = 1;
+    target->edges.push_back(rest);
+    std::unique_ptr<Shape> fill = filledRectangle(0, 0, 2000, 1000, 200, 0, 0);
+
+    CHECK(ShapeMerger::merge(*target, *fill));
+    CHECK(colorAt(*target, Point(50, 25)) != -1);
+    double stroked = 0.0;
+    for (const ShapeCurve& curve : fla::shapeCurves(*target))
+    {
+        if (curve.strokeStyle != -1)
+            stroked += std::hypot(curve.curve.end().x - curve.curve.start().x,
+                curve.curve.end().y - curve.curve.start().y);
+    }
+    // Twips in, pixels out.
+    CHECK_NEAR(stroked, 300.0);
+}
