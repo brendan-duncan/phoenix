@@ -227,7 +227,8 @@ void MainWindow::duplicate3DModels()
         for (const size_t item : picked)
             copies.push_back({item, across ? painted3d::Vec3{by, 0.0, 0.0} : painted3d::Vec3{0.0, 0.0, by}});
     }
-    const std::vector<size_t> made = fla::scene3d::duplicate(_editContext.commandStack(), *_flaDocument->document, scene, copies);
+    const std::vector<size_t> made = fla::scene3d::duplicate(_editContext.commandStack(), *_flaDocument->document, scene, copies,
+        "Duplicate 3D Models", canvas.share);
     _copied3D.clear();
     for (size_t i = 0; i < made.size(); ++i)
         _copied3D.emplace_back(picked[i], made[i]);
@@ -239,7 +240,8 @@ void MainWindow::stamp3DModels(const std::vector<fla::scene3d::Copy>& copies)
     const fla::scene3d::ScenePtr scene = laidOut3DScene();
     if (!scene)
         return;
-    const std::vector<size_t> made = fla::scene3d::duplicate(_editContext.commandStack(), *_flaDocument->document, scene, copies, "Stamp 3D Models");
+    const std::vector<size_t> made = fla::scene3d::duplicate(_editContext.commandStack(), *_flaDocument->document, scene, copies, "Stamp 3D Models",
+        _paint3D->canvas()->share);
     added3DModels(made);
     _paint3D->statusBar()->showMessage(made.size() == 1 ? QString("1 copy") : QString("%1 copies").arg(made.size()), 4000);
 }
@@ -276,6 +278,21 @@ void MainWindow::regroup3DModels(bool join)
             return say("This model is a single object already.");
     }
     added3DModels(made);
+}
+
+void MainWindow::unshare3DPaint()
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene)
+        return;
+    const std::vector<size_t> picked = _paint3D->canvas()->picked();
+    if (!fla::scene3d::unsharePaint(_editContext.commandStack(), *_flaDocument->document, scene, picked))
+    {
+        _paint3D->statusBar()->showMessage("Its paint is its own already.", 4000);
+        return;
+    }
+    added3DModels(picked);
+    _paint3D->statusBar()->showMessage(picked.size() == 1 ? "It has paint of its own now." : "Each has paint of its own now.", 4000);
 }
 
 void MainWindow::delete3DModels()
@@ -608,7 +625,7 @@ void MainWindow::paint3DScene()
                     _timelineView->setCurrentLayer(_paint3DLayer);
                 add3DModel();
             }, [this] { duplicate3DModels(); },
-            [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { delete3DModels(); }, [this] { hide3DModels(); },
+            [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { unshare3DPaint(); }, [this] { delete3DModels(); }, [this] { hide3DModels(); },
             [this](bool on) { lock3DModels(on); }});
         QAction* keyModel = window->act("Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
             "Give the models picked a keyframe where they are on this frame. From then on, placing them on another frame moves them there over time",

@@ -58,6 +58,8 @@ public:
     double step = 1.0;
     /// A model that is dragged stands on whatever is under it.
     bool onSurfaces = false;
+    /// Copies share the paint of what they are copies of.
+    bool share = true;
     /// Stamped copies are turned and sized at random.
     bool vary = true;
     /// How far apart they are, against how wide they are.

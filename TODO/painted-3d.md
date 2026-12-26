@@ -38,7 +38,9 @@ What it showed:
 - [x] Lay a scene out: pick several models, move, turn and stretch them with handles, on a grid or on what is under them, and lock what is done.
 - [x] Add plain shapes to paint on, join them into one object, and take a model from a file apart into its objects.
 - [x] Copy models with their paint, one by one or stamped along a drag.
-- [ ] Let copies share one model and its paint, so that a large forest takes less memory and repainting one tree repaints all.
+- [x] Let copies share one model and its paint, so that a large forest takes less memory and repainting one tree repaints all.
+- [ ] Have the graphics card draw copies from one set of dabs. It still holds one set for each copy.
+- [ ] Have copies that were given paint of their own share again.
 - [ ] Rename models, and list them beside the Paint window.
 - [ ] Lean stamped copies with the slope, and scatter them over an area by density.
 - [ ] Snap a model to the edges and corners of others.

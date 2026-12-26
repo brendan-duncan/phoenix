@@ -215,6 +215,20 @@ void Model::prepare()
         all.positionCount = static_cast<uint32_t>(positions.size());
         items.push_back(all);
     }
+    _itemOf.assign(parts.size(), 0);
+    _copies.assign(parts.size(), {});
+    _hasCopies = false;
+    for (size_t i = 0; i < items.size(); ++i)
+    {
+        const Item& item = items[i];
+        for (uint32_t p = 0; p < item.partCount; ++p)
+            _itemOf[item.firstPart + p] = static_cast<uint32_t>(i);
+        if (item.like < 0)
+            continue;
+        _hasCopies = true;
+        for (uint32_t p = 0; p < item.partCount; ++p)
+            _copies[items[static_cast<size_t>(item.like)].firstPart + p].push_back(item.firstPart + p);
+    }
     _nodes.clear();
     _roots.clear();
     _order.resize(triangles.size());
@@ -488,10 +502,26 @@ Color Model::colorAt(uint32_t index, double u, double v, double pixel) const
 
 size_t Model::itemOf(uint32_t part) const
 {
-    for (size_t i = 0; i < items.size(); ++i)
-        if (part >= items[i].firstPart && part - items[i].firstPart < items[i].partCount)
-            return i;
-    return 0;
+    return part < _itemOf.size() ? _itemOf[part] : 0;
+}
+
+bool Model::sharesPaint(size_t item) const
+{
+    return items[item].like >= 0 || (items[item].partCount > 0 && !_copies[items[item].firstPart].empty());
+}
+
+void dabsOnCopy(const Model& model, const SurfaceStroke& stroke, uint32_t part, std::vector<SurfaceDab>& out)
+{
+    out.clear();
+    const Item& own = model.items[model.itemOf(stroke.part)];
+    for (SurfaceDab dab : stroke.dabs)
+    {
+        const uint32_t on = model.triangles[dab.triangle].part;
+        if (on < own.firstPart || on - own.firstPart >= own.partCount)
+            continue;
+        dab.triangle = dab.triangle - model.parts[on].firstTriangle + model.parts[on - stroke.part + part].firstTriangle;
+        out.push_back(dab);
+    }
 }
 
 Bounds Model::bounds(const Item& item) const
@@ -561,6 +591,7 @@ Model joined(const Model& model, const Model& added, const Placement& home)
         item.firstPart += parts;
         item.firstPosition += points;
         item.home = home;
+        item.like += item.like >= 0 ? static_cast<int32_t>(model.items.size()) : 0;
         all.items.push_back(std::move(item));
     }
     all.prepare();
@@ -1946,6 +1977,26 @@ std::vector<uint32_t> objectOrder(const Model& model, const Vec3& eye)
     return order;
 }
 
+namespace {
+
+SurfaceStroke withoutDabs(const SurfaceStroke& stroke)
+{
+    SurfaceStroke bare;
+    bare.color = stroke.color;
+    bare.opacity = stroke.opacity;
+    bare.part = stroke.part;
+    bare.bristles = stroke.bristles;
+    bare.seed = stroke.seed;
+    bare.grain = stroke.grain;
+    bare.haze = stroke.haze;
+    bare.facing = stroke.facing;
+    bare.standing = stroke.standing;
+    bare.hidden = stroke.hidden;
+    return bare;
+}
+
+} // namespace
+
 std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera,
     const RenderSettings& settings, RenderStats* stats)
 {
@@ -1962,18 +2013,48 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
     std::vector<uint32_t> place(objects.size());
     for (size_t i = 0; i < objects.size(); ++i)
         place[objects[i]] = static_cast<uint32_t>(i);
-    std::vector<uint32_t> order(strokes.size());
-    std::iota(order.begin(), order.end(), 0u);
-    std::stable_sort(order.begin(), order.end(),
-        [&](uint32_t a, uint32_t b) { return place[strokes[a].part] < place[strokes[b].part]; });
+    // Each stroke on its own part, and on those of the copies that share it.
+    std::vector<std::pair<uint32_t, uint32_t>> order;
+    order.reserve(strokes.size());
+    for (uint32_t i = 0; i < strokes.size(); ++i)
+    {
+        if (strokes[i].hidden)
+            continue;
+        order.emplace_back(i, strokes[i].part);
+        for (const uint32_t copy : model.copies(strokes[i].part))
+            order.emplace_back(i, copy);
+    }
+    std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return place[a.second] < place[b.second]; });
 
     const StrokeProjector projector(model, camera, settings, depths);
     constexpr size_t kChunk = 256;
     std::vector<std::vector<PaintedShape>> chunks((order.size() + kChunk - 1) / kChunk);
     fla::parallelFor(chunks.size(), 1, [&](size_t from, size_t to) {
+        SurfaceStroke copy;
         for (size_t chunk = from; chunk < to; ++chunk)
+        {
             for (size_t i = chunk * kChunk; i < std::min(order.size(), (chunk + 1) * kChunk); ++i)
-                projector.draw(strokes[order[i]], order[i], chunks[chunk]);
+            {
+                const auto [index, part] = order[i];
+                const SurfaceStroke& stroke = strokes[index];
+                const size_t before = chunks[chunk].size();
+                if (part == stroke.part)
+                {
+                    projector.draw(stroke, index, chunks[chunk]);
+                }
+                else
+                {
+                    std::vector<SurfaceDab> dabs = std::move(copy.dabs);
+                    dabsOnCopy(model, stroke, part, dabs);
+                    copy = withoutDabs(stroke);
+                    copy.part = part;
+                    copy.dabs = std::move(dabs);
+                    projector.draw(copy, index, chunks[chunk]);
+                }
+                for (size_t k = before; k < chunks[chunk].size(); ++k)
+                    chunks[chunk][k].part = part;
+            }
+        }
     });
     std::vector<PaintedShape> shapes;
     size_t total = 0;
@@ -1992,7 +2073,7 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
         for (size_t i = 0; i < shapes.size(); ++i)
         {
             stats->points += shapes[i].points.size() / 2;
-            if (i == 0 || shapes[i].stroke != shapes[i - 1].stroke)
+            if (i == 0 || shapes[i].stroke != shapes[i - 1].stroke || shapes[i].part != shapes[i - 1].part)
                 ++stats->strokesDrawn;
         }
     }
@@ -2147,7 +2228,8 @@ Picture rasterize(const std::vector<PaintedShape>& shapes, int width, int height
     return picture;
 }
 
-int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y)
+int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y,
+    uint32_t* part)
 {
     // A small picture from the same eye, looking straight at the point, so
     // that only what is near it is worked out.
@@ -2167,7 +2249,11 @@ int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, cons
         PaintedShape solid = shape;
         solid.opacity = 1.0f;
         if (rasterize({solid}, close.width, close.height).rgba[(8 * 16 + 8) * 4 + 3] >= 128)
+        {
+            if (part)
+                *part = shape.part;
             return static_cast<int>(shape.stroke);
+        }
     }
     return -1;
 }

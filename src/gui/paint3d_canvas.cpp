@@ -439,13 +439,19 @@ void Paint3DCanvas::pickUp(const QPointF& at, Qt::KeyboardModifiers held)
     // Paint that hangs over the edge of a model is part of it to the eye.
     const std::vector<SurfaceStroke>& strokes = _scene->painting.strokes();
     const QPointF p = at * devicePixelRatioF();
-    const int stroke = strokeAt(*_scene->model, strokes, camera, p.x(), p.y());
+    uint32_t part = 0;
+    const int stroke = strokeAt(*_scene->model, strokes, camera, p.x(), p.y(), &part);
     if (stroke >= 0)
     {
         const Vec3 ahead = cameraAxes(camera).forward;
         double nearest = 1e30;
         double depth = 0.0;
-        for (const SurfaceDab& dab : strokes[static_cast<size_t>(stroke)].dabs)
+        // On a copy that shares its paint, where it lies there.
+        const SurfaceStroke& seenOn = strokes[static_cast<size_t>(stroke)];
+        std::vector<SurfaceDab> dabs = seenOn.dabs;
+        if (part != seenOn.part)
+            dabsOnCopy(*_scene->model, seenOn, part, dabs);
+        for (const SurfaceDab& dab : dabs)
         {
             const Triangle& t = _scene->model->triangles[dab.triangle];
             const Vec3& a = _scene->model->positions[t.a];
@@ -462,7 +468,7 @@ void Paint3DCanvas::pickUp(const QPointF& at, Qt::KeyboardModifiers held)
         }
         if (nearest < 1e30 && (!hit.found || depth < hit.distance))
         {
-            _touched = _scene->model->itemOf(strokes[static_cast<size_t>(stroke)].part);
+            _touched = _scene->model->itemOf(part);
             hit.found = true;
             hit.distance = depth;
         }

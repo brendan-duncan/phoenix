@@ -117,6 +117,10 @@ struct Item
     Placement home;
     /// What moves it, or null.
     std::shared_ptr<const Rig> rig;
+    /// The item before it that it is a copy of and shares the paint of, or
+    /// -1. It has the same points and objects as that one, which is itself
+    /// no such copy. All their paint is kept on that one's triangles.
+    int32_t like = -1;
 };
 
 /// How an item is at one moment.
@@ -173,6 +177,12 @@ public:
     Bounds bounds(const Item& item) const;
     /// The item a part belongs to.
     size_t itemOf(uint32_t part) const;
+    /// The parts of copies that show the paint on \a part as well, and
+    /// whether there are any such copies in the model.
+    const std::vector<uint32_t>& copies(uint32_t part) const { return _copies[part]; }
+    bool hasCopies() const { return _hasCopies; }
+    /// Whether an item's paint is on others too, or theirs on it.
+    bool sharesPaint(size_t item) const;
     /// The nearest triangle along a ray between \a least and \a most, on
     /// \a part alone when it is not negative. With \a frontOnly, faces
     /// turned away from the ray are looked through.
@@ -206,6 +216,9 @@ private:
     Pose _pose;
     uint64_t _moved = 1;
     std::vector<uint64_t> _movedAt;
+    std::vector<uint32_t> _itemOf;
+    std::vector<std::vector<uint32_t>> _copies;
+    bool _hasCopies = false;
 };
 
 /// \a model with \a added in it as one more item, standing at \a home.
@@ -291,6 +304,11 @@ struct SurfaceStroke
     bool hidden = false;
 };
 
+/// The dabs of a stroke as they lie on a copy that shares its paint, \a part
+/// being where the stroke's own part is there. Those that went on to another
+/// item are left out.
+void dabsOnCopy(const Model& model, const SurfaceStroke& stroke, uint32_t part, std::vector<SurfaceDab>& out);
+
 struct PaintOptions
 {
     /// Paint on this part only, as if the rest were hidden.
@@ -329,6 +347,8 @@ struct PaintedShape
     Color color;
     float opacity = 1.0f;
     uint32_t stroke = 0;
+    /// The object it is on: the stroke's, or a copy's that shares its paint.
+    uint32_t part = 0;
     float left = 0.0f;
     float top = 0.0f;
     float right = 0.0f;
@@ -369,8 +389,10 @@ std::vector<uint32_t> objectOrder(const Model& model, const Vec3& eye);
 std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera,
     const RenderSettings& settings, RenderStats* stats = nullptr);
 
-/// The stroke on top at a point of the picture, or -1 where there is none.
-int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y);
+/// The stroke on top at a point of the picture, or -1 where there is none,
+/// and the object it is seen on there.
+int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y,
+    uint32_t* part = nullptr);
 
 /// An RGBA picture, with alpha 0 where nothing was painted.
 struct Picture

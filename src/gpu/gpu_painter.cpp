@@ -130,8 +130,21 @@ struct GpuPainter::State
     uint32_t dabCount = 0;
     uint32_t cornerCount = 0;
     uint32_t orderedCount = 0;
-    /// The strokes as handed over, and how many each part has.
+    /// The strokes as the graphics card has them, those on copies that share
+    /// their paint too, which stroke of the painting each is, and how many
+    /// each part has.
     std::vector<GpuStroke> held;
+    std::vector<uint32_t> strokeOf;
+    /// Those that were handed over at one time: the first stroke, where it is
+    /// held, and whether the same strokes on copies come after them.
+    struct Batch
+    {
+        size_t first = 0;
+        size_t held = 0;
+        bool copies = false;
+    };
+    std::vector<Batch> batches;
+    size_t strokeCount = 0;
     /// The model's pose that the graphics card has.
     uint64_t poseSeen = 0;
     std::vector<uint32_t> countOf;
@@ -313,11 +326,59 @@ void GpuPainter::State::load()
 
 bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t first, std::string& error)
 {
-    first = std::min({first, held.size(), painted.size()});
-    const uint32_t firstDab = first < held.size() ? held[first].first : dabCount;
+    // What stays as it is: a batch with copies does whole or not at all.
+    first = std::min({first, strokeCount, painted.size()});
+    size_t kept = held.size();
+    size_t batch = batches.size();
+    if (first < strokeCount)
+    {
+        while (batch > 0 && batches[batch - 1].first > first)
+            --batch;
+        const Batch& cut = batches[batch - 1];
+        if (cut.copies)
+            first = cut.first;
+        kept = cut.held + (first - cut.first);
+        batch -= first == cut.first;
+    }
+    const uint32_t firstDab = kept < held.size() ? held[kept].first : dabCount;
+
+    // The strokes in their own places, and after them those of one copy after
+    // another, so that a copy that is moved is sent in one piece.
+    std::vector<GpuStroke> fresh;
+    std::vector<uint32_t> freshOf;
+    fresh.reserve(painted.size() - first);
     uint64_t total = firstDab;
+    const auto put = [&](size_t i, uint32_t part, size_t dabsOn) {
+        const SurfaceStroke& from = painted[i];
+        const uint32_t few = static_cast<uint32_t>(std::clamp<int>(from.bristles, 0, kMostBristles));
+        fresh.push_back({{from.color.r, from.color.g, from.color.b}, from.opacity, static_cast<uint32_t>(total), static_cast<uint32_t>(dabsOn),
+            part, from.seed, from.grain, from.haze, from.facing,
+            few | (from.standing ? 256u : 0u) | (from.hidden ? kHidden : 0u), 0, {}});
+        freshOf.push_back(static_cast<uint32_t>(i));
+        total += dabsOn;
+    };
     for (size_t i = first; i < painted.size(); ++i)
-        total += painted[i].dabs.size();
+        put(i, painted[i].part, painted[i].dabs.size());
+    if (model->hasCopies())
+    {
+        std::vector<std::vector<uint32_t>> on(model->items.size());
+        for (size_t i = first; i < painted.size(); ++i)
+            if (!model->copies(painted[i].part).empty())
+                on[model->itemOf(painted[i].part)].push_back(static_cast<uint32_t>(i));
+        std::vector<SurfaceDab> copied;
+        for (const Item& item : model->items)
+        {
+            if (item.like < 0)
+                continue;
+            for (const uint32_t i : on[static_cast<size_t>(item.like)])
+            {
+                const uint32_t part = painted[i].part - model->items[static_cast<size_t>(item.like)].firstPart + item.firstPart;
+                dabsOnCopy(*model, painted[i], part, copied);
+                put(i, part, copied.size());
+            }
+        }
+    }
+    const size_t count = kept + fresh.size();
 
     // Room, with some to spare so that not every stroke makes it grow.
     wgpu::Limits limits;
@@ -327,13 +388,13 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
     const uint64_t mostDabs = std::min(largest / sizeof(GpuDab), groups * 256);
     // The depth buffer tells 2^24 places in the painting apart.
     const uint64_t mostStrokes = std::min({largest / sizeof(GpuStroke), groups * 64, (uint64_t(1) << 24) / (kMostBristles + 1) - 1});
-    if (total > mostDabs || painted.size() > mostStrokes)
+    if (total > mostDabs || count > mostStrokes)
     {
         error = "The painting has too many strokes for the graphics card.";
         return false;
     }
     using Usage = wgpu::BufferUsage;
-    if (!dabs || total > dabRoom || painted.size() > strokeRoom)
+    if (!dabs || total > dabRoom || count > strokeRoom)
     {
         const wgpu::Buffer oldDabs = dabs;
         const wgpu::Buffer oldStrokes = strokes;
@@ -342,49 +403,50 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
             return std::min(std::max({needed + needed / 16, had ? had * 3 / 2 : 0, least}), most);
         };
         dabRoom = room(total, dabRoom, 65536, mostDabs);
-        strokeRoom = room(painted.size(), strokeRoom, 4096, mostStrokes);
+        strokeRoom = room(count, strokeRoom, 4096, mostStrokes);
         dabs = buffer(dabRoom * sizeof(GpuDab), Usage::Storage | Usage::CopySrc);
         seen = buffer(dabRoom * sizeof(GpuDab), Usage::Storage);
         strokes = buffer(strokeRoom * sizeof(GpuStroke), Usage::Storage | Usage::CopySrc);
-        if (first > 0)
+        if (kept > 0)
         {
             const wgpu::CommandEncoder encoder = device.CreateCommandEncoder();
             if (firstDab > 0)
                 encoder.CopyBufferToBuffer(oldDabs, 0, dabs, 0, uint64_t(firstDab) * sizeof(GpuDab));
-            encoder.CopyBufferToBuffer(oldStrokes, 0, strokes, 0, first * sizeof(GpuStroke));
+            encoder.CopyBufferToBuffer(oldStrokes, 0, strokes, 0, kept * sizeof(GpuStroke));
             const wgpu::CommandBuffer commands = encoder.Finish();
             queue.Submit(1, &commands);
         }
         makeGroups();
     }
 
-    for (size_t i = first; i < held.size(); ++i)
+    for (size_t i = kept; i < held.size(); ++i)
         --countOf[held[i].part];
-    held.resize(first);
-    while (!through.empty() && through.back() >= first)
+    held.resize(kept);
+    strokeOf.resize(kept);
+    batches.resize(batch);
+    while (!through.empty() && through.back() >= kept)
         through.pop_back();
     orderedFor.clear();
-    uint32_t next = firstDab;
-    for (size_t i = first; i < painted.size(); ++i)
+    if (first < painted.size())
+        batches.push_back({first, kept, fresh.size() > painted.size() - first});
+    for (GpuStroke& one : fresh)
     {
-        const SurfaceStroke& from = painted[i];
-        const uint32_t few = static_cast<uint32_t>(std::clamp<int>(from.bristles, 0, kMostBristles));
-        held.push_back({{from.color.r, from.color.g, from.color.b}, from.opacity, next, static_cast<uint32_t>(from.dabs.size()),
-            from.part, from.seed, from.grain, from.haze, from.facing,
-            few | (from.standing ? 256u : 0u) | (from.hidden ? kHidden : 0u), countOf[from.part]++, {}});
-        next += static_cast<uint32_t>(from.dabs.size());
-        if (from.opacity < 1.0f)
-            through.push_back(static_cast<uint32_t>(i));
+        one.rank = countOf[one.part]++;
+        if (one.opacity < 1.0f)
+            through.push_back(static_cast<uint32_t>(held.size()));
+        held.push_back(one);
     }
-    dabCount = next;
+    strokeOf.insert(strokeOf.end(), freshOf.begin(), freshOf.end());
+    strokeCount = painted.size();
+    dabCount = static_cast<uint32_t>(total);
 
-    writeDabs(painted, first, painted.size());
-    if (held.size() > first)
-        queue.WriteBuffer(strokes, first * sizeof(GpuStroke), held.data() + first, (held.size() - first) * sizeof(GpuStroke));
+    writeDabs(painted, kept, held.size());
+    if (held.size() > kept)
+        queue.WriteBuffer(strokes, kept * sizeof(GpuStroke), held.data() + kept, (held.size() - kept) * sizeof(GpuStroke));
     return true;
 }
 
-/// Sends where the dabs of the strokes from \a first up to \a last are.
+/// Sends where the dabs of what is held from \a first up to \a last are.
 void GpuPainter::State::writeDabs(const std::vector<SurfaceStroke>& painted, size_t first, size_t last)
 {
     if (first >= last)
@@ -392,11 +454,17 @@ void GpuPainter::State::writeDabs(const std::vector<SurfaceStroke>& painted, siz
     const uint32_t firstDab = held[first].first;
     std::vector<GpuDab> changed(held[last - 1].first + held[last - 1].count - firstDab);
     fla::parallelFor(last - first, 1024, [&](size_t begin, size_t end) {
+        std::vector<SurfaceDab> copied;
         for (size_t i = first + begin; i < first + end; ++i)
         {
-            for (size_t k = 0; k < painted[i].dabs.size(); ++k)
+            const SurfaceStroke& stroke = painted[strokeOf[i]];
+            const bool copy = held[i].part != stroke.part;
+            if (copy)
+                dabsOnCopy(*model, stroke, held[i].part, copied);
+            const std::vector<SurfaceDab>& own = copy ? copied : stroke.dabs;
+            for (size_t k = 0; k < own.size(); ++k)
             {
-                const SurfaceDab& dab = painted[i].dabs[k];
+                const SurfaceDab& dab = own[k];
                 const Triangle& t = model->triangles[dab.triangle];
                 const Vec3& a = model->positions[t.a];
                 const Vec3 ab = model->positions[t.b] - a;
@@ -439,7 +507,7 @@ void GpuPainter::State::posed(const std::vector<SurfaceStroke>& painted)
     }
     poseSeen = model->moved();
     // In runs, over the few strokes on other objects between.
-    const size_t count = std::min(held.size(), painted.size());
+    const size_t count = held.size();
     size_t first = count;
     size_t last = 0;
     for (size_t i = 0; i < count; ++i)
@@ -890,11 +958,22 @@ void GpuPainter::posed(const std::vector<SurfaceStroke>& strokes)
 void GpuPainter::hide(size_t stroke, bool hidden)
 {
     State& s = *_state;
-    if (stroke >= s.held.size())
+    if (stroke >= s.strokeCount)
         return;
-    GpuStroke& held = s.held[stroke];
-    held.traits = hidden ? held.traits | kHidden : held.traits & ~kHidden;
-    s.queue.WriteBuffer(s.strokes, stroke * sizeof(GpuStroke), &held, sizeof(held));
+    const auto after = std::upper_bound(s.batches.begin(), s.batches.end(), stroke, [](size_t i, const State::Batch& batch) { return i < batch.first; });
+    const State::Batch& batch = *(after - 1);
+    const auto put = [&](size_t i) {
+        GpuStroke& held = s.held[i];
+        held.traits = hidden ? held.traits | kHidden : held.traits & ~kHidden;
+        s.queue.WriteBuffer(s.strokes, i * sizeof(GpuStroke), &held, sizeof(held));
+    };
+    const size_t own = batch.held + (stroke - batch.first);
+    put(own);
+    // And on the copies.
+    const size_t end = after == s.batches.end() ? s.held.size() : after->held;
+    for (size_t i = own + 1; batch.copies && i < end; ++i)
+        if (s.strokeOf[i] == stroke)
+            put(i);
 }
 
 Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings, const Color* paper, const PictureOptions& view,

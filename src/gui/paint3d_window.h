@@ -38,6 +38,8 @@ public:
         std::function<void()> duplicate;
         std::function<void()> join;
         std::function<void()> separate;
+        /// Gives them paint of their own instead of shared.
+        std::function<void()> unshare;
         std::function<void()> remove;
         std::function<void()> hide;
         /// Locks them, or with false unlocks all there are.

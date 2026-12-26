@@ -15,6 +15,7 @@ namespace {
 constexpr double kPi = 3.14159265358979323846;
 constexpr char kMark[8] = {'P', 'A', 'I', 'N', 'T', '3', 'D', '1'};
 constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '3'};
+constexpr char kCopiesMark = '4';
 
 Vec3 rayAt(const Camera& camera, double x, double y)
 {
@@ -376,6 +377,46 @@ void Painting::finish()
     }
 }
 
+namespace {
+
+/// Strokes just painted, moved to where their paint is kept: from a copy to
+/// what it shares its paint with. One that goes over from an item that shares
+/// to another is cut there, or the copies would show all of it.
+std::vector<SurfaceStroke> whereKept(const Model& model, std::vector<SurfaceStroke> made)
+{
+    std::vector<SurfaceStroke> out;
+    for (SurfaceStroke& whole : made)
+    {
+        const std::vector<SurfaceDab> dabs = std::move(whole.dabs);
+        whole.dabs.clear();
+        size_t last = SIZE_MAX;
+        for (SurfaceDab dab : dabs)
+        {
+            uint32_t part = model.triangles[dab.triangle].part;
+            const size_t item = model.itemOf(part);
+            if (last == SIZE_MAX || (item != last && (model.sharesPaint(item) || model.sharesPaint(last))))
+            {
+                out.push_back(whole);
+                out.back().part = 0;
+            }
+            const Item& on = model.items[item];
+            if (on.like >= 0)
+            {
+                const uint32_t kept = part - on.firstPart + model.items[static_cast<size_t>(on.like)].firstPart;
+                dab.triangle = dab.triangle - model.parts[part].firstTriangle + model.parts[kept].firstTriangle;
+                part = kept;
+            }
+            if (out.back().dabs.empty())
+                out.back().part = part;
+            out.back().dabs.push_back(dab);
+            last = item;
+        }
+    }
+    return out;
+}
+
+} // namespace
+
 void Painting::repaint()
 {
     // How wide the brush is on the model where the stroke began.
@@ -399,6 +440,8 @@ void Painting::repaint()
         options.liftEnd = 1.5 * wide;
     }
     std::vector<SurfaceStroke> made = paint(*_model, _view, _pen, tip, options);
+    if (_model->hasCopies())
+        made = whereKept(*_model, std::move(made));
     std::vector<SurfaceStroke>& strokes = own();
     strokes.resize(_start);
     for (SurfaceStroke& stroke : made)
@@ -691,43 +734,100 @@ bool decodePainting(std::string_view bytes, const Model& model, std::vector<Surf
 
 std::string encodeModel(const Model& model)
 {
+    // Of a copy that shares its paint, only which it is like: the rest is all
+    // there is, in one run, or else what each of the others has.
+    struct Run
+    {
+        uint32_t part = 0, parts = 0, point = 0, points = 0, triangle = 0, triangles = 0;
+        /// How far on its numbers are from what they are in the file.
+        uint32_t pointOn = 0, triangleOn = 0;
+    };
+    std::vector<Run> runs;
+    Run all;
+    if (!model.hasCopies())
+    {
+        runs.push_back({0, static_cast<uint32_t>(model.parts.size()), 0, static_cast<uint32_t>(model.atRest().size()), 0,
+            static_cast<uint32_t>(model.triangles.size())});
+        all = runs.front();
+    }
+    else
+    {
+        for (const Item& item : model.items)
+        {
+            if (item.like >= 0 || item.partCount == 0)
+                continue;
+            Run run{item.firstPart, item.partCount, item.firstPosition, item.positionCount, model.parts[item.firstPart].firstTriangle};
+            for (uint32_t p = 0; p < item.partCount; ++p)
+                run.triangles += model.parts[item.firstPart + p].triangleCount;
+            run.pointOn = run.point - all.points;
+            run.triangleOn = run.triangle - all.triangles;
+            all.parts += run.parts;
+            all.points += run.points;
+            all.triangles += run.triangles;
+            runs.push_back(run);
+        }
+    }
     std::string out(kModelMark, sizeof(kModelMark));
+    if (model.hasCopies())
+        out.back() = kCopiesMark;
     const auto name = [&out](const std::string& text) {
         put(out, static_cast<uint32_t>(text.size()));
         out += text;
     };
-    for (const size_t count : {model.atRest().size(), model.triangles.size(), model.parts.size(), model.materials.size()})
-        put(out, static_cast<uint32_t>(count));
+    for (const uint32_t count : {all.points, all.triangles, all.parts, static_cast<uint32_t>(model.materials.size())})
+        put(out, count);
     for (const Material& material : model.materials)
     {
         name(material.name);
         put(out, material.color);
     }
-    for (const Part& part : model.parts)
+    for (const Run& run : runs)
     {
-        name(part.name);
-        put(out, part.firstTriangle);
-        put(out, part.triangleCount);
+        for (uint32_t p = run.part; p < run.part + run.parts; ++p)
+        {
+            name(model.parts[p].name);
+            put(out, model.parts[p].firstTriangle - run.triangleOn);
+            put(out, model.parts[p].triangleCount);
+        }
     }
-    for (const Vec3& p : model.atRest())
-        for (const double v : {p.x, p.y, p.z})
-            put(out, static_cast<float>(v));
-    for (const Triangle& t : model.triangles)
-        for (const uint32_t v : {t.a, t.b, t.c, t.material})
-            put(out, v);
+    for (const Run& run : runs)
+    {
+        for (uint32_t i = run.point; i < run.point + run.points; ++i)
+        {
+            const Vec3& p = model.atRest()[i];
+            for (const double v : {p.x, p.y, p.z})
+                put(out, static_cast<float>(v));
+        }
+    }
+    for (const Run& run : runs)
+    {
+        for (uint32_t i = run.triangle; i < run.triangle + run.triangles; ++i)
+        {
+            const Triangle& t = model.triangles[i];
+            for (const uint32_t v : {t.a - run.pointOn, t.b - run.pointOn, t.c - run.pointOn, t.material})
+                put(out, v);
+        }
+    }
+    uint32_t nextPart = 0;
+    uint32_t nextPoint = 0;
     put(out, static_cast<uint32_t>(model.items.size()));
     for (const Item& item : model.items)
     {
         name(item.name);
-        for (const uint32_t v : {item.firstPart, item.partCount, item.firstPosition, item.positionCount})
+        const bool whole = item.like < 0;
+        for (const uint32_t v : {nextPart, whole ? item.partCount : 0, nextPoint, whole ? item.positionCount : 0})
             put(out, v);
+        nextPart += whole ? item.partCount : 0;
+        nextPoint += whole ? item.positionCount : 0;
         const Placement& home = item.home;
         for (const double v : {item.unit, home.at.x, home.at.y, home.at.z, home.turn, home.tilt, home.lean, home.scale, home.start,
                  home.speed})
             put(out, v);
         put(out, static_cast<int32_t>(home.clip));
-        put(out, static_cast<uint32_t>((home.shown ? 1 : 0) | (home.loop ? 2 : 0) | (item.rig ? 4 : 0)));
-        if (item.rig)
+        put(out, static_cast<uint32_t>((home.shown ? 1 : 0) | (home.loop ? 2 : 0) | (item.rig && whole ? 4 : 0)));
+        if (model.hasCopies())
+            put(out, item.like);
+        if (item.rig && whole)
             putRig(out, *item.rig);
     }
     // What is on its surface.
@@ -740,10 +840,82 @@ std::string encodeModel(const Model& model)
         put(out, material.across);
         put(out, material.down);
     }
-    putAll(out, model.spots);
-    putAll(out, model.tints);
+    const auto onPoints = [&](const auto& values, size_t each) {
+        put(out, static_cast<uint32_t>(values.empty() ? 0 : all.points * each));
+        for (const Run& run : runs)
+            if (!values.empty())
+                out.append(reinterpret_cast<const char*>(values.data() + run.point * each), run.points * each * sizeof(values[0]));
+    };
+    onPoints(model.spots, 2);
+    onPoints(model.tints, 1);
     return out;
 }
+
+namespace {
+
+/// Gives the copies in a model just read the points and objects of what they
+/// are like, as they had. False when that would be more than can be.
+bool fillCopies(Model& read)
+{
+    uint64_t points = 0;
+    uint64_t triangles = 0;
+    std::vector<uint32_t> has(read.items.size(), 0);
+    for (size_t i = 0; i < read.items.size(); ++i)
+    {
+        const Item& item = read.items[i];
+        const size_t from = item.like < 0 ? i : static_cast<size_t>(item.like);
+        for (uint32_t p = 0; item.like < 0 && p < item.partCount; ++p)
+            has[i] += read.parts[item.firstPart + p].triangleCount;
+        points += read.items[from].positionCount;
+        triangles += has[from];
+    }
+    constexpr uint64_t kMost = uint64_t(1) << 28;
+    if (points > kMost || triangles > kMost)
+        return false;
+    Model all;
+    all.materials = std::move(read.materials);
+    all.images = std::move(read.images);
+    all.positions.reserve(points);
+    all.triangles.reserve(triangles);
+    for (Item item : read.items)
+    {
+        const Item& from = item.like < 0 ? item : read.items[static_cast<size_t>(item.like)];
+        const uint32_t firstPart = static_cast<uint32_t>(all.parts.size());
+        const uint32_t firstPosition = static_cast<uint32_t>(all.positions.size());
+        const auto take = [&](auto& to, const auto& values, size_t each) {
+            if (!values.empty())
+                to.insert(to.end(), values.begin() + static_cast<std::ptrdiff_t>(from.firstPosition * each),
+                    values.begin() + static_cast<std::ptrdiff_t>((from.firstPosition + size_t(from.positionCount)) * each));
+        };
+        take(all.positions, read.positions, 1);
+        take(all.spots, read.spots, 2);
+        take(all.tints, read.tints, 1);
+        for (uint32_t p = from.firstPart; p < from.firstPart + from.partCount; ++p)
+        {
+            const Part& part = read.parts[p];
+            const uint32_t number = static_cast<uint32_t>(all.parts.size());
+            all.parts.push_back({part.name, static_cast<uint32_t>(all.triangles.size()), part.triangleCount, {}, {}, {}});
+            for (uint32_t t = part.firstTriangle; t < part.firstTriangle + part.triangleCount; ++t)
+            {
+                const Triangle& one = read.triangles[t];
+                const uint32_t on = firstPosition - from.firstPosition;
+                all.triangles.push_back({one.a + on, one.b + on, one.c + on, one.material, number});
+            }
+        }
+        const uint32_t partCount = from.partCount;
+        const uint32_t positionCount = from.positionCount;
+        item.rig = from.rig;
+        item.firstPart = firstPart;
+        item.partCount = partCount;
+        item.firstPosition = firstPosition;
+        item.positionCount = positionCount;
+        all.items.push_back(std::move(item));
+    }
+    read = std::move(all);
+    return true;
+}
+
+} // namespace
 
 bool decodeModel(std::string_view bytes, Model& model, std::string& error)
 {
@@ -751,8 +923,10 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
     char mark[8];
     for (char& c : mark)
         c = reader.take<char>();
-    // Version 1 had one item that stood still, and 2 no pictures.
-    const bool pictured = mark[7] == kModelMark[7];
+    // Version 1 had one item that stood still, and 2 no pictures. Only one
+    // with copies that share their paint is 4.
+    const bool copied = mark[7] == kCopiesMark;
+    const bool pictured = copied || mark[7] == kModelMark[7];
     const bool several = pictured || mark[7] == '2';
     bool sound = reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && (several || mark[7] == '1');
     const uint32_t points = reader.take<uint32_t>();
@@ -844,6 +1018,14 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
         const uint32_t traits = reader.take<uint32_t>();
         home.shown = traits & 1;
         home.loop = traits & 2;
+        if (copied)
+        {
+            item.like = reader.take<int32_t>();
+            sound = sound && item.like >= -1 && item.like < static_cast<int32_t>(i)
+                && (item.like < 0
+                    || (item.partCount == 0 && item.positionCount == 0 && read.items[static_cast<size_t>(item.like)].like < 0
+                        && read.items[static_cast<size_t>(item.like)].partCount > 0));
+        }
         sound = sound && reader.good && item.firstPart == nextPart && item.partCount <= parts - nextPart
             && item.firstPosition == nextPoint && item.positionCount <= points - nextPoint;
         nextPart += item.partCount;
@@ -887,6 +1069,8 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
                 read.images[i] = readImage(std::move(files[i]));
         });
     }
+    if (sound && reader.good && copied)
+        sound = fillCopies(read);
     if (!sound || !reader.good || triangles == 0)
     {
         error = "The 3D model is damaged.";

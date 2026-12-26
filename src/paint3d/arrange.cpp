@@ -261,12 +261,28 @@ uint32_t Gone::before(const std::vector<Range>& ranges, uint32_t is)
 }
 
 Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes, const std::vector<NewItem>& made,
-    const std::vector<size_t>& removed)
+    const std::vector<size_t>& removed, const std::vector<size_t>& apart)
 {
     Arranged out;
     Model& all = out.model;
     const std::vector<Vec3>& rest = model.atRest();
     const auto takesOut = [&](size_t item) { return std::find(removed.begin(), removed.end(), item) != removed.end(); };
+    // Whose paint each has now: its own number when it has its own.
+    std::vector<size_t> like(model.items.size());
+    // Which of those sharing the paint of one that goes its own way has it
+    // from now on.
+    std::vector<int64_t> heir(model.items.size(), -1);
+    const auto leaves = [&](size_t i) { return takesOut(i) || std::find(apart.begin(), apart.end(), i) != apart.end(); };
+    for (size_t i = 0; i < model.items.size(); ++i)
+    {
+        like[i] = i;
+        if (model.items[i].like < 0 || leaves(i))
+            continue;
+        const size_t from = static_cast<size_t>(model.items[i].like);
+        if (leaves(from) && heir[from] < 0)
+            heir[from] = static_cast<int64_t>(i);
+        like[i] = leaves(from) ? static_cast<size_t>(heir[from]) : from;
+    }
     // Points and all there is on them, one after another.
     const auto point = [&](uint32_t from, const Vec3& at) {
         all.positions.push_back(at);
@@ -297,6 +313,7 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
     for (size_t i = 0; i < model.items.size(); ++i)
     {
         Item item = model.items[i];
+        item.like = !takesOut(i) && like[i] != i ? static_cast<int32_t>(like[i]) : -1;
         if (!takesOut(i))
         {
             whole(model.items[i], std::move(item));
@@ -326,14 +343,38 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
     for (uint32_t i = 0; i < strokes.size(); ++i)
         if (!strokes[i].hidden)
             on[strokes[i].part].push_back(i);
+    // Those that shared another's paint and now have their own.
+    for (size_t i = 0; i < model.items.size(); ++i)
+    {
+        const Item& item = model.items[i];
+        if (item.like < 0 || takesOut(i) || like[i] != i)
+            continue;
+        const uint32_t first = model.items[static_cast<size_t>(item.like)].firstPart;
+        for (uint32_t k = 0; k < strokes.size(); ++k)
+        {
+            const uint32_t from = strokes[k].part;
+            if (strokes[k].hidden || from < first || from - first >= item.partCount)
+                continue;
+            SurfaceStroke stroke = strokes[k];
+            dabsOnCopy(model, strokes[k], item.firstPart + (from - first), stroke.dabs);
+            stroke.part = item.firstPart + (from - first);
+            if (!stroke.dabs.empty())
+                out.paint.push_back(std::move(stroke));
+        }
+    }
     // By the numbers from before anything was taken out.
     uint32_t nextTriangle = static_cast<uint32_t>(model.triangles.size());
     uint32_t nextPart = static_cast<uint32_t>(model.parts.size());
     const auto paint = [&](uint32_t from, bool asItStands) {
         const Part& part = model.parts[from];
-        for (const uint32_t i : on[from])
+        // The paint is on another when it is shared.
+        const Item& item = model.items[model.itemOf(from)];
+        const uint32_t painted = item.like < 0 ? from : from - item.firstPart + model.items[static_cast<size_t>(item.like)].firstPart;
+        for (const uint32_t i : on[painted])
         {
             SurfaceStroke stroke = strokes[i];
+            if (painted != from)
+                dabsOnCopy(model, strokes[i], from, stroke.dabs);
             stroke.part = nextPart;
             // One that went on to another object is copied as far as this one.
             std::erase_if(stroke.dabs, [&](const SurfaceDab& dab) { return model.triangles[dab.triangle].part != from; });
@@ -363,9 +404,16 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
             item.name = one.name;
             item.home = one.home;
             item.home.stretch = {1.0, 1.0, 1.0};
+            item.like = one.shares ? static_cast<int32_t>(like[one.copyOf]) : -1;
             whole(from, std::move(item));
-            for (uint32_t p = 0; p < from.partCount; ++p)
+            for (uint32_t p = 0; p < from.partCount && !one.shares; ++p)
                 paint(from.firstPart + p, false);
+            if (one.shares)
+            {
+                for (uint32_t p = 0; p < from.partCount; ++p)
+                    nextTriangle += model.parts[from.firstPart + p].triangleCount;
+                nextPart += from.partCount;
+            }
             continue;
         }
         Item item;

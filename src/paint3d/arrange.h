@@ -46,8 +46,10 @@ Placement resized(const Placement& placement, const Vec3& pivot, double factor);
 /// An item to be made of what a model has.
 struct NewItem
 {
-    /// A copy of a whole item, that plays what it does.
+    /// A copy of a whole item, that plays what it does, with paint of its
+    /// own or sharing that one's.
     size_t copyOf = 0;
+    bool shares = false;
     /// Or else, when there are any, one made of these objects as they stand
     /// now, with its own origin at \a origin.
     std::vector<uint32_t> parts;
@@ -93,9 +95,11 @@ struct Arranged
 };
 /// \a model with \a made put after what is there and the items \a removed
 /// taken out. Those stay as items with nothing in them, so that the others
-/// keep their numbers. The model stands in its pose; \a strokes are on it.
+/// keep their numbers, and the paint others shared with one goes to the
+/// first of those. The items \a apart get paint of their own, like what they
+/// shared. The model stands in its pose; \a strokes are on it.
 Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes, const std::vector<NewItem>& made,
-    const std::vector<size_t>& removed);
+    const std::vector<size_t>& removed, const std::vector<size_t>& apart = {});
 
 /// Whether there is anything in an item: it wasn't taken out.
 inline bool present(const Item& item) { return item.partCount > 0; }

@@ -345,9 +345,14 @@ struct Copy
     double scale = 1.0;
 };
 /// Copies items with their paint, and their keyframes on every layer that
-/// shows the scene. Gives the numbers of the copies.
+/// shows the scene. With \a share they show the paint of what they are copies
+/// of, and what is painted on one of them is on all. Gives the numbers of the
+/// copies.
 std::vector<size_t> duplicate(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<Copy>& copies,
-    const char* name = "Duplicate 3D Models");
+    const char* name = "Duplicate 3D Models", bool share = false);
+/// Gives items that share their paint a copy of it to themselves. False when
+/// none of them do.
+bool unsharePaint(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items);
 /// Takes items out with their paint. The model stands as it does where 2D
 /// layers pinned to them are to stay. False when nothing would be left.
 bool remove(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items);

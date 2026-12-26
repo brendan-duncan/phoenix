@@ -1777,7 +1777,7 @@ std::shared_ptr<painted3d::Model> withShape(const Scene& scene, painted3d::Shape
 }
 
 std::vector<size_t> duplicate(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<Copy>& copies,
-    const char* name)
+    const char* name, bool share)
 {
     const std::shared_ptr<const painted3d::Model> model = scene->model;
     const size_t first = model->items.size();
@@ -1798,6 +1798,7 @@ std::vector<size_t> duplicate(CommandStack& commands, Document& document, const 
     {
         painted3d::NewItem one;
         one.copyOf = copies[k].of;
+        one.shares = share;
         if (one.copyOf >= first || !painted3d::present(model->items[one.copyOf]))
             return {};
         feet.push_back(footOf(*model, one.copyOf));
@@ -1846,6 +1847,16 @@ std::vector<size_t> duplicate(CommandStack& commands, Document& document, const 
         new ArrangeSceneCommand(&document, scene, painted3d::arranged(*model, scene->painting.strokes(), made, {}), name)));
     commands.endMacro();
     return numbers;
+}
+
+bool unsharePaint(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items)
+{
+    const painted3d::Model& model = *scene->model;
+    if (std::none_of(items.begin(), items.end(), [&](size_t item) { return model.sharesPaint(item); }))
+        return false;
+    commands.push(CommandPtr(new ArrangeSceneCommand(
+        &document, scene, painted3d::arranged(model, scene->painting.strokes(), {}, {}, items), "Separate 3D Paint")));
+    return true;
 }
 
 namespace {

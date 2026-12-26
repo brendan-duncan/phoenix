@@ -18,7 +18,7 @@
 Paint3DWindow::Paint3DWindow(QWidget* parent)
     : QMainWindow(parent)
 {
-    resize(1280, 800);
+    resize(1400, 800);
     _canvas = new Paint3DCanvas;
     _canvas->setObjectName("paint3DCanvas");
     setCentralWidget(_canvas);
@@ -237,6 +237,9 @@ void Paint3DWindow::setLayout3D(Layout layout)
     _stamp->setCheckable(true);
     button("paint3DStamp", _stamp);
     _needPicked.push_back(_stamp);
+    box("paint3DShare", "Share paint",
+        "New copies share the paint of the model they are made from: paint or erase on one and it is on all. Off, each has paint of its own", _canvas->share,
+        [this](bool on) { _canvas->share = on; });
     auto* vary = new QCheckBox("Vary");
     vary->setObjectName("paint3DVary");
     vary->setToolTip("Turn and size each stamped copy a little differently");
@@ -278,6 +281,7 @@ void Paint3DWindow::setLayout3D(Layout layout)
     });
     item("paint3DJoin", "Join into One", QKeySequence(Qt::CTRL | Qt::Key_J), [this] { _layout3D.join(); });
     item("paint3DSeparate", "Separate into Objects", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_J), [this] { _layout3D.separate(); });
+    item("paint3DUnshare", "Give Its Own Paint", Qt::Key_U, [this] { _layout3D.unshare(); });
     item("paint3DHide", "Hide", Qt::Key_H, [this] { _layout3D.hide(); });
     item("paint3DLock", "Lock", Qt::Key_L, [this] { _layout3D.lock(true); });
     item("paint3DUnlockAll", "Unlock All", QKeySequence(Qt::SHIFT | Qt::Key_L), [this] { _layout3D.lock(false); }, false);
@@ -338,7 +342,19 @@ void Paint3DWindow::refresh()
     _paint->setChecked(_canvas->tool() == Paint3DCanvas::Tool::Paint);
     const bool stamping = _canvas->tool() == Paint3DCanvas::Tool::Stamp;
     const bool placing = _canvas->tool() == Paint3DCanvas::Tool::Place || stamping;
-    _hint->setText(stamping ? "Click to put a copy there, or drag for a row of them; Esc goes back to placing"
+    size_t sharing = 0;
+    if (placing && !stamping && _canvas->scene() && !_canvas->picked().empty())
+    {
+        // How many others have the paint of the one picked last.
+        const std::vector<painted3d::Item>& items = _canvas->scene()->model->items;
+        const auto whose = [&](size_t i) { return items[i].like < 0 ? i : static_cast<size_t>(items[i].like); };
+        const size_t one = _canvas->picked().back();
+        for (size_t i = 0; one < items.size() && i < items.size(); ++i)
+            sharing += i != one && whose(i) == whose(one);
+    }
+    _hint->setText(sharing > 0 ? QString(sharing == 1 ? "Shares its paint with 1 other: painting one paints both. U gives it paint of its own"
+                                                      : "Shares its paint with %1 others: painting one paints all. U gives it paint of its own").arg(sharing)
+            : stamping ? "Click to put a copy there, or drag for a row of them; Esc goes back to placing"
             : placing
             ? "Click picks a model, Shift-click one more. Drag it along the ground, Shift-drag up and down, Ctrl-drag to turn, or use the handles"
             : "Right-drag or Alt-drag turns, middle-drag moves, the wheel zooms, Ctrl-wheel goes forward, F looks at the pointer, Ctrl-click takes a color");

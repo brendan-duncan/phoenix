@@ -1497,6 +1497,125 @@ TEST(scene3d_copies_have_the_paint_and_the_keyframes)
     CHECK(scene && same(scene->painting.strokes(), made.scene->painting.strokes()) && scene->model->items.size() == 3);
 }
 
+TEST(scene3d_copies_share_one_paint)
+{
+    Made made;
+    made.paint(90.0);
+    made.paint(100.0);
+    const std::vector<scene3d::Copy> places{{0, {0.0, 0.0, 9.0}, 40.0, 0.8}, {0, {4.0, 0.0, -6.0}, -70.0, 1.2}};
+    // They look as copies with paint of their own do.
+    scene3d::duplicate(made.stack, *made.document, made.scene, places);
+    const Picture own = shownOn(made, 0);
+    const size_t owned = made.scene->painting.strokes().size();
+    const size_t ownBytes = encodeModel(*made.scene->model).size();
+    made.stack.undo();
+    const std::string single = kept(made);
+    const size_t strokes = made.scene->painting.strokes().size();
+    CHECK(owned == strokes * 3);
+    scene3d::duplicate(made.stack, *made.document, made.scene, places, "Copy", true);
+    CHECK(made.scene->painting.strokes().size() == strokes);
+    CHECK(made.scene->model->items[1].like == 0 && made.scene->model->items[2].like == 0);
+    CHECK(apart(shownOn(made, 0), own) == 0);
+    CHECK(encodeModel(*made.scene->model).size() < ownBytes);
+
+    // A copy of a copy, and a model added since, know whose paint it is.
+    CHECK((scene3d::duplicate(made.stack, *made.document, made.scene, {{2, {-9.0, 0.0, 0.0}}}, "Copy", true) == std::vector<size_t>{3}));
+    CHECK(made.scene->model->items[3].like == 0);
+    made.stack.push(fla::CommandPtr(new scene3d::AddModelCommand(
+        made.document, made.scene, scene3d::withShape(*made.scene, Shape::Box, 1.0, {0.0, 0.0, 30.0}))));
+    CHECK(made.scene->model->items[3].like == 0 && made.scene->model->items[4].like == -1);
+    std::string error;
+    Model read;
+    CHECK(decodeModel(encodeModel(*made.scene->model), read, error));
+    const Model& model = *made.scene->model;
+    CHECK(read.triangles.size() == model.triangles.size() && read.atRest().size() == model.atRest().size() && read.parts.size() == model.parts.size());
+    bool alike = true;
+    for (size_t i = 0; i < std::min(read.triangles.size(), model.triangles.size()); ++i)
+        alike = alike && read.triangles[i].a == model.triangles[i].a && read.triangles[i].c == model.triangles[i].c
+            && read.triangles[i].part == model.triangles[i].part && read.triangles[i].material == model.triangles[i].material;
+    for (size_t i = 0; i < std::min(read.atRest().size(), model.atRest().size()); ++i)
+        alike = alike && length(read.atRest()[i] - model.atRest()[i]) < 1e-4;
+    for (size_t i = 0; i < read.items.size(); ++i)
+        alike = alike && read.items[i].like == model.items[i].like && read.items[i].partCount == model.items[i].partCount;
+    CHECK(alike && encodeModel(read) == encodeModel(model));
+    // Cut short, it is refused.
+    const std::string bytes = encodeModel(model);
+    for (size_t size = 0; size < bytes.size(); size += 97)
+        CHECK(!decodeModel(std::string_view(bytes).substr(0, size), read, error));
+
+    // With the first gone the next has the paint, and the rest share that.
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, 0, 24.0));
+    const std::string before = kept(made);
+    const Picture was = shownOn(made, 0);
+    CHECK(scene3d::remove(made.stack, *made.document, made.scene, {0}));
+    CHECK(made.scene->model->items[1].like == -1 && made.scene->model->items[2].like == 1 && made.scene->model->items[3].like == 1);
+    CHECK(strokesOn(made, 1) == strokes && made.scene->painting.strokes().size() == strokes);
+    const Picture without = shownOn(made, 0);
+    CHECK(apart(without, was) > 0);
+    made.stack.undo();
+    CHECK(kept(made) == before && apart(shownOn(made, 0), was) == 0);
+    made.stack.redo();
+    CHECK(apart(shownOn(made, 0), without) == 0);
+    made.stack.undo();
+
+    // Paint of its own looks the same and is apart from the others'.
+    CHECK(!scene3d::unsharePaint(made.stack, *made.document, made.scene, {4}));
+    CHECK(scene3d::unsharePaint(made.stack, *made.document, made.scene, {2}));
+    CHECK(made.scene->model->items[2].like == -1 && made.scene->model->items[3].like == 0 && strokesOn(made, 2) == strokes);
+    CHECK(apart(shownOn(made, 0), was) == 0);
+    made.stack.undo();
+    CHECK(scene3d::unsharePaint(made.stack, *made.document, made.scene, {0}));
+    CHECK(made.scene->model->items[0].like == -1 && made.scene->model->items[2].like == 1 && strokesOn(made, 0) == strokes && strokesOn(made, 1) == strokes);
+    CHECK(apart(shownOn(made, 0), was) == 0);
+    made.stack.undo();
+    // Joined, it takes the paint along.
+    const std::vector<size_t> one = scene3d::join(made.stack, *made.document, made.scene, {0, 1});
+    CHECK(one.size() == 1 && strokesOn(made, one[0]) == strokes * 2 && made.scene->model->items[3].like == 2);
+    CHECK(apart(shownOn(made, 0), was) < 40);
+    for (int i = 0; i < 4; ++i)
+        made.stack.undo();
+    CHECK(kept(made) == single);
+}
+
+TEST(scene3d_painting_a_copy_paints_them_all)
+{
+    Made made;
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {30.0, 0.0, 0.0}, 90.0}}, "Copy", true);
+    Model& model = *made.scene->model;
+    model.pose(scene3d::poseAt(*made.layer, model, 0, 24.0));
+    const auto facing = [&](size_t item) {
+        const Bounds box = model.bounds(model.items[item]);
+        Orbit orbit;
+        orbit.target = mix(box.low, box.high, 0.5);
+        orbit.distance = 25.0;
+        orbit.turn = item ? 90.0 : 0.0;
+        return orbit.camera(320, 180);
+    };
+    Painting& painting = made.scene->painting;
+    HandBrush brush;
+    brush.keepToObject = false;
+    CHECK(painting.begin(facing(1), brush, {150.0, 90.0}));
+    for (double x = 152.0; x < 175.0; x += 2.0)
+        painting.extend({x, 90.0});
+    painting.finish();
+    CHECK(!painting.strokes().empty());
+    for (const SurfaceStroke& stroke : painting.strokes())
+    {
+        CHECK(model.itemOf(stroke.part) == 0);
+        for (const SurfaceDab& dab : stroke.dabs)
+            CHECK(model.itemOf(model.triangles[dab.triangle].part) == 0);
+    }
+    // It is seen on both, and rubbed out of both from either.
+    for (const size_t item : {size_t(0), size_t(1)})
+    {
+        uint32_t part = 0;
+        CHECK(strokeAt(model, painting.strokes(), facing(item), 160.0, 90.0, &part) >= 0 && model.itemOf(part) == item);
+    }
+    painting.beginErase();
+    CHECK(painting.erase(facing(1), 160.0, 90.0) >= 0 && painting.finishErase());
+    CHECK(strokeAt(model, painting.strokes(), facing(0), 160.0, 90.0) == -1);
+}
+
 TEST(scene3d_a_model_is_taken_out_for_good)
 {
     Made made;

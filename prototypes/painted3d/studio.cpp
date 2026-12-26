@@ -1,4 +1,5 @@
 #include "../../src/gui/paint3d_window.h"
+#include "../../src/gpu/gpu_painter.h"
 #include "../../src/gui/scene3d_picture.h"
 #include "village.h"
 
@@ -273,6 +274,108 @@ int tryOut(Studio& studio, const QString& folder)
     return failed;
 }
 
+#ifdef PHOENIX_GPU
+/// Checks that the graphics card draws copies that share their paint as it
+/// draws copies that each have their own, while they are painted, rubbed out
+/// and moved.
+int tryCopies()
+{
+    const Model tree = shapeModel(Shape::Cone, 4.0);
+    Orbit orbit;
+    orbit.target = {5.0, 1.0, 0.0};
+    orbit.distance = 22.0;
+    const Camera view = orbit.camera(640, 360);
+    int failed = 0;
+    std::string error;
+    HandBrush brush;
+    const auto stroke = [&](Painting& painting, double x, double y) {
+        brush.color = {static_cast<float>(x / 640.0), 0.4f, static_cast<float>(y / 360.0)};
+        painting.begin(view, brush, {x, y});
+        for (int i = 1; i <= 12; ++i)
+            painting.extend({x + i * 3.0, y + i});
+        painting.finish();
+    };
+    Painting first(tree);
+    for (int i = 0; i < 8; ++i)
+        stroke(first, 205.0 + i * 3.0, 165.0 + i * 5.0);
+    std::vector<NewItem> made(6);
+    for (size_t i = 0; i < made.size(); ++i)
+    {
+        made[i].home.at = {2.5 * static_cast<double>(i + 1), 0.0, i % 2 ? 2.0 : -2.0};
+        made[i].home.turn = 40.0 * static_cast<double>(i);
+        made[i].shares = true;
+    }
+    Model shared = arranged(tree, first.strokes(), made, {}).model;
+    Painting painting(shared, first.strokes());
+    const auto painter = GpuPainter::make(shared, painting.strokes(), error);
+    if (!painter)
+    {
+        std::printf("no graphics card: %s\n", error.c_str());
+        return 0;
+    }
+    const auto check = [&](const char* what) {
+        // The same scene with nothing shared, made anew.
+        std::vector<size_t> all;
+        for (size_t i = 0; i < shared.items.size(); ++i)
+            all.push_back(i);
+        Arranged apart = arranged(shared, painting.strokes(), {}, {}, all);
+        std::vector<SurfaceStroke> strokes = painting.strokes();
+        strokes.insert(strokes.end(), apart.paint.begin(), apart.paint.end());
+        const auto other = GpuPainter::make(apart.model, strokes, error);
+        painter->posed(painting.strokes());
+        PictureStats stats;
+        const Picture a = painter->render(view, {}, nullptr, {}, error, &stats);
+        const Picture b = other ? other->render(view, {}, nullptr, {}, error) : Picture();
+        int off = 0;
+        int painted = 0;
+        for (size_t i = 0; i < a.rgba.size() && i < b.rgba.size(); ++i)
+        {
+            off += std::abs(a.rgba[i] - b.rgba[i]) > 2;
+            painted += i % 4 == 3 && a.rgba[i] > 0;
+        }
+        const bool good = !a.rgba.empty() && a.rgba.size() == b.rgba.size() && painted > 500 && off == 0 && stats.dropped == 0;
+        failed += !good;
+        std::printf("%s: copies %s (%d of %d painted pixels off)\n", good ? "ok" : "FAILED", what, off, painted);
+    };
+    check("show the paint");
+    for (int i = 0; i < 4; ++i)
+    {
+        const size_t from = painting.strokes().size();
+        stroke(painting, 260.0 + i * 50.0, 190.0);
+        painter->change(painting.strokes(), from, error);
+    }
+    check("take on new strokes");
+    painter->change(painting.strokes(), painting.undo(), error);
+    painter->change(painting.strokes(), painting.undo(), error);
+    check("lose them again");
+    painting.beginErase();
+    for (double x = 225.0; x < 232.0; x += 3.0)
+    {
+        const int rubbed = painting.erase(view, x, 195.0);
+        if (rubbed >= 0)
+            painter->hide(static_cast<size_t>(rubbed), true);
+    }
+    painting.finishErase();
+    check("are rubbed out together");
+    painter->change(painting.strokes(), painting.undo(), error);
+    check("come back");
+    painter->change(painting.strokes(), 3, error);
+    check("are the same handed over again");
+    Pose pose;
+    for (const Item& item : shared.items)
+        pose.push_back({item.home});
+    pose[3].place.at.z += 1.5;
+    pose[3].place.stretch.y = 1.5;
+    pose[5].place.shown = false;
+    shared.pose(pose);
+    // Where they stand is kept as their home, for the other one to be there.
+    for (size_t i = 0; i < pose.size(); ++i)
+        shared.items[i].home = pose[i].place;
+    check("move and hide");
+    return failed;
+}
+#endif
+
 } // namespace
 
 int main(int argc, char** argv)
@@ -309,6 +412,12 @@ int main(int argc, char** argv)
     studio.setAttribute(Qt::WA_DontShowOnScreen, !tryFolder.isEmpty());
     studio.show();
     if (!tryFolder.isEmpty())
-        return tryOut(studio, tryFolder) ? 1 : 0;
+    {
+        int failed = tryOut(studio, tryFolder);
+#ifdef PHOENIX_GPU
+        failed += tryCopies();
+#endif
+        return failed ? 1 : 0;
+    }
     return app.exec();
 }
