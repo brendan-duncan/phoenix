@@ -275,10 +275,8 @@ int tryOut(Studio& studio, const QString& folder)
 }
 
 #ifdef PHOENIX_GPU
-/// Checks that the graphics card draws copies that share their paint as it
-/// draws copies that each have their own, while they are painted, rubbed out
-/// and moved. With \a animated, on a model that has a clip to play.
-int tryCopies(bool animated)
+/// A cone, with a clip in which it leans over or without.
+Model coneTree(bool animated)
 {
     Model tree = shapeModel(Shape::Cone, 4.0);
     if (animated)
@@ -303,6 +301,127 @@ int tryCopies(bool animated)
         rig->clips.push_back(clip);
         tree.items[0].rig = rig;
     }
+    return tree;
+}
+
+/// Says how long a forest of 400 copies takes to draw, some of them out of
+/// view and all of them in it, or on the move.
+void timeCopies(bool animated)
+{
+    const Model tree = coneTree(animated);
+    Orbit orbit;
+    orbit.target = {0.0, 1.0, 0.0};
+    orbit.distance = 7.0;
+    std::string error;
+    Painting first(tree);
+    HandBrush brush;
+    brush.size = 14.0;
+    for (int i = 0; first.strokes().size() < 1200 && i < 6000; ++i)
+    {
+        orbit.turn = i * 7.0;
+        const Camera view = orbit.camera(640, 360);
+        const double x = 270.0 + i * 37 % 100;
+        const double y = 110.0 + i * 53 % 160;
+        brush.color = {static_cast<float>(i % 7) / 7.0f, 0.5f, 0.2f};
+        if (!first.begin(view, brush, {x, y}))
+            continue;
+        for (int k = 1; k <= 12; ++k)
+            first.extend({x + k * 2.0, y + k});
+        first.finish();
+    }
+    std::vector<NewItem> made(399);
+    for (size_t i = 0; i < made.size(); ++i)
+    {
+        made[i].home.at = {static_cast<double>((i + 1) % 20) * 5.0, 0.0, static_cast<double>((i + 1) / 20) * 5.0};
+        made[i].home.turn = 40.0 * static_cast<double>(i);
+        made[i].home.clip = animated ? 0 : -1;
+        made[i].home.start = static_cast<double>(i);
+        made[i].shares = true;
+    }
+    Model forest = arranged(tree, first.strokes(), made, {}).model;
+    const auto painter = GpuPainter::make(forest, first.strokes(), error);
+    if (!painter)
+    {
+        std::printf("%s\n", error.c_str());
+        return;
+    }
+    size_t dabs = 0;
+    for (const SurfaceStroke& stroke : first.strokes())
+        dabs += stroke.dabs.size();
+    std::printf("%s: %zu strokes of %zu dabs on each\n", animated ? "animated" : "still", first.strokes().size(), dabs);
+    orbit.target = {47.0, 0.0, 47.0};
+    orbit.rise = 25.0;
+    const auto time = [&](const char* what, double distance, bool moving, size_t atOnce) {
+        painter->drawAtOnce(atOnce);
+        orbit.distance = distance;
+        std::vector<double> all[4];
+        for (int i = 0; i < 24; ++i)
+        {
+            orbit.turn = 30.0 + i * 0.5;
+            const auto began = std::chrono::steady_clock::now();
+            if (moving)
+            {
+                Pose pose;
+                for (const Item& item : forest.items)
+                    pose.push_back({item.home, std::fmod(0.01 * (item.home.start + i), 1.0)});
+                forest.pose(pose);
+                painter->posed(first.strokes());
+            }
+            const double posed = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count();
+            PictureStats stats;
+            painter->render(orbit.camera(1920, 1080), {}, nullptr, {}, error, &stats);
+            if (i < 4)
+                continue;
+            const double parts[4] = {posed, stats.prepareMs, stats.drawMs, stats.readMs};
+            for (int k = 0; k < 4; ++k)
+                all[k].push_back(parts[k]);
+        }
+        for (std::vector<double>& one : all)
+            std::sort(one.begin(), one.end());
+        std::printf("  %-22s posing %5.1f  preparing %5.1f  drawing %5.1f  reading %5.1f ms, %zu MB %s\n", what, all[0][10], all[1][10], all[2][10],
+            all[3][10], painter->megabytes(), error.c_str());
+        std::fflush(stdout);
+    };
+    time("all in view", 130.0, false, 1u << 20);
+    time("among them", 30.0, false, 1u << 20);
+    if (animated)
+        time("all moving", 130.0, true, 1u << 20);
+    // Turn about, as a graphics card is not always as quick, with paint of its
+    // own on each.
+    std::vector<size_t> all;
+    for (size_t i = 0; i < forest.items.size(); ++i)
+        all.push_back(i);
+    Arranged apart = arranged(forest, first.strokes(), {}, {}, all);
+    std::vector<SurfaceStroke> strokes = first.strokes();
+    strokes.insert(strokes.end(), apart.paint.begin(), apart.paint.end());
+    const auto other = GpuPainter::make(apart.model, strokes, error);
+    if (!other)
+        return;
+    painter->drawAtOnce(1u << 20);
+    orbit.distance = 130.0;
+    std::vector<double> took[2];
+    for (int i = 0; i < 160; ++i)
+    {
+        orbit.turn = 30.0 + i / 2 * 0.2;
+        PictureStats stats;
+        (i % 2 ? *other : *painter).render(orbit.camera(1920, 1080), {}, nullptr, {}, error, &stats);
+        if (i >= 20)
+            took[i % 2].push_back(stats.prepareMs + stats.drawMs);
+    }
+    for (int k = 0; k < 2; ++k)
+    {
+        std::sort(took[k].begin(), took[k].end());
+        std::printf("  %-22s least %5.1f  middle %5.1f ms a frame, %zu MB\n", k ? "paint of their own" : "shared paint", took[k][0],
+            took[k][took[k].size() / 2], (k ? *other : *painter).megabytes());
+    }
+}
+
+/// Checks that the graphics card draws copies that share their paint as it
+/// draws copies that each have their own, while they are painted, rubbed out
+/// and moved. With \a animated, on a model that has a clip to play.
+int tryCopies(bool animated)
+{
+    const Model tree = coneTree(animated);
     Orbit orbit;
     orbit.target = {5.0, 1.0, 0.0};
     orbit.distance = 22.0;
@@ -445,6 +564,14 @@ int main(int argc, char** argv)
     {
         if (arguments[i] == "--village")
             village = true;
+#ifdef PHOENIX_GPU
+        else if (arguments[i] == "--time")
+        {
+            timeCopies(false);
+            timeCopies(true);
+            return 0;
+        }
+#endif
         else if (arguments[i] == "--try" && i + 1 < arguments.size())
             tryFolder = arguments[++i];
         else

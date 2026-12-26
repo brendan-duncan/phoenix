@@ -37,7 +37,7 @@ It opens the village unpainted; `--village` opens it painted, and a `.glb`, `.gl
 - G shows or hides the guide, and Space spins the model.
 - **One object** keeps a stroke to the object it begins on.
 
-A `.paint3d` file holds the strokes and the path of the model, not the model itself. `--try <folder>` drives the window with made-up mouse and pen events, checks the results and saves pictures.
+A `.paint3d` file holds the strokes and the path of the model, not the model itself. `--try <folder>` drives the window with made-up mouse and pen events, checks the results and saves pictures. `--time` says how long a forest of 400 copies takes to draw, still and animated.
 
 ## The samples on the website
 

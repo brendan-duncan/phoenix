@@ -20,6 +20,8 @@ struct Dab {
     normal: u32, along: u32, size: u32,
     // How far off the surface. Kept at rest for copies, half as fine, with
     // the turn from the first edge, which along then is, in the other half.
+    // For copies that bend it is by its triangle instead: normal is which,
+    // at.xy where on it, at.z 1 / its length at rest and along the turn.
     lift: u32,
 }
 struct Stroke {
@@ -41,10 +43,13 @@ struct Seen {
 struct Instance {
     x: vec4f, y: vec4f, z: vec4f,
     dabFirst: u32, dabCount: u32, seenFirst: u32, strokeFirst: u32,
-    strokeCount: u32, strokeBase: u32, partOn: u32, copied: u32,
+    strokeCount: u32, strokeBase: u32, partOn: u32,
+    // 0 as they lie, 1 on a copy that stands at x, y and z, and otherwise 2
+    // more than how far on the triangles are of a copy that bends.
+    copied: u32,
 }
 struct Table {
-    count: u32, dabs: u32, strokes: u32, pad: u32,
+    count: u32, dabs: u32, strokes: u32, dabGroups: u32,
     items: array<Instance>,
 }
 const kPi = 3.14159265;
@@ -93,6 +98,9 @@ struct Draws {
 @group(0) @binding(5) var<storage, read_write> wideOut: array<vec2u>;
 @group(0) @binding(6) var<storage, read_write> thinOut: array<vec2u>;
 @group(0) @binding(7) var depths: texture_depth_2d;
+// The corners of the model's triangles where they are now, three by three.
+@group(0) @binding(11) var<storage, read> corners: array<f32>;
+@group(0) @binding(12) var<storage, read> starts: array<u32>;
 
 fn unpackDirection(bits: u32) -> vec3f {
     let e = unpack2x16snorm(bits);
@@ -112,24 +120,17 @@ fn turn(y: f32, x: f32) -> f32 {
 }
 
 // The instance a seen dab or a stroke of those drawn at one time is in: the
-// last that begins at it or before.
+// last that begins at it or before, looked for from the one that the first
+// of its workgroup is in.
 fn instanceOfDab(i: u32) -> u32 {
-    var low = 0u;
-    var high = table.count;
-    while (high - low > 1u) {
-        let middle = (low + high) / 2u;
-        if (table.items[middle].seenFirst <= i) { low = middle; } else { high = middle; }
-    }
-    return low;
+    var on = starts[i / 256u];
+    while (on + 1u < table.count && table.items[on + 1u].seenFirst <= i) { on++; }
+    return on;
 }
 fn instanceOfStroke(i: u32) -> u32 {
-    var low = 0u;
-    var high = table.count;
-    while (high - low > 1u) {
-        let middle = (low + high) / 2u;
-        if (table.items[middle].strokeBase <= i) { low = middle; } else { high = middle; }
-    }
-    return low;
+    var on = starts[table.dabGroups + i / 64u];
+    while (on + 1u < table.count && table.items[on + 1u].strokeBase <= i) { on++; }
+    return on;
 }
 
 // The model's depths, 1 / depth, that the strokes are hidden by.
@@ -172,8 +173,23 @@ fn visible(standing: bool, size: vec2f, plane: f32, normal: vec3f, own: f32, at:
 struct Lying {
     at: vec3f, normal: vec3f, along: vec3f, size: vec2f, lift: f32,
 }
+fn cornerAt(i: u32) -> vec3f { return vec3f(corners[i], corners[i + 1u], corners[i + 2u]); }
 fn lying(dab: Dab, on: Instance) -> Lying {
     let size = unpack2x16float(dab.size);
+    if (on.copied > 1u) {
+        let first = (dab.normal + on.copied - 2u) * 9u;
+        let corner = cornerAt(first);
+        let ab = cornerAt(first + 3u) - corner;
+        let ac = cornerAt(first + 6u) - corner;
+        let area = cross(ab, ac);
+        let grown = length(area);
+        let up = area / max(grown, 1e-30);
+        let edge = ab / max(length(ab), 1e-30);
+        let turned = bitcast<f32>(dab.along);
+        let stretch = select(1.0, min(sqrt(grown) * dab.at.z, 1e4), dab.at.z > 0.0);
+        return Lying(corner + ab * dab.at.x + ac * dab.at.y, up, edge * cos(turned) + cross(up, edge) * sin(turned),
+            size * stretch, bitcast<f32>(dab.lift) * stretch);
+    }
     let normal = unpackDirection(dab.normal);
     let along = unpackDirection(dab.along);
     if (on.copied == 0u) { return Lying(dab.at, normal, along, size, bitcast<f32>(dab.lift)); }

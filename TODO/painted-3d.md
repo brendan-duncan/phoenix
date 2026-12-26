@@ -40,7 +40,7 @@ What it showed:
 - [x] Copy models with their paint, one by one or stamped along a drag.
 - [x] Let copies share one model and its paint, so that a large forest takes less memory and repainting one tree repaints all.
 - [x] Have the graphics card draw copies from one set of dabs, leave out those out of view, and draw many in several rounds.
-- [ ] Do the same for copies of animated models, which still have a set of dabs each there.
+- [x] Do the same for copies of animated models, which bend each in its own way.
 - [x] Have copies that were given paint of their own share again.
 - [x] Rename models, and list them beside the Paint window.
 - [ ] Lean stamped copies with the slope, and scatter them over an area by density.
