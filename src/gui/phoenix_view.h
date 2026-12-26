@@ -979,6 +979,8 @@ public:
     QImage renderTimelineFrame(const fla::Timeline* timeline, int frame, const QRectF& area, double scale);
     /// What the symbol draws over frames \a first to \a last, in its space.
     QRectF symbolFramesBounds(const fla::Symbol* symbol, int first, int last);
+    /// The art of one frame alone, without the margin for antialiasing.
+    QRectF symbolArtBounds(const fla::Symbol* symbol, int frame);
 
     /// Layers \a from to \a to - 1 of \a timeline (a scene's or a
     /// symbol's) on frame \a frame, drawn as exports draw them, \a area of

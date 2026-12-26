@@ -3737,7 +3737,7 @@ void MainWindow::setupUI()
         {
             if (!window->_phoenixView || !window->_flaDocument || window->_flaDocument->document != document)
                 continue;
-            const QRectF bounds = window->_phoenixView->symbolFramesBounds(&symbol, frame, frame);
+            const QRectF bounds = window->_phoenixView->symbolArtBounds(&symbol, frame);
             left = bounds.left();
             right = bounds.right();
             return bounds.isValid();

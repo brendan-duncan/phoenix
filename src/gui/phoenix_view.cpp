@@ -501,11 +501,7 @@ PhoenixView::PhoenixView(Player* player, QWidget *parent)
             return elementBounds(art.element);
         if (!art.frameOf || !art.clip || !art.clip->symbol)
             return QRectF();
-        const bool wasTight = _tightBounds;
-        _tightBounds = true;
-        const QRectF bounds = symbolFramesBounds(art.clip->symbol, art.frame, art.frame);
-        _tightBounds = wasTight;
-        return bounds;
+        return symbolArtBounds(art.clip->symbol, art.frame);
     };
     _displayPainter->timelineArtHits = [this](const fla::display::TimelineArt& art, double x, double y) {
         if (art.element)
@@ -1027,6 +1023,15 @@ QRectF PhoenixView::symbolFramesBounds(const fla::Symbol* symbol, int first, int
         if (here.isValid())
             bounds = bounds.isValid() ? bounds.united(here) : here;
     }
+    return bounds;
+}
+
+QRectF PhoenixView::symbolArtBounds(const fla::Symbol* symbol, int frame)
+{
+    const bool wasTight = _tightBounds;
+    _tightBounds = true;
+    const QRectF bounds = symbolFramesBounds(symbol, frame, frame);
+    _tightBounds = wasTight;
     return bounds;
 }
 
@@ -8860,7 +8865,8 @@ fla::Transform PhoenixView::pinnedTransform(const fla::SymbolInstance& instance,
     const int at = keyframe->index + std::max(0, _elapsed);
     const auto boxOf = [&]() {
         return QTransform(transform.m11, transform.m12, transform.m21, transform.m22, transform.tx, transform.ty)
-            .mapRect(symbolFramesBounds(instance.symbol, symbolFrame(instance), symbolFrame(instance)));
+            .mapRect(pin.fit() ? symbolArtBounds(instance.symbol, symbolFrame(instance))
+                               : symbolFramesBounds(instance.symbol, symbolFrame(instance), symbolFrame(instance)));
     };
     if (pin.fit())
     {
@@ -14571,6 +14577,9 @@ QRectF PhoenixView::calculateElementLocalBounds(const fla::Element* element)
     if (type == fla::Element::Type::Shape)
     {
         const fla::Shape* shape = static_cast<const fla::Shape*>(element);
+        // The art as it is, its lines' width and all, with no margin.
+        if (_tightBounds)
+            return calculateShapeBounds(shape);
         bool first = true;
         QRectF bounds;
 

@@ -1077,7 +1077,7 @@ int play(const QStringList& args)
             return true;
         });
         fla::behaviors::setMeasuring([&view](const fla::Symbol& symbol, int frame, double& left, double& right) {
-            const QRectF bounds = view.symbolFramesBounds(&symbol, frame, frame);
+            const QRectF bounds = view.symbolArtBounds(&symbol, frame);
             left = bounds.left();
             right = bounds.right();
             return bounds.isValid();
