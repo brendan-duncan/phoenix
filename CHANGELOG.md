@@ -2,7 +2,7 @@
 
 What changed in each release of Phoenix, newest first.
 
-## Unreleased
+## 0.38.0
 
 - [Charts](https://phoenixanimate.com/behaviors.html#charts): the Chart shape operator draws columns, rows, lines, areas, stacks, pies and donuts in a rectangle, with value labels, names, grid lines and a legend. Animate Reveal to draw one on, or change one set of numbers into another
 - [Data tables](https://phoenixanimate.com/behaviors.html#data-tables): import a CSV or type a table, and charts, counters and text take their values from its columns and cells. They update when you save the file
