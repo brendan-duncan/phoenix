@@ -1877,7 +1877,10 @@ void coverTriangle(const Camera& camera, const Lens& lens, const Vec3 (&corner)[
                 const double cy = py + 0.5;
                 const double b = ((cx - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (cy - y[0])) * inverse;
                 const double c = ((x[1] - x[0]) * (cy - y[0]) - (cx - x[0]) * (y[1] - y[0])) * inverse;
-                if (b < 0.0 || c < 0.0 || b + c > 1.0)
+                // On the edge between two, both have it, or how it is rounded
+                // could leave it to neither.
+                constexpr double kEdge = 1e-9;
+                if (b < -kEdge || c < -kEdge || b + c > 1.0 + kEdge)
                     continue;
                 pixel(static_cast<size_t>(py) * camera.width + px, w[0] + (w[1] - w[0]) * b + (w[2] - w[0]) * c);
             }
