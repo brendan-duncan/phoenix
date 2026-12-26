@@ -10,6 +10,15 @@ What changed in each release of Phoenix, newest first.
 - The Paint Bucket's Gap size closes gaps in brush strokes as well as in lines: between the ends of one stroke, or between separate strokes
 - Drawing a brush stroke that starts on the end of the last one no longer erases that stroke
 - The Eraser's Erase Inside and the Brush's Paint Inside work on artwork that has been moved, scaled or rotated. Before, they could do nothing
+- Saving a document over itself keeps every sound and picture in it, and a save that cannot finish leaves the file you had. Documents in folders with accented or non-Latin names save and open
+- If something goes wrong during an action, Phoenix says so and carries on, so you can save your work
+- Some damaged or unusual SVG, PDF and glTF files no longer freeze or close Phoenix when you import them
+- Erasing part of a selected fill, or dropping a fill against an outline, keeps the outline
+- Recoloring, flipping, rotating or aligning a fill you have just selected works. Before, it could do nothing
+- Undo works correctly after you move or flip artwork and then draw on it. Flipped shapes keep their fills on the right side, and scaled ones keep their line widths and gradients
+- The Selection and Free Transform tools move artwork the way you drag on layers turned or scaled by the camera, a peg or a parent layer
+- Alt-dragging a copy is one step to undo, and Escape takes the copy away. Moving the transformation point can be undone
+- Clicking with the Camera or Free Transform tool without dragging no longer adds a step to undo
 
 ## 0.36.0
 
