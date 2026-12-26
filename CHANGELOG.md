@@ -4,6 +4,14 @@ What changed in each release of Phoenix, newest first.
 
 ## Unreleased
 
+- [Charts](https://phoenixanimate.com/behaviors.html#charts): the Chart shape operator draws columns, rows, lines, areas, stacks, pies and donuts in a rectangle, with value labels, names, grid lines and a legend. Animate Reveal to draw one on, or change one set of numbers into another
+- [Data tables](https://phoenixanimate.com/behaviors.html#data-tables): import a CSV or type a table, and charts, counters and text take their values from its columns and cells. They update when you save the file
+- [Pin to Text](https://phoenixanimate.com/text.html#caption-background) can fit a background round a caption, with the room you set, as the words change or letters appear
+- Number Counter can write thousands (1,234), short numbers (1.2K) and time (1:05)
+- Flow Layout measures each drawing for you when you leave Item widths empty
+- Arrange in Grid (Modify > Align) sets objects in rows and columns, and Layout Guides (View > Guides) puts guides at margins, columns and rows
+- Source Text and Number Counter export the words you see to HTML5 and to FLA files for other apps. Before, they exported the words first typed
+- Keyed words can contain semicolons and tildes. Before, the rest of the text was lost. Clearing Source Text at a key now hides the text there
 - Strokes in 3D scenes stay whole when the camera is close to them or they run past it. Before, they shrank or disappeared
 - Bristles in 3D strokes have round ends when seen from close up
 

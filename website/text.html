@@ -248,6 +248,26 @@
   <li>Go to frame 24 and set <strong>Value</strong> to 100. Scrub the timeline to check the count. Adjust the distance between the two keys to change its speed.</li>
 </ol>
 
+<p><strong>Style</strong> sets how the number is written: <strong>Plain</strong> (1234), <strong>Thousands</strong> (1,234), <strong>Short</strong> (1.2K, 3.4M) or <strong>Time</strong>, which counts seconds as 1:05.</p>
+
+<h3 id="caption-background">Fit a background round a caption</h3>
+
+<ol>
+  <li>Draw the background on a layer under the text and convert it to a symbol (<kbd>F8</kbd>).</li>
+  <li>Right-click it and choose <strong>Pin to Text...</strong>.</li>
+  <li>In <strong>Text</strong>, choose a named text field, or <strong>Text on layer</strong> for whatever text that layer shows. Leave <strong>This instance</strong> on <strong>Fit round the words</strong>.</li>
+  <li>Set the room at each side, and above and below.</li>
+</ol>
+
+<figure>
+  <img src="assets/shots/mg-caption-fit.webp" alt="Four frames of three captions on yellow plates: a short plate round Hi that starts to grow before the words change and then fits A much longer caption, a plate that follows typed letters, and one round a counter reading 978,261 at the end" width="1000" height="560">
+  <figcaption>The plate grows before the longer words arrive, so they are never outside it.</figcaption>
+</figure>
+
+<p>The background follows the words through <a href="behaviors.html#text">Source Text</a>, Number Counter, new keyframes and template values. It disappears while there are no words. <strong>Change size over</strong> sets how many frames it takes to grow or shrink. With <strong>Grow with letters as they appear</strong> on, it follows letters coming in, such as with Typewriter.</p>
+
+<p>To keep rounded corners from stretching, make the background a movie clip and turn on 9-slice scaling in its <a href="library.html">symbol properties</a>.</p>
+
 <h2 id="break-text-apart">Break text apart</h2>
 
 <p>Select a text box and choose <span class="menu-path">Modify &rsaquo; Break Apart</span> (<kbd>Ctrl</kbd>+<kbd>B</kbd>) to split it into one box for each letter, each standing where it stood. Spaces are dropped. The letters are still text, so you can put each on its own layer and animate it.</p>

@@ -48,7 +48,9 @@
     <tr><td class="wrap">Arrange copies in a spiral, wrap them into rows or move a wave through a crowd</td><td class="wrap"><a href="behaviors.html#the-behaviors">Spiral and Radial Cloner, Flow Layout, Spatial Field</a></td><td>A symbol instance</td></tr>
     <tr><td class="wrap">Repeat artwork in a circle, grid, along a path or inside a shape</td><td class="wrap"><a href="behaviors.html#repeat">Repeat behaviors, Effector, Stagger</a></td><td>A symbol instance</td></tr>
     <tr><td class="wrap">Show a hit, a burst of lines or a waving strip of fabric</td><td class="wrap"><a href="behaviors.html#the-behaviors">Comic Impact, Speed Lines, Ink Ribbon</a></td><td>A symbol instance</td></tr>
-    <tr><td class="wrap">Animate a chart or a percentage</td><td class="wrap"><a href="behaviors.html#the-behaviors">Data Bars</a> or <a href="text.html#number-counter">Number Counter</a></td><td class="wrap">A bar symbol or a text field</td></tr>
+    <tr><td class="wrap">Animate a chart or a percentage</td><td class="wrap"><a href="behaviors.html#charts">Chart</a> or <a href="text.html#number-counter">Number Counter</a></td><td class="wrap">A drawn rectangle or a text field</td></tr>
+    <tr><td class="wrap">Drive charts, counters and words from a spreadsheet, updated when you save it</td><td class="wrap"><a href="behaviors.html#data-tables">Data tables</a></td><td class="wrap">Any setting</td></tr>
+    <tr><td class="wrap">Keep a background round a caption as its words change</td><td class="wrap"><a href="text.html#caption-background">Pin to Text</a></td><td>A symbol instance</td></tr>
     <tr><td class="wrap">Create sparks, snow, bubbles or confetti</td><td><a href="tutorial-particles.html">Particles</a></td><td>A symbol instance</td></tr>
     <tr><td class="wrap">Follow another object, a master controller's slider, or the loudness of the soundtrack</td><td><a href="behaviors.html">Look At, Link to Object, Link to Controller, Follow Sound</a></td><td>A symbol instance</td></tr>
     <tr><td class="wrap">Draw a line on or off; make outlines boil, wave, puff up, round off or repeat</td><td><a href="behaviors.html#shape-operators">Shape operators</a></td><td>A drawn shape</td></tr>
@@ -109,7 +111,9 @@
   <dt>One dial for a whole machine</dt>
   <dd>Put an <b>Angle Control</b> on a marker, key it, and give each gear <b>Link to Control</b> with its own <b>Amount</b>: 100 for the big gear, -200 for one half its size turning the other way.</dd>
   <dt>A news ticker</dt>
-  <dd>A dynamic text field with <b>Source Text</b> keyed to each headline, <b>Slide Up</b> from the letter presets, and a bar behind it pinned with <b>Pin to Text</b> so it fits each one.</dd>
+  <dd>A dynamic text field with <b>Source Text</b> keyed to each headline, <b>Slide Up</b> from the letter presets, and a bar behind it pinned with <a href="text.html#caption-background"><b>Pin to Text</b></a> so it fits each one.</dd>
+  <dt>A report that updates itself</dt>
+  <dd>Import a CSV in <a href="behaviors.html#data-tables"><b>Data Tables...</b></a>, take a <b>Chart</b>'s values and names from its columns and a <b>Number Counter</b>'s value from its total. Save new numbers over the CSV and the scene follows.</dd>
   <dt>Smooth slow motion</dt>
   <dd>On a graphic, add <b>Time Remap</b>, key <b>Frame shown</b> from 1 to 24 over 96 frames, and tick <b>Blend between frames</b>.</dd>
 </dl>

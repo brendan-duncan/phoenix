@@ -33,7 +33,7 @@
     },
     {
       "title": "Pin the plate to the name",
-      "text": "<p>Right-click the dark plate behind the name and choose <b>Pin to Text...</b>. Set <b>Text field</b> to <i>name</i> and <b>This instance</b> to <b>Stretch to its width</b>, and click <b>OK</b>.</p><p>Nothing changes yet: the name is as drawn. When an instance gives it longer or shorter words, the plate keeps the same room around them.</p>",
+      "text": "<p>Right-click the dark plate behind the name and choose <b>Pin to Text...</b>. Set <b>Text</b> to <i>name</i> and <b>This instance</b> to <b>Stretch to its width</b>, and click <b>OK</b>.</p><p>Nothing changes yet: the name is as drawn. When an instance gives it longer or shorter words, the plate keeps the same room around them.</p>",
       "target": "stage:160,560,300,72",
       "wait": {
         "command": "Pin to Text"

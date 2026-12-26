@@ -86,8 +86,8 @@
     <tr><td>Two-Point Constraint</td><td class="wrap">Choose named instances for <b>From</b> and <b>To</b>. Set <b>Between</b> to 50% to center the pivot. To stretch a horizontal connector between the two, turn on <b>Aim along line</b> and enter its original <b>Art width</b> in pixels.</td></tr>
     <tr><td>Spiral and Radial Cloner</td><td class="wrap">Arrange copies in a sunflower pattern, spiral or rings. Use <b>Cycle frames</b> to alternate drawings from a graphic symbol.</td></tr>
     <tr><td>Spatial Field</td><td class="wrap">Place this after a cloner in the behavior list. Choose a named instance as the <b>Center</b> and move it across the copies. Adjust <b>Reach</b> and <b>Soft edge</b> to control which copies lift, turn or grow.</td></tr>
-    <tr><td>Flow Layout</td><td class="wrap">Enter comma-separated <b>Item widths</b> in pixels. Copies wrap into rows as you change <b>Available width</b>. Turn on <b>Use consecutive drawings</b> to show a different graphic frame for each item.</td></tr>
-    <tr><td>Data Bars</td><td class="wrap">Put the pivot at the bottom of a bar and enter <code>12, 30, -8, 20</code> in <b>Values</b>. In Columns mode, negative values extend below the baseline. Animate <b>Reveal</b> from 0% to 100% to draw the chart.</td></tr>
+    <tr><td>Flow Layout</td><td class="wrap">Put each item on its own frame of a graphic and leave <b>Item widths</b> empty: each drawing takes the width it has, and frames with nothing on them are skipped. The copies wrap into rows as you change <b>Available width</b>. To set the widths yourself, enter them in pixels, separated by commas. <b>Use consecutive drawings</b> then shows a different frame for each.</td></tr>
+    <tr><td>Data Bars</td><td class="wrap">Put the pivot at the bottom of a bar and enter <code>12, 30, -8, 20</code> in <b>Values</b>. In Columns mode, negative values extend below the baseline. Animate <b>Reveal</b> from 0% to 100% to draw the chart. For stacks, lines, pies and labels, use the <a href="#charts">Chart</a> shape operator.</td></tr>
     <tr><td>Beat Pulse</td><td class="wrap">Scale or turn an instance when a frequency band rises sharply. Try Bass for a kick drum. Lower <b>Rise threshold</b> if beats are missed, or increase <b>Release</b> for a slower return.</td></tr>
     <tr><td>Wiggle</td><td class="wrap">Shakes the instance about at random, smoothly: its place, turn and size, as many times a second as you choose.</td></tr>
     <tr><td>Oscillate</td><td class="wrap">Swings it back and forth evenly: up and down, side to side, turning, growing or fading.</td></tr>
@@ -230,6 +230,7 @@
     <tr><td>Twist</td><td class="wrap">Turns the shape about a middle point, more near the middle than at the edge, curling straight sides into a swirl. Key the Angle for a whirlpool.</td></tr>
     <tr><td>Merge Paths</td><td class="wrap">Combines the shape's outlines into one: added, the later ones cut out of the first, only where they overlap, or only where they do not (Exclude). Most useful after Repeater or Offset Path, whose copies overlap.</td></tr>
     <tr><td>Repeater</td><td class="wrap">Draws the shape again and again, each copy moved, turned and scaled from the one before: a trail, a spiral, a stack of rings.</td></tr>
+    <tr><td>Chart</td><td class="wrap">Draws numbers as columns, rows, lines, areas or a pie in the shape's place. See <a href="#charts">Charts</a>.</td></tr>
   </tbody>
 </table>
 
@@ -250,6 +251,47 @@
 
 <p>Operators keep the shape's fill and stroke as they are. Clicking on the stage finds the shape by its outline as drawn.</p>
 
+<h2 id="charts">Charts</h2>
+
+<ol>
+  <li>Draw a rectangle where the chart goes. The chart fills its box, so resize the rectangle to resize the chart.</li>
+  <li>Select it and choose <b>Add Operator &rsaquo; Chart</b> in the Behaviors panel.</li>
+  <li>Type numbers in <b>Values</b>, with commas between them. For more than one series, put a semicolon between them: <code>12, 30, 22; 20, 10, 25</code>. Or click <b>Data</b> to take them from a <a href="#data-tables">data table</a>.</li>
+  <li>Name the values and the series in <b>Names of values</b> and <b>Names of series</b>. The series names make a legend.</li>
+  <li>Key <b>Reveal</b> from 0 to 100 to draw the chart on. <b>One after another</b> sets how much each value waits for the one before.</li>
+</ol>
+
+<figure>
+  <img src="assets/shots/mg-charts.webp" alt="Nine charts: columns, stacked columns, rows, stacked rows, lines, areas, stacked areas, a pie and a donut, with value labels, names, grid lines and legends" width="900" height="600">
+  <figcaption>The nine kinds of chart. Pick one in <b>Chart</b>; the other settings stay as they are.</figcaption>
+</figure>
+
+<ul>
+  <li><b>Labels</b> shows each value or its percent. Labels that would run into each other are left out. Choose the number style, decimal places, prefix and suffix as for <a href="text.html#number-counter">Number Counter</a>.</li>
+  <li>To turn one set of numbers into another, enter the second set in <b>Change to values</b> and key <b>Change</b> from 0 to 100.</li>
+  <li><b>Maximum</b> fixes the top of the scale, so two charts can be compared or an axis stays still as the numbers change. 0 fits the scale to the values.</li>
+  <li>For a gap in a line or a missing column, type <code>nan</code> in place of the number.</li>
+</ul>
+
+<h2 id="data-tables">Data tables</h2>
+
+<p>A data table is a small spreadsheet kept in the document. Settings can show its columns and cells, so you update a chart, a counter and a caption by changing the numbers in one place.</p>
+
+<ol>
+  <li>Choose <span class="menu-path">Modify &rsaquo; Motion Graphics &rsaquo; Data Tables...</span>. Click <b>Import CSV...</b> to bring in a file saved from a spreadsheet, or <b>New...</b> to type a table. The first row names the columns.</li>
+  <li>In the Behaviors panel, click <b>Data</b> beside a text setting such as a chart's Values or Source Text's Text, or <b>Link</b> beside a number, and choose <b>From a Data Table...</b>.</li>
+  <li>Pick the table and one or more columns. Several columns make several series.</li>
+  <li>Choose whether to take every row, the names of the columns or one row. <b>Gives</b> shows the result.</li>
+</ol>
+
+<figure class="narrow">
+  <img src="assets/shots/data-tables.webp" alt="The Data Tables dialog with a table named Sales: a first row of names, Quarter, North and South, and four rows of numbers under it" width="720" height="480">
+</figure>
+
+<p>A setting taken from a table can't be typed over. To change it by hand again, choose <b>Let Go of the Table</b> from the same button.</p>
+
+<p>With <b>Follow the file</b> on, Phoenix reads the CSV again whenever you save it, and when you open the document. The refresh is a step you can undo. The document keeps the last rows it read, so it opens, plays and exports without the file. The web version of Phoenix can import a CSV but can't follow it.</p>
+
 <h2 id="text">Letter animators</h2>
 
 <p>Select just the text field and open <span class="menu-path">Window &rsaquo; Behaviors</span>. Click <b>Add Animator</b> to animate individual letters while keeping the words editable. Animators that play automatically start when the text first appears in the span.</p>
@@ -264,8 +306,8 @@
     <tr><td>Scramble</td><td class="wrap">Letters flicker through random letters, digits or symbols until each settles on its own, left to right.</td></tr>
     <tr><td>Flip In</td><td class="wrap">Each letter turns in from edge-on, in depth, a little after the one before: tipped over its level line, or swung round like a door.</td></tr>
     <tr><td>Blur In</td><td class="wrap">Each letter comes into focus and fades up, a little after the one before.</td></tr>
-    <tr><td>Number Counter</td><td class="wrap">Animate <b>Value</b> to count up or down. Choose up to six decimal places and add a prefix or suffix. See <a href="text.html#number-counter">Animate a percentage</a>.</td></tr>
-    <tr><td>Source Text</td><td class="wrap">Changes the words the field shows: key <b>Text</b> to other words at other frames, for a countdown, a changing caption or a list. The letter animators after it work on the new words.</td></tr>
+    <tr><td>Number Counter</td><td class="wrap">Animate <b>Value</b> to count up or down. Choose a style (1234, 1,234, 1.2K or 20:34), up to six decimal places, and a prefix or suffix. See <a href="text.html#number-counter">Animate a percentage</a>.</td></tr>
+    <tr><td>Source Text</td><td class="wrap">Changes the words the field shows: key <b>Text</b> to other words at other frames, for a countdown, a changing caption or a list. Clear Text at a key to show nothing until the next one. The letter animators after it work on the new words.</td></tr>
     <tr><td>Text on a Path</td><td class="wrap">Place the text layer under a <a href="masks-guides.html#motion-guides">motion guide</a> and draw a line on the guide layer. If there's no line to follow, check the message in the Behaviors panel. Animate <b>First margin</b> to move the letters along the line. With the Selection tool, click the letters where they show, then drag them or press the arrow keys to slide the text along the line. This changes First margin, and sets a key on the current frame if it's animated. <b>Above the line</b> changes their distance from it. Turn on <b>Wrap round</b> to bring letters back to the start when they pass the end. The text follows the line even as a shape tween bends it. See <a href="tutorial-dashes-and-text-path.html">Dashes and text on a path</a>.</td></tr>
     <tr><td>Wiggly</td><td class="wrap">Shakes each letter about on its own, smoothly at random: moving, turning, growing and fading as much as you set. <b>Together</b> makes them move more alike, up to all as one.</td></tr>
     <tr><td>Wave</td><td class="wrap">A wave runs through the letters, lifting and tilting them, for as long as the text shows.</td></tr>
@@ -471,6 +513,7 @@
     <tr><td><code>spectrum(frame)</code></td><td class="wrap">The scene's sound on this frame as 32 bands from low notes to high, each from 0 to 1.</td></tr>
     <tr><td><code>waveform(frame)</code></td><td class="wrap">The scene's sound's wave over this frame as 64 points, each from -1 to 1.</td></tr>
     <tr><td><code>control(holder, name)</code></td><td class="wrap">A control on the instance named <code>holder</code> (see <a href="#controls">Controls on a null</a>): a number, <code>{x, y}</code>, <code>"#RRGGBB"</code>, or <code>true</code> or <code>false</code>; <code>null</code> when there is none.</td></tr>
+    <tr><td><code>drawings</code>, <code>drawing(n)</code></td><td class="wrap">How many frames the symbol has, and how far what is on frame <code>n</code> (from 0) reaches from its transformation point, as <code>{left, right}</code> in the symbol's own pixels. <code>null</code> when the frame is empty.</td></tr>
     <tr><td><code>current</code></td><td class="wrap">What the behaviors above it have done so far to this copy.</td></tr>
     <tr><td><code>copy</code>, <code>copies</code></td><td class="wrap">Which copy this is, from 0, and how many there are, after the behaviors above it made them.</td></tr>
   </tbody>
