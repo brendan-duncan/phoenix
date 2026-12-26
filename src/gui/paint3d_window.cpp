@@ -284,9 +284,13 @@ void Paint3DWindow::setLayout3D(Layout layout)
     item("paint3DUnshare", "Give Its Own Paint", Qt::Key_U, [this] { _layout3D.unshare(); });
     item("paint3DSharePaint", "Share Paint of the Last Picked", QKeySequence(Qt::SHIFT | Qt::Key_U), [this] { _layout3D.share(); });
     _sharePaint = _needPicked.back();
-    item("paint3DHide", "Hide", Qt::Key_H, [this] { _layout3D.hide(); });
-    item("paint3DLock", "Lock", Qt::Key_L, [this] { _layout3D.lock(true); });
-    item("paint3DUnlockAll", "Unlock All", QKeySequence(Qt::SHIFT | Qt::Key_L), [this] { _layout3D.lock(false); }, false);
+    item("paint3DRename", "Rename", Qt::Key_F2, [this] { _models->edit(_canvas->picked().back()); });
+    item("paint3DHide", "Hide", Qt::Key_H, [this] {
+        _layout3D.show(std::vector<size_t>(_canvas->picked()), false);
+        _canvas->setPicked({});
+    });
+    item("paint3DLock", "Lock", Qt::Key_L, [this] { _layout3D.lock(std::vector<size_t>(_canvas->picked()), true); });
+    item("paint3DUnlockAll", "Unlock All", QKeySequence(Qt::SHIFT | Qt::Key_L), [this] { _layout3D.unlockAll(); }, false);
     menu->addSeparator();
     item("paint3DSelectAll", "Select All", QKeySequence::SelectAll, [this] { _canvas->pickAll(); }, false);
     item("paint3DSelectNone", "Select None", Qt::Key_Escape, [this] {
@@ -294,6 +298,25 @@ void Paint3DWindow::setLayout3D(Layout layout)
     }, false);
     menu->addSeparator();
     item("paint3DDelete", "Delete", Qt::Key_Delete, [this] { _layout3D.remove(); });
+    menu->addSeparator();
+    _models = new Paint3DModels(_canvas, _layout3D.signs, this);
+    addDockWidget(Qt::RightDockWidgetArea, _models);
+    resizeDocks({_models}, {210}, Qt::Horizontal);
+    _models->picked = [this](std::vector<size_t> items) {
+        _canvas->end();
+        // Picked first: the list goes by the canvas whenever that changes.
+        _canvas->setPicked(std::move(items));
+        setTool(Paint3DCanvas::Tool::Place);
+    };
+    _models->renamed = [this](size_t which, const std::string& name) { _layout3D.rename(which, name); };
+    _models->shown = [this](const std::vector<size_t>& items, bool on) { _layout3D.show(items, on); };
+    _models->locked = [this](const std::vector<size_t>& items, bool on) { _layout3D.lock(items, on); };
+    QAction* list = _models->toggleViewAction();
+    list->setObjectName("paint3DShowModels");
+    list->setText("List of Models");
+    list->setShortcut(QKeySequence(Qt::SHIFT | Qt::Key_M));
+    menu->addAction(list);
+    addAction(list);
     more->setMenu(menu);
     widget(more);
 
@@ -388,8 +411,15 @@ void Paint3DWindow::refresh()
     swatch.fill(QColor::fromRgbF(c.r, c.g, c.b));
     _color->setIcon(swatch);
     _color->setIconSize(swatch.size());
+    refreshModels();
     if (refreshed)
         refreshed();
+}
+
+void Paint3DWindow::refreshModels()
+{
+    if (_models)
+        _models->refresh();
 }
 
 QSlider* Paint3DWindow::slider(const QString& name, const QString& tip, int least, int most, int value,

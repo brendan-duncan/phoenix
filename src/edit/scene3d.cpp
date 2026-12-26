@@ -432,8 +432,12 @@ std::shared_ptr<painted3d::Model> asRead(const painted3d::Model& model, std::str
 LazyBytes modelBytes(const std::shared_ptr<const painted3d::Model>& held)
 {
     // From what never changes in it, as a save may be going on beside this.
-    return LazyBytes::generated([held] {
-        const std::string bytes = painted3d::encodeModel(*held);
+    // The names of its items do.
+    std::vector<std::string> names;
+    for (const painted3d::Item& item : held->items)
+        names.push_back(item.name);
+    return LazyBytes::generated([held, names = std::move(names)] {
+        const std::string bytes = painted3d::encodeModel(*held, &names);
         return std::vector<uint8_t>(bytes.begin(), bytes.end());
     });
 }
@@ -2052,6 +2056,29 @@ void ArrangeSceneCommand::undo()
 {
     _scene->painting.undo();
     take(*_document, *_scene, _before);
+}
+
+RenameModelCommand::RenameModelCommand(Document* document, ScenePtr scene, size_t item, std::string to)
+    : _document(document)
+    , _scene(std::move(scene))
+    , _item(item)
+    , _other(std::move(to))
+{}
+
+void RenameModelCommand::swap()
+{
+    std::swap(_scene->model->items[_item].name, _other);
+    if (auto* file = fileOf(*_document, "bin/" + _scene->name + kModelEnd))
+        file->second = modelBytes(_scene->model);
+}
+
+bool renameModel(CommandStack& commands, Document& document, const ScenePtr& scene, size_t item, const std::string& name)
+{
+    const std::vector<painted3d::Item>& items = scene->model->items;
+    if (item >= items.size() || !painted3d::present(items[item]) || name.empty() || items[item].name == name)
+        return false;
+    commands.push(CommandPtr(new RenameModelCommand(&document, scene, item, name)));
+    return true;
 }
 
 AddModelCommand::AddModelCommand(Document* document, ScenePtr scene, std::shared_ptr<painted3d::Model> model)

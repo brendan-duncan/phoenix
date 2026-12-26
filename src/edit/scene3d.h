@@ -325,6 +325,28 @@ private:
     std::shared_ptr<painted3d::Model> _after;
 };
 
+/// Gives an item another name. That is all that changes in the model, so it
+/// is done where the model is, and nothing drawn of it has to be made again.
+class RenameModelCommand : public Command
+{
+public:
+    RenameModelCommand(Document* document, ScenePtr scene, size_t item, std::string to);
+    void redo() override { swap(); }
+    void undo() override { swap(); }
+    std::string name() const override { return "Rename 3D Model"; }
+
+private:
+    void swap();
+
+    Document* _document;
+    ScenePtr _scene;
+    size_t _item;
+    /// The one it doesn't have.
+    std::string _other;
+};
+/// False when it is called that already, or \a name is empty.
+bool renameModel(CommandStack& commands, Document& document, const ScenePtr& scene, size_t item, const std::string& name);
+
 /// The layers of \a document that show \a scene.
 std::vector<Layer*> layersOf(const Document& document, const Scene& scene);
 /// The middle of an item's foot, among its own points.

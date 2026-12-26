@@ -112,7 +112,7 @@
 <p>Press <strong>Place</strong> (<kbd>M</kbd>) in the Paint window to arrange the models. The bar changes to the tools below, and a model's paint goes along with everything you do to it.</p>
 
 <figure>
-  <img src="assets/shots/paint3d-forest.webp" alt="The Paint window with a small wood of painted fir trees; one tree is picked, with a box around it and red, green and blue arrows at its foot" width="1280" height="800" loading="lazy">
+  <img src="assets/shots/paint3d-forest.webp" alt="The Paint window with a small wood of painted fir trees; one tree is picked, with a box around it and red, green and blue arrows at its foot, and a list of the models on the right" width="1400" height="800" loading="lazy">
   <figcaption>One tree made of a cylinder and a cone, painted once and stamped across the ground.</figcaption>
 </figure>
 
@@ -135,6 +135,19 @@
 
 <p>The arrow keys move what is picked by one step, and <kbd>Page Up</kbd> and <kbd>Page Down</kbd> raise and lower it. <kbd>F</kbd> looks at it.</p>
 
+<h3 id="models-list">The list of models</h3>
+
+<p>The <strong>Models</strong> list beside the picture shows every model in the scene by name. Click a name to pick that model, which is the easy way to reach one behind others. <kbd>Shift</kbd>-click picks all the rows between, and <kbd>Ctrl</kbd>-click adds or removes one. Models you pick in the picture are marked in the list too.</p>
+
+<ul>
+  <li><strong>Rename:</strong> double-click a name, or pick the model and press <kbd>F2</kbd>. New copies are named after the model they are made from.</li>
+  <li><strong>Hide:</strong> click the eye. A red cross marks a hidden model; click that to show it again. On a model with keyframes, this sets a keyframe on the current frame.</li>
+  <li><strong>Lock:</strong> click the dot beside the eye. A padlock means the model can't be picked, in the picture or in the list, until you click the padlock.</li>
+  <li><strong>Find:</strong> type part of a name in the box at the top to list only the models that match.</li>
+</ul>
+
+<p>The eye and the lock on a picked model change all the models you have picked. To close the list or bring it back, press <kbd>Shift</kbd>+<kbd>M</kbd>, or choose <span class="menu-path">Arrange &rsaquo; List of Models</span> while Place is on.</p>
+
 <h3 id="copies">From one tree to a forest</h3>
 
 <ol>
@@ -154,10 +167,11 @@
 <h3 id="arrange-menu">The Arrange menu</h3>
 
 <dl class="defs">
+  <dt>Rename (<kbd>F2</kbd>)</dt><dd>Gives the model you picked last another name.</dd>
   <dt>Drop onto What Is Below (<kbd>End</kbd>)</dt><dd>Sets each model down on what is under it, or lifts it out of the ground.</dd>
   <dt>Join into One, Separate into Objects</dt><dd>Separate makes a model of each object in a file, so you can take a single tree out of a whole scene you brought in. Models that are animated or have keyframes can't be joined or separated.</dd>
-  <dt>Lock (<kbd>L</kbd>)</dt><dd>Clicks pass a locked model by. Lock the ground, so that you don't drag it along. <kbd>Shift</kbd>+<kbd>L</kbd> unlocks everything.</dd>
-  <dt>Hide (<kbd>H</kbd>)</dt><dd>Leaves the models and their paint out of the picture. Turn <strong>Shown</strong> on again on the Frame tab.</dd>
+  <dt>Lock (<kbd>L</kbd>)</dt><dd>Clicks pass a locked model by. Lock the ground, so that you don't drag it along. Click the padlock in the <a href="#models-list">list of models</a> to unlock it. <kbd>Shift</kbd>+<kbd>L</kbd> unlocks everything.</dd>
+  <dt>Hide (<kbd>H</kbd>)</dt><dd>Leaves the models and their paint out of the picture. Click the red cross in the <a href="#models-list">list of models</a> to bring them back.</dd>
   <dt>Delete (<kbd>Delete</kbd>)</dt><dd>Takes the models out of the scene for good, with their paint. 2D layers pinned to them stay where they were.</dd>
 </dl>
 

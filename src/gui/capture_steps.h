@@ -22,6 +22,8 @@ namespace commands {
 ///                                  the button stays down until release
 ///   release                        lets go of a held stroke
 ///   key <keys>                     "F", "Delete", "Ctrl+E", to the stage
+///   key widget:<name> <keys>       as typed in that window, shortcuts and all;
+///                                  text=<text> types the text
 ///                                  (or to a pop-up, when one is open)
 ///   hover widget:<name>@x,y        the pointer over that point of the
 ///                                  widget, no button down

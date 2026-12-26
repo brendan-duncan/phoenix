@@ -86,6 +86,7 @@ public:
     void pickAll();
     /// Those that can't be picked in the window.
     void setLocked(std::vector<size_t> items);
+    const std::vector<size_t>& locked() const { return _locked; }
     /// Where one stands, and the box around those given.
     const painted3d::Pose& pose() const { return _pose; }
     painted3d::Bounds boundsOf(const std::vector<size_t>& items) const;

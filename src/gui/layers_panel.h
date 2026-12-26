@@ -28,6 +28,14 @@ struct LayerRow
     bool selected = false;
 };
 
+/// The signs for shown, hidden, locked and not, in the theme's color.
+namespace layericons {
+QIcon visible();
+QIcon hidden();
+QIcon locked();
+QIcon unlocked();
+}
+
 /// The layer list beside the timeline: a header
 /// whose eye, padlock and outline square toggle every layer at once, a row
 /// per layer with a pencil on the current one and the same three toggles,

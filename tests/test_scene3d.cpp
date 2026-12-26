@@ -1746,6 +1746,55 @@ TEST(scene3d_models_are_joined_and_parted_as_they_look)
     CHECK(!scene3d::canRegroup(*made.document, *made.scene, 1) && scene3d::join(made.stack, *made.document, made.scene, {0, 1}).empty());
 }
 
+TEST(scene3d_a_model_gets_another_name)
+{
+    Made made;
+    made.paint(90.0);
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {9.0, 0.0, 0.0}}}, "Copy", true);
+    const std::string before = kept(made);
+    const std::string was = made.scene->model->items[1].name;
+    const std::shared_ptr<Model> model = made.scene->model;
+    const uint64_t revision = made.scene->revision();
+    // What was asked for before keeps the name it had then.
+    const auto file = [&] {
+        for (const auto& [name, bytes] : made.document->extraFiles)
+            if (name.ends_with(".model"))
+                return bytes;
+        return fla::LazyBytes();
+    };
+    const auto nameIn = [&](const fla::LazyBytes& bytes) {
+        Model read;
+        std::string error;
+        const std::vector<uint8_t>& all = bytes.get();
+        CHECK(decodeModel({reinterpret_cast<const char*>(all.data()), all.size()}, read, error));
+        return read.items.size() > 1 ? read.items[1].name : std::string();
+    };
+    const fla::LazyBytes saving = file();
+    CHECK(!scene3d::renameModel(made.stack, *made.document, made.scene, 1, ""));
+    CHECK(!scene3d::renameModel(made.stack, *made.document, made.scene, 1, was));
+    CHECK(!scene3d::renameModel(made.stack, *made.document, made.scene, 7, "none"));
+    CHECK(scene3d::renameModel(made.stack, *made.document, made.scene, 1, "old mill"));
+    // Nothing of it is made again.
+    CHECK(made.scene->model == model && made.scene->revision() == revision && model->items[1].name == "old mill");
+    CHECK(model->items[0].name != "old mill" && kept(made) != before);
+    CHECK(nameIn(saving) == was && nameIn(file()) == "old mill");
+    const std::string after = kept(made);
+    // It goes along when the scene is laid out some more, and back.
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{1, {0.0, 0.0, 9.0}}});
+    CHECK(made.scene->model->items[1].name == "old mill" && made.scene->model->items[2].name == "old mill 2");
+    CHECK(scene3d::renameModel(made.stack, *made.document, made.scene, 1, "new mill"));
+    made.stack.undo();
+    made.stack.undo();
+    CHECK(kept(made) == after);
+    made.stack.undo();
+    CHECK(kept(made) == before && made.scene->model->items[1].name == was);
+    made.stack.redo();
+    CHECK(kept(made) == after);
+    made.stack.redo();
+    made.stack.redo();
+    CHECK(made.scene->model->items[1].name == "new mill");
+}
+
 TEST(scene3d_locks_go_with_their_model)
 {
     Made made;

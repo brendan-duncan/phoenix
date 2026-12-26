@@ -1,4 +1,5 @@
 #include "main_window.h"
+#include "layers_panel.h"
 
 #include "file_pick.h"
 #include "modal.h"
@@ -330,30 +331,35 @@ void MainWindow::delete3DModels()
     _paint3D->refresh();
 }
 
-void MainWindow::hide3DModels()
+void MainWindow::show3DModels(const std::vector<size_t>& items, bool on)
 {
     if (!laidOut3DScene())
         return;
     fla::scene3d::Placements to;
-    for (const size_t item : _paint3D->canvas()->picked())
+    for (const size_t item : items)
     {
+        if (item >= _paint3D->canvas()->pose().size() || _paint3D->canvas()->pose()[item].place.shown == on)
+            continue;
         to.emplace_back(item, _paint3D->canvas()->pose()[item].place);
-        to.back().second.shown = false;
+        to.back().second.shown = on;
     }
+    if (to.empty())
+        return;
     _paint3D->canvas()->placed(to);
-    _paint3D->canvas()->setPicked({});
-    _paint3D->statusBar()->showMessage("Hidden with the paint on it. Shown, on the Frame tab, brings it back.", 6000);
+    _paint3D->refresh();
+    if (!on)
+        _paint3D->statusBar()->showMessage("Hidden with the paint on it. The eye in the list of models brings it back.", 6000);
 }
 
-void MainWindow::lock3DModels(bool on)
+void MainWindow::lock3DModels(const std::vector<size_t>& items, bool on)
 {
     const fla::scene3d::ScenePtr scene = laidOut3DScene();
     if (!scene)
         return;
     fla::scene3d::Attributes after = _paint3DLayer->extraAttributes;
-    for (size_t i = 0; i < scene->model->items.size(); ++i)
-        if (!on || std::count(_paint3D->canvas()->picked().begin(), _paint3D->canvas()->picked().end(), i))
-            fla::scene3d::setModelLocked(after, i, on);
+    for (const size_t item : items)
+        if (item < scene->model->items.size())
+            fla::scene3d::setModelLocked(after, item, on);
     if (after == _paint3DLayer->extraAttributes)
         return;
     fla::CommandStack& stack = _editContext.commandStack();
@@ -361,8 +367,21 @@ void MainWindow::lock3DModels(bool on)
         _paint3DLayer->extraAttributes, _paint3DLayer->extraAttributes, after, on ? "Lock 3D Models" : "Unlock 3D Models")));
     stack.breakMergeChain();
     pose3DPainting();
-    _paint3D->canvas()->setPicked({});
-    _paint3D->statusBar()->showMessage(on ? "Locked: clicks pass it by. Shift+L unlocks all." : "Every model can be picked again.", 4000);
+    // Those locked are let go of, and nothing else is.
+    std::vector<size_t> picked = _paint3D->canvas()->picked();
+    std::erase_if(picked, [&](size_t item) { return fla::scene3d::modelLocked(*_paint3DLayer, item); });
+    _paint3D->canvas()->setPicked(std::move(picked));
+    _paint3D->statusBar()->showMessage(on ? "Locked: clicks pass it by. The padlock in the list of models, or Shift+L for all, unlocks it."
+                                          : items.size() == 1 ? "It can be picked again." : "They can be picked again.", 4000);
+}
+
+void MainWindow::rename3DModel(size_t item, const std::string& name)
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene || !fla::scene3d::renameModel(_editContext.commandStack(), *_flaDocument->document, scene, item, name))
+        return;
+    after3DPlacing(item);
+    _paint3D->refresh();
 }
 
 bool MainWindow::import3DModel(const QString& path, QString& error)
@@ -448,6 +467,7 @@ void MainWindow::pose3DPainting()
         ways.push_back(std::move(way));
     }
     _paint3D->canvas()->setWays(std::move(ways));
+    _paint3D->refreshModels();
 }
 
 void MainWindow::after3DPlacing(size_t item)
@@ -646,8 +666,14 @@ void MainWindow::paint3DScene()
                 add3DModel();
             }, [this] { duplicate3DModels(); },
             [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { unshare3DPaint(); }, [this] { share3DPaint(); },
-            [this] { delete3DModels(); }, [this] { hide3DModels(); },
-            [this](bool on) { lock3DModels(on); }});
+            [this] { delete3DModels(); }, [this](const std::vector<size_t>& items, bool on) { show3DModels(items, on); },
+            [this](const std::vector<size_t>& items, bool on) { lock3DModels(items, on); },
+            [this] {
+                std::vector<size_t> all = _paint3D->canvas()->locked();
+                lock3DModels(all, false);
+            },
+            [this](size_t item, const std::string& name) { rename3DModel(item, name); },
+            [] { return Paint3DModels::Signs{layericons::visible(), layericons::hidden(), layericons::locked(), layericons::unlocked()}; }});
         QAction* keyModel = window->act("Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
             "Give the models picked a keyframe where they are on this frame. From then on, placing them on another frame moves them there over time",
             [this] { key3DModelHere(); });

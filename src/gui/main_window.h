@@ -465,8 +465,9 @@ private slots:
     void unshare3DPaint();
     void share3DPaint();
     void delete3DModels();
-    void hide3DModels();
-    void lock3DModels(bool on);
+    void show3DModels(const std::vector<size_t>& items, bool on);
+    void lock3DModels(const std::vector<size_t>& items, bool on);
+    void rename3DModel(size_t item, const std::string& name);
     /// The current layer when it shows a 3D scene, or null.
     fla::Layer* currentScene3DLayer() const;
     /// The painting window's view from the camera, and the camera from it.

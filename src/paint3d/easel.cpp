@@ -735,7 +735,7 @@ bool decodePainting(std::string_view bytes, const Model& model, std::vector<Surf
     return true;
 }
 
-std::string encodeModel(const Model& model)
+std::string encodeModel(const Model& model, const std::vector<std::string>* names)
 {
     // Of a copy that shares its paint, only which it is like: the rest is all
     // there is, in one run, or else what each of the others has.
@@ -816,7 +816,9 @@ std::string encodeModel(const Model& model)
     put(out, static_cast<uint32_t>(model.items.size()));
     for (const Item& item : model.items)
     {
-        name(item.name);
+        // Not a look at the model's when others are given: it may be
+        // getting a new one just now.
+        name(names ? names->at(static_cast<size_t>(&item - model.items.data())) : item.name);
         const bool whole = item.like < 0;
         for (const uint32_t v : {nextPart, whole ? item.partCount : 0, nextPoint, whole ? item.positionCount : 0})
             put(out, v);

@@ -42,7 +42,7 @@ What it showed:
 - [x] Have the graphics card draw copies from one set of dabs, leave out those out of view, and draw many in several rounds.
 - [ ] Do the same for copies of animated models, which still have a set of dabs each there.
 - [x] Have copies that were given paint of their own share again.
-- [ ] Rename models, and list them beside the Paint window.
+- [x] Rename models, and list them beside the Paint window.
 - [ ] Lean stamped copies with the slope, and scatter them over an area by density.
 - [ ] Snap a model to the edges and corners of others.
 - [x] Key where a model stands over time, and have it face the way it goes.

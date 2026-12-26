@@ -731,6 +731,26 @@ QToolButton* smallButton(QWidget* parent, const QIcon& icon, const QString& tip)
 
 } // namespace
 
+QIcon layericons::visible()
+{
+    return glyph(drawEye);
+}
+
+QIcon layericons::hidden()
+{
+    return glyph(drawHiddenCross);
+}
+
+QIcon layericons::locked()
+{
+    return glyph(drawPadlock);
+}
+
+QIcon layericons::unlocked()
+{
+    return glyph(drawUnlockedDot);
+}
+
 LayersPanel::LayersPanel(QWidget *parent)
     : QWidget(parent)
     , _flaDocument(nullptr)

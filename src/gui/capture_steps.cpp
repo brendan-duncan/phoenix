@@ -59,6 +59,10 @@
 
 #include <cstdio>
 
+// Qt's own way in for tests: the keys go to the shortcuts first.
+Q_GUI_EXPORT bool qt_sendShortcutOverrideEvent(QObject* o, ulong timestamp, int k, Qt::KeyboardModifiers mods,
+    const QString& text = QString(), bool autorep = false, ushort count = 1);
+
 namespace commands {
 
 namespace {
@@ -460,6 +464,43 @@ bool runCaptureSteps(MainWindow& window, const QString& path, QString& error)
             held = false;
             mouse(recording, view, QEvent::MouseButtonRelease, view->mapToWidget(heldAt), Qt::LeftButton, Qt::NoButton, {});
             pump(60);
+        }
+        else if (step == "key" && first.startsWith("widget:"))
+        {
+            // Pressed in a window as on a keyboard, so that its shortcuts
+            // and the field with the focus get it: a key, or text="...".
+            QWidget* widget = window.findChild<QWidget*>(first.mid(7));
+            if (!widget || words.size() < 3)
+                return fail("expected key widget:<name> <keys>");
+            widget->window()->activateWindow();
+            if (widget->focusPolicy() != Qt::NoFocus)
+                widget->setFocus();
+            pump(20);
+            const auto send = [&](int code, Qt::KeyboardModifiers held, const QString& text) {
+                QWidget* to = openPopup() ? openPopup() : widget->window()->focusWidget() ? widget->window()->focusWidget() : widget;
+                if (!qt_sendShortcutOverrideEvent(to, 0, code, held, text))
+                {
+                    QKeyEvent press(QEvent::KeyPress, code, held, text);
+                    QKeyEvent release(QEvent::KeyRelease, code, held);
+                    QApplication::sendEvent(to, &press);
+                    QApplication::sendEvent(to, &release);
+                }
+                pump(40);
+            };
+            const QString rest = words.mid(2).join(' ');
+            if (rest.startsWith("text="))
+                for (const QChar letter : rest.mid(5))
+                    send(letter.toUpper().unicode(), letter.isUpper() ? Qt::ShiftModifier : Qt::NoModifier, letter);
+            else
+            {
+                const QKeySequence keys = QKeySequence::fromString(rest);
+                if (keys.isEmpty())
+                    return fail("which key?");
+                const int code = keys[0].key();
+                const Qt::KeyboardModifiers held = keys[0].keyboardModifiers();
+                const bool letter = code > Qt::Key_Space && code < 0x7f && !(held & (Qt::ControlModifier | Qt::AltModifier));
+                send(code, held, letter ? (held & Qt::ShiftModifier ? QString(QChar(code)) : QString(QChar(code)).toLower()) : QString());
+            }
         }
         else if (step == "key")
         {

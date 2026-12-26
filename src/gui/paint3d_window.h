@@ -1,6 +1,7 @@
 #pragma once
 
 #include "paint3d_canvas.h"
+#include "paint3d_models.h"
 
 #include <QMainWindow>
 
@@ -43,9 +44,12 @@ public:
         /// Has them share the paint of the one picked last.
         std::function<void()> share;
         std::function<void()> remove;
-        std::function<void()> hide;
-        /// Locks them, or with false unlocks all there are.
-        std::function<void(bool on)> lock;
+        /// These are done to the models given.
+        std::function<void(const std::vector<size_t>& items, bool on)> show;
+        std::function<void(const std::vector<size_t>& items, bool on)> lock;
+        std::function<void()> unlockAll;
+        std::function<void(size_t item, const std::string& name)> rename;
+        std::function<Paint3DModels::Signs()> signs;
     };
     void setLayout3D(Layout layout);
     /// Sets the grid's step to suit the scene.
@@ -68,6 +72,8 @@ public:
     void whilePlacing(QAction* action);
     /// Brings the bar in line with the canvas and the history.
     void refresh();
+    /// Brings the list of models in line with how they stand.
+    void refreshModels();
 
 private:
     QSlider* slider(const QString& name, const QString& tip, int least, int most, int value, const std::function<void(int)>& run);
@@ -87,6 +93,7 @@ private:
     /// The brush's things on the bar, which make room for them.
     std::vector<QAction*> _brushes;
     Layout _layout3D;
+    Paint3DModels* _models = nullptr;
     QAction* _stamp = nullptr;
     QAction* _handles[3] = {};
     QAction* _spacing = nullptr;

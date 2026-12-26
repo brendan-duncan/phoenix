@@ -152,10 +152,11 @@ private:
 };
 
 /// Strokes as bytes, those rubbed out left out, and back again for the model
-/// they are on; and a model, its points as floats.
+/// they are on; and a model, its points as floats. Its items may be given
+/// other \a names than they have.
 std::string encodePainting(const std::vector<SurfaceStroke>& strokes, size_t triangles, const std::string& modelPath = {});
 bool decodePainting(std::string_view bytes, const Model& model, std::vector<SurfaceStroke>& strokes, std::string& error);
-std::string encodeModel(const Model& model);
+std::string encodeModel(const Model& model, const std::vector<std::string>* names = nullptr);
 bool decodeModel(std::string_view bytes, Model& model, std::string& error);
 
 /// Brings a model of any units to a size the brush's allowances suit: ten
