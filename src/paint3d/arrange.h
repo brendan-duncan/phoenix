@@ -92,14 +92,21 @@ struct Arranged
         uint32_t to = 0;
     };
     std::vector<Moved> moved;
+    /// The strokes, by their place in the painting, that are to go.
+    std::vector<size_t> erased;
 };
 /// \a model with \a made put after what is there and the items \a removed
 /// taken out. Those stay as items with nothing in them, so that the others
 /// keep their numbers, and the paint others shared with one goes to the
 /// first of those. The items \a apart get paint of their own, like what they
-/// shared. The model stands in its pose; \a strokes are on it.
+/// shared, or with \a like the paint of that item in place of what they had;
+/// they are then to be alike(). The model stands in its pose; \a strokes are on it.
 Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes, const std::vector<NewItem>& made,
-    const std::vector<size_t>& removed, const std::vector<size_t>& apart = {});
+    const std::vector<size_t>& removed, const std::vector<size_t>& apart = {},
+    int64_t like = -1);
+/// Whether two items are the same model, so that the paint on one lies on the
+/// other as well.
+bool alike(const Model& model, size_t one, size_t other);
 
 /// Whether there is anything in an item: it wasn't taken out.
 inline bool present(const Item& item) { return item.partCount > 0; }

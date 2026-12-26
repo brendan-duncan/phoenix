@@ -97,8 +97,9 @@ public:
     /// Another step: the model had \a gone taken out, with the paint on it,
     /// and more put after the rest, with \a added on that. The numbers in
     /// \a added are from before anything was taken out. The painting is then
-    /// to take() that model, and after an undo the one before.
-    void arrange(std::vector<SurfaceStroke> added, Gone gone);
+    /// to take() that model, and after an undo the one before. The strokes
+    /// \a erased, by their place, are rubbed out; not when things are gone.
+    void arrange(std::vector<SurfaceStroke> added, Gone gone, std::vector<size_t> erased = {});
 
     bool canUndo() const { return _done > 0; }
     bool canRedo() const { return _done < _steps.size(); }

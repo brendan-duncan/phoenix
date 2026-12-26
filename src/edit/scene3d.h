@@ -283,6 +283,9 @@ ScenePtr find(const Document& document, const std::string& name);
 /// The scene \a layer shows, or null.
 ScenePtr find(const Document& document, const Layer& layer);
 
+/// Why a scene that isn't found isn't.
+std::string whyNot(const Document& document, const std::string& name);
+
 /// Whether a file of a document's is a scene's.
 bool isSceneFile(const std::string& path);
 /// The scenes' attributes, which FLA files leave out.
@@ -350,6 +353,9 @@ struct Copy
 /// copies.
 std::vector<size_t> duplicate(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<Copy>& copies,
     const char* name = "Duplicate 3D Models", bool share = false);
+/// Has items share the paint of the last of them, in place of what they had.
+/// False when they are not all the same model, or share it already.
+bool sharePaint(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items);
 /// Gives items that share their paint a copy of it to themselves. False when
 /// none of them do.
 bool unsharePaint(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items);
@@ -380,6 +386,7 @@ private:
     std::shared_ptr<painted3d::Model> _after;
     std::vector<painted3d::SurfaceStroke> _paint;
     painted3d::Gone _gone;
+    std::vector<size_t> _erased;
     std::string _name;
     bool _made = false;
 };

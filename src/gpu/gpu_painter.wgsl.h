@@ -13,12 +13,14 @@ struct Frame {
     focal: f32, cx: f32, cy: f32, near: f32,
     width: f32, height: f32, depthScale: f32, hazeHalf: f32,
     haze: vec4f,
-    strokeCount: u32, dabCount: u32, bristleRanks: u32, occlusion: u32,
-    pictureScale: f32,
+    bristleRanks: u32, occlusion: u32, pictureScale: f32,
 }
 struct Dab {
     at: vec3f, stroke: u32,
-    normal: u32, along: u32, size: u32, lift: f32,
+    normal: u32, along: u32, size: u32,
+    // How far off the surface. Kept at rest for copies, half as fine, with
+    // the turn from the first edge, which along then is, in the other half.
+    lift: u32,
 }
 struct Stroke {
     color: vec3f, opacity: f32,
@@ -34,11 +36,31 @@ struct Seen {
     // Its depth, and once gathered how much the bristles show.
     depth: f32,
 }
+// A run of the painting's dabs and strokes, as they lie or on a copy of the
+// model they are on, and where among those drawn at one time they come.
+struct Instance {
+    x: vec4f, y: vec4f, z: vec4f,
+    dabFirst: u32, dabCount: u32, seenFirst: u32, strokeFirst: u32,
+    strokeCount: u32, strokeBase: u32, partOn: u32, copied: u32,
+}
+struct Table {
+    count: u32, dabs: u32, strokes: u32, pad: u32,
+    items: array<Instance>,
+}
 const kPi = 3.14159265;
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<storage, read> dabs: array<Dab>;
 @group(0) @binding(2) var<storage, read> strokes: array<Stroke>;
+@group(0) @binding(10) var<storage, read> table: Table;
+
+// A stroke as it is in an instance: its dabs by where they are seen.
+fn strokeOn(on: Instance, index: u32) -> Stroke {
+    var stroke = strokes[index];
+    stroke.first = stroke.first - on.dabFirst + on.seenFirst;
+    stroke.part += on.partOn;
+    return stroke;
+}
 
 fn noise(seed: u32, k: u32) -> f32 {
     var h = seed * 0x9E3779B1u + k * 0x85EBCA77u;
@@ -89,6 +111,27 @@ fn turn(y: f32, x: f32) -> f32 {
     return atan2(y, x);
 }
 
+// The instance a seen dab or a stroke of those drawn at one time is in: the
+// last that begins at it or before.
+fn instanceOfDab(i: u32) -> u32 {
+    var low = 0u;
+    var high = table.count;
+    while (high - low > 1u) {
+        let middle = (low + high) / 2u;
+        if (table.items[middle].seenFirst <= i) { low = middle; } else { high = middle; }
+    }
+    return low;
+}
+fn instanceOfStroke(i: u32) -> u32 {
+    var low = 0u;
+    var high = table.count;
+    while (high - low > 1u) {
+        let middle = (low + high) / 2u;
+        if (table.items[middle].strokeBase <= i) { low = middle; } else { high = middle; }
+    }
+    return low;
+}
+
 // The model's depths, 1 / depth, that the strokes are hidden by.
 @vertex fn depthVertex(@location(0) position: vec3f) -> @builtin(position) vec4f {
     let p = turned(position - frame.eye.xyz);
@@ -124,12 +167,37 @@ fn visible(standing: bool, size: vec2f, plane: f32, normal: vec3f, own: f32, at:
     return select(1.0, open / max(within, 1.0), within > 0.0);
 }
 
-fn projected(dab: Dab) -> Seen {
+// A dab at rest as it lies on a copy. A surface grows by how much its normal
+// does when that is turned as areas are.
+struct Lying {
+    at: vec3f, normal: vec3f, along: vec3f, size: vec2f, lift: f32,
+}
+fn lying(dab: Dab, on: Instance) -> Lying {
+    let size = unpack2x16float(dab.size);
+    let normal = unpackDirection(dab.normal);
+    let along = unpackDirection(dab.along);
+    if (on.copied == 0u) { return Lying(dab.at, normal, along, size, bitcast<f32>(dab.lift)); }
+    let a = vec3f(on.x.x, on.y.x, on.z.x);
+    let b = vec3f(on.x.y, on.y.y, on.z.y);
+    let c = vec3f(on.x.z, on.y.z, on.z.z);
+    let area = cross(b, c) * normal.x + cross(c, a) * normal.y + cross(a, b) * normal.z;
+    let grown = length(area);
+    let up = area / max(grown, 1e-30);
+    let edge = normalize(a * along.x + b * along.y + c * along.z);
+    let turned = unpack2x16snorm(dab.lift).y * kPi;
+    let stretch = min(sqrt(grown), 1e4);
+    let at = vec4f(dab.at, 1.0);
+    return Lying(vec3f(dot(on.x, at), dot(on.y, at), dot(on.z, at)), up, edge * cos(turned) + cross(up, edge) * sin(turned),
+        size * stretch, unpack2x16float(dab.lift).x * stretch);
+}
+
+fn projected(kept: Dab, on: Instance) -> Seen {
     var none: Seen;
-    let stroke = strokes[dab.stroke];
+    let stroke = strokes[kept.stroke];
     if ((stroke.traits & 512u) != 0u) { return none; }
     let standing = (stroke.traits & 256u) != 0u;
-    let size = unpack2x16float(dab.size);
+    let dab = lying(kept, on);
+    let size = dab.size;
     let ground = dab.at - frame.eye.xyz;
     let rough = turned(ground);
     let reach = max(size.x, size.y) + abs(dab.lift);
@@ -140,8 +208,8 @@ fn projected(dab: Dab) -> Seen {
     let middle = vec2f(frame.cx, frame.cy) + rough.xy * frame.focal / rough.z;
     if (any(middle + most < vec2f(0.0)) || any(middle - most > vec2f(frame.width, frame.height))) { return none; }
 
-    let normal = unpackDirection(dab.normal);
-    let along = unpackDirection(dab.along);
+    let normal = dab.normal;
+    let along = dab.along;
     let at = turned(ground + normal * dab.lift);
     var show = smoothstep(0.0, 0.6 * reach, rough.z - reach - frame.near);
     if (!standing) { show *= smoothstep(0.0, 0.14, dot(normal, -normalize(ground))); }
@@ -172,7 +240,9 @@ fn projected(dab: Dab) -> Seen {
 }
 
 @compute @workgroup_size(256) fn project(@builtin(global_invocation_id) id: vec3u) {
-    if (id.x < frame.dabCount) { seen[id.x] = projected(dabs[id.x]); }
+    if (id.x >= table.dabs) { return; }
+    let on = table.items[instanceOfDab(id.x)];
+    seen[id.x] = projected(dabs[id.x - on.seenFirst + on.dabFirst], on);
 }
 
 fn addWide(piece: vec2u) {
@@ -189,7 +259,7 @@ fn inPicture(a: Seen, b: Seen) -> bool {
 }
 
 // One run of a stroke's dabs that all show, from and up to but not with to.
-fn finish(index: u32, stroke: Stroke, begin: u32, end: u32) {
+fn finish(on: u32, stroke: Stroke, begin: u32, end: u32) {
     var shown = 0.0;
     var depth = 0.0;
     for (var i = begin; i < end; i++) {
@@ -227,27 +297,28 @@ fn finish(index: u32, stroke: Stroke, begin: u32, end: u32) {
     for (var i = begin; i < max(end - 1u, begin + 1u); i++) {
         let next = min(i + 1u, end - 1u);
         if (!inPicture(seen[i], seen[next])) { continue; }
-        let piece = vec2u(i, 0u);
+        let piece = vec2u(i, on << 4u);
         if (widest > 5.0) { addWide(piece); } else { addThin(piece); }
         if (streaks > 0.0) {
             for (var k = 0u; k < bristles; k++) {
-                if (inBristle(stroke, k, i) && inBristle(stroke, k, next)) { addThin(vec2u(i, k + 1u)); }
+                if (inBristle(stroke, k, i) && inBristle(stroke, k, next)) { addThin(vec2u(i, (on << 4u) | (k + 1u))); }
             }
         }
     }
 }
 @compute @workgroup_size(64) fn gather(@builtin(global_invocation_id) id: vec3u) {
-    if (id.x >= frame.strokeCount) { return; }
-    let stroke = strokes[id.x];
+    if (id.x >= table.strokes) { return; }
+    let on = instanceOfStroke(id.x);
+    let stroke = strokeOn(table.items[on], id.x - table.items[on].strokeBase + table.items[on].strokeFirst);
     let end = stroke.first + stroke.count;
     var begin = stroke.first;
     for (var i = stroke.first; i < end; i++) {
         if (seen[i].show <= 0.0) {
-            if (i > begin) { finish(id.x, stroke, begin, i); }
+            if (i > begin) { finish(on, stroke, begin, i); }
             begin = i + 1u;
         }
     }
-    if (end > begin) { finish(id.x, stroke, begin, end); }
+    if (end > begin) { finish(on, stroke, begin, end); }
 }
 
 // The guide, as clay in the light of a lamp by the camera. The way a face
@@ -363,19 +434,20 @@ fn hair(stroke: Stroke, i: u32, k: u32) -> Seen {
 @vertex fn pieceVertex(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u32) -> Corner {
     var out: Corner;
     out.position = vec4f(0.0, 0.0, 2.0, 1.0);
-    let piece = pieces[instance];
-    let i = piece.x;
-    let index = dabs[i].stroke;
-    let stroke = strokes[index];
+    let i = pieces[instance].x;
+    // Which bristle it is, or none for the stroke itself.
+    let part = pieces[instance].y & 15u;
+    let on = table.items[pieces[instance].y >> 4u];
+    let stroke = strokeOn(on, dabs[i - on.seenFirst + on.dabFirst].stroke);
     if (!shows(stroke, i)) { return out; }
     var a = seen[i];
     var b = a;
     var color = unpack4x8unorm(a.color);
-    if (piece.y == 0u) {
+    if (part == 0u) {
         if (shows(stroke, i + 1u)) { b = seen[i + 1u]; }
         else if (i > stroke.first && shows(stroke, i - 1u)) { return out; }
     } else {
-        let k = piece.y - 1u;
+        let k = part - 1u;
         if (a.depth <= 0.0 || !shows(stroke, i + 1u) || !inBristle(stroke, k, i) || !inBristle(stroke, k, i + 1u)) { return out; }
         let streaks = a.depth;
         a = hair(stroke, i, k);
@@ -397,7 +469,7 @@ fn hair(stroke: Stroke, i: u32, k: u32) -> Seen {
     let pa = support(a, d);
     let pb = support(b, d);
     let p = select(pb, pa, dot(pa, d) >= dot(pb, d));
-    let place = (places[stroke.part] + stroke.rank) * frame.bristleRanks + piece.y;
+    let place = (places[stroke.part] + stroke.rank) * frame.bristleRanks + part;
     out.position = vec4f(p.x / frame.cx - 1.0, 1.0 - p.y / frame.cy, f32(place + 1u) / 16777216.0, 1.0);
     out.color = color;
     return out;

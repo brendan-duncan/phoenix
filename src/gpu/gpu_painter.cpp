@@ -22,7 +22,14 @@ constexpr uint32_t kDepthScale = 2;
 /// Places in the painting for each stroke: its own and up to this many
 /// bristles.
 constexpr uint32_t kMostBristles = 15;
+/// The depth buffer tells 2^24 places in the painting apart.
+constexpr uint64_t kMostStrokes = (uint64_t(1) << 24) / (kMostBristles + 1) - 1;
 constexpr uint32_t kHidden = 512;
+/// Kept at rest, for the copies of a model.
+constexpr uint32_t kCopied = 1024;
+/// How many dabs are drawn at one time when there are more than that in view,
+/// which is what there is room for as they are seen.
+constexpr uint64_t kAtOnce = 1u << 20;
 /// Room for the pieces one frame draws.
 constexpr uint64_t kWidePieces = 1u << 20;
 constexpr uint64_t kThinPieces = 4u << 20;
@@ -37,8 +44,8 @@ struct Frame
     float focal, cx, cy, nearest;
     float width, height, depthScale, hazeHalf;
     float haze[4];
-    uint32_t strokeCount, dabCount, bristleRanks, occlusion;
-    float pictureScale, pad[3];
+    uint32_t bristleRanks, occlusion;
+    float pictureScale, pad;
 };
 struct GpuDab
 {
@@ -47,7 +54,7 @@ struct GpuDab
     uint32_t normal;
     uint32_t along;
     uint32_t size;
-    float lift;
+    uint32_t lift;
 };
 struct GpuStroke
 {
@@ -59,13 +66,19 @@ struct GpuStroke
     uint32_t rank;
     uint32_t pad[3];
 };
+struct GpuInstance
+{
+    float rows[3][4];
+    uint32_t dabFirst, dabCount, seenFirst, strokeFirst;
+    uint32_t strokeCount, strokeBase, partOn, copied;
+};
 struct Draws
 {
     uint32_t wideVertices, wide, a, b;
     uint32_t thinVertices, thin, c, d;
     uint32_t dropped;
 };
-static_assert(sizeof(Frame) == 144 && sizeof(GpuDab) == 32 && sizeof(GpuStroke) == 64 && sizeof(Draws) == 36);
+static_assert(sizeof(Frame) == 128 && sizeof(GpuDab) == 32 && sizeof(GpuStroke) == 64 && sizeof(Draws) == 36 && sizeof(GpuInstance) == 80);
 
 /// A corner of the model's as its own colors need it.
 struct LookCorner
@@ -110,6 +123,18 @@ uint32_t halfFloat(float value)
     return std::min<uint32_t>((static_cast<uint32_t>(exponent) << 10 | (bits >> 13 & 1023)) + (bits >> 12 & 1), 0x7bff);
 }
 
+/// The same with a sign, and two of them as one number.
+uint32_t signedHalf(float value)
+{
+    return halfFloat(std::fabs(value)) | (value < 0.0f ? 0x8000u : 0u);
+}
+uint32_t bitsOf(float value)
+{
+    uint32_t bits;
+    std::memcpy(&bits, &value, 4);
+    return bits;
+}
+
 double since(std::chrono::steady_clock::time_point start)
 {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -129,7 +154,6 @@ struct GpuPainter::State
 
     uint32_t dabCount = 0;
     uint32_t cornerCount = 0;
-    uint32_t orderedCount = 0;
     /// The strokes as the graphics card has them, those on copies that share
     /// their paint too, which stroke of the painting each is, and how many
     /// each part has.
@@ -142,27 +166,73 @@ struct GpuPainter::State
         size_t first = 0;
         size_t held = 0;
         bool copies = false;
+        /// The first of its runs.
+        size_t runs = 0;
     };
     std::vector<Batch> batches;
     size_t strokeCount = 0;
+    /// Strokes held one after another that are drawn together: once as they
+    /// lie, or as they are at rest for every copy of an item.
+    struct Run
+    {
+        uint32_t first = 0;
+        uint32_t count = 0;
+        uint32_t dabFirst = 0;
+        uint32_t dabCount = 0;
+        int32_t copiesOf = -1;
+        /// Where the dabs of copies are at rest, and how far they reach.
+        Bounds bounds;
+        double reach = 0.0;
+    };
+    std::vector<Run> drawn;
+    /// How many strokes at rest each part has, for its copies.
+    std::vector<uint32_t> restOf;
+    /// A run where it is drawn in this frame.
+    struct Shown
+    {
+        size_t run = 0;
+        uint32_t partOn = 0;
+        Matrix whole;
+        bool operator==(const Shown& o) const { return run == o.run && partOn == o.partOn; }
+    };
+    /// What is drawn at one time, with the pieces of the strokes that let
+    /// what is under them through.
+    struct Round
+    {
+        std::vector<size_t> shown;
+        std::vector<uint32_t> pieces;
+        bool opaque = false;
+    };
+    std::vector<Round> rounds;
+    std::vector<Shown> roundsFor;
+    /// Whether the pieces are not on the graphics card yet.
+    bool roundsNew = false;
+    /// What a round needs there.
+    struct Room
+    {
+        wgpu::Buffer table, ordered;
+        wgpu::BindGroup project, gather, paint, orderedGroup;
+    };
+    std::vector<Room> rooms;
+    uint64_t seenRoom = 0;
+    uint64_t atOnce = kAtOnce;
     /// The model's pose that the graphics card has.
     uint64_t poseSeen = 0;
     std::vector<uint32_t> countOf;
-    /// How many strokes, dabs and pieces drawn in order there is room for.
+    /// How many strokes and dabs there is room for.
     uint64_t strokeRoom = 0;
     uint64_t dabRoom = 0;
-    uint64_t orderedRoom = 0;
     /// The strokes that let what is under them through, and the places of
     /// the parts their pieces were last put in order for.
     std::vector<uint32_t> through;
     std::vector<uint32_t> orderedFor;
 
-    wgpu::Buffer frame, dabs, strokes, seen, draws, wide, thin, ordered, places, corners, drawsBack, pictureBack;
+    wgpu::Buffer frame, dabs, strokes, seen, draws, wide, thin, places, corners, drawsNone, drawsBack, pictureBack;
     wgpu::ComputePipeline project, gather, settle;
     wgpu::RenderPipeline depth, widePieces, thinPieces, orderedPieces, guide;
     /// The model in its own colors, made when first asked for: corners in
     /// runs that share a picture.
-    struct Run
+    struct LookRun
     {
         uint32_t first = 0;
         uint32_t count = 0;
@@ -170,10 +240,10 @@ struct GpuPainter::State
     };
     wgpu::RenderPipeline look;
     wgpu::Buffer lookCorners;
-    std::vector<Run> runs;
+    std::vector<LookRun> runs;
     uint64_t lookSeen = 0;
     wgpu::BindGroupLayout paintLayout, listLayout;
-    wgpu::BindGroup depthGroup, projectGroup, guideGroup, gatherGroup, settleGroup, paintGroup, wideGroup, thinGroup, orderedGroup;
+    wgpu::BindGroup depthGroup, guideGroup, settleGroup, wideGroup, thinGroup;
 
     int width = 0;
     int height = 0;
@@ -230,12 +300,13 @@ struct GpuPainter::State
     bool change(const std::vector<SurfaceStroke>& painted, size_t first, std::string& error);
     void writeDabs(const std::vector<SurfaceStroke>& painted, size_t first, size_t last);
     void posed(const std::vector<SurfaceStroke>& painted);
-    void order(const std::vector<uint32_t>& places);
+    std::vector<Shown> inView(const Camera& camera) const;
+    void plan(const std::vector<Shown>& shown, const std::vector<uint32_t>& places);
+    void makeRoom(const std::vector<Shown>& shown);
     void makePipelines();
     void makeLook();
     void writeLook();
     wgpu::Texture pictureOf(const Image* image);
-    void makeGroups();
     void size(int w, int h, bool twice);
 };
 
@@ -312,6 +383,7 @@ void GpuPainter::State::load()
     cornerCount = static_cast<uint32_t>(points.size() / 3);
     poseSeen = model->moved();
     countOf.assign(model->parts.size(), 0);
+    restOf.assign(model->parts.size(), 0);
 
     using Usage = wgpu::BufferUsage;
     frame = buffer(sizeof(Frame), Usage::Uniform);
@@ -320,7 +392,8 @@ void GpuPainter::State::load()
     thin = buffer(kThinPieces * 8, Usage::Storage);
     places = buffer(model->parts.size() * 4, Usage::Storage);
     corners = buffer(points.size() * 4, Usage::Vertex, points.data());
-    drawsBack = buffer(sizeof(Draws), Usage::MapRead);
+    const Draws none{kWideSides, 0, 0, 0, kThinSides, 0, 0, 0, 0};
+    drawsNone = buffer(sizeof(Draws), Usage::CopySrc, &none);
     makePipelines();
 }
 
@@ -340,43 +413,121 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
         kept = cut.held + (first - cut.first);
         batch -= first == cut.first;
     }
+    // A brush leaves one small batch after another, and each is one more run
+    // on every copy: those of about one size are made into one, but for what
+    // is being painted now, which comes again with every move.
+    std::vector<size_t> starts;
+    if (model->hasCopies() && first == strokeCount && batch > 3)
+    {
+        size_t from = batch - 1;
+        while (from > 0 && batches[from].first - batches[from - 1].first <= 2 * (first - batches[from].first))
+            --from;
+        if (from + 1 < batch)
+        {
+            batch = from;
+            kept = batches[batch].held;
+            starts.push_back(batches[batch].first);
+        }
+    }
+    if (starts.empty() || first < painted.size())
+        starts.push_back(first);
+    first = starts.front();
     const uint32_t firstDab = kept < held.size() ? held[kept].first : dabCount;
+    // One batch may be cut short: its one run is then made again.
+    const bool shortened = kept < held.size() && !(batch < batches.size() && batches[batch].held == kept);
+    const size_t keptRuns = shortened ? batches[batch - 1].runs : batch < batches.size() ? batches[batch].runs : drawn.size();
 
-    // The strokes in their own places, and after them those of one copy after
-    // another, so that a copy that is moved is sent in one piece.
+    // The strokes in their own places, and those of copies that move by
+    // themselves. After them the same strokes at rest, once for all the other
+    // copies of what they are on.
     std::vector<GpuStroke> fresh;
     std::vector<uint32_t> freshOf;
+    std::vector<Batch> freshBatches;
+    std::vector<Run> freshRuns;
     fresh.reserve(painted.size() - first);
     uint64_t total = firstDab;
-    const auto put = [&](size_t i, uint32_t part, size_t dabsOn) {
+    const auto put = [&](size_t i, uint32_t part, size_t dabsOn, uint32_t traits) {
         const SurfaceStroke& from = painted[i];
         const uint32_t few = static_cast<uint32_t>(std::clamp<int>(from.bristles, 0, kMostBristles));
         fresh.push_back({{from.color.r, from.color.g, from.color.b}, from.opacity, static_cast<uint32_t>(total), static_cast<uint32_t>(dabsOn),
             part, from.seed, from.grain, from.haze, from.facing,
-            few | (from.standing ? 256u : 0u) | (from.hidden ? kHidden : 0u), 0, {}});
+            few | (from.standing ? 256u : 0u) | (from.hidden ? kHidden : 0u) | traits, 0, {}});
         freshOf.push_back(static_cast<uint32_t>(i));
         total += dabsOn;
     };
-    for (size_t i = first; i < painted.size(); ++i)
-        put(i, painted[i].part, painted[i].dabs.size());
-    if (model->hasCopies())
+    std::vector<std::vector<size_t>> bent(model->hasCopies() ? model->items.size() : 0);
+    std::vector<bool> stiff(bent.size(), false);
+    for (size_t i = 0; i < bent.size(); ++i)
     {
-        std::vector<std::vector<uint32_t>> on(model->items.size());
-        for (size_t i = first; i < painted.size(); ++i)
-            if (!model->copies(painted[i].part).empty())
-                on[model->itemOf(painted[i].part)].push_back(static_cast<uint32_t>(i));
-        std::vector<SurfaceDab> copied;
-        for (const Item& item : model->items)
+        if (model->items[i].like < 0)
+            continue;
+        const size_t like = static_cast<size_t>(model->items[i].like);
+        if (model->items[i].rig)
+            bent[like].push_back(i);
+        else
+            stiff[like] = true;
+    }
+    for (size_t k = 0; k < starts.size(); ++k)
+    {
+        const size_t begin = starts[k];
+        const size_t end = k + 1 < starts.size() ? starts[k + 1] : painted.size();
+        if (begin == end)
+            continue;
+        Batch one{begin, kept + fresh.size(), false, keptRuns + freshRuns.size()};
+        size_t from = fresh.size();
+        const auto closeRun = [&](int32_t copiesOf) {
+            if (from == fresh.size())
+                return;
+            Run run{static_cast<uint32_t>(kept + from), static_cast<uint32_t>(fresh.size() - from), fresh[from].first,
+                static_cast<uint32_t>(total - fresh[from].first), copiesOf, {}, 0.0};
+            freshRuns.push_back(run);
+            from = fresh.size();
+        };
+        std::vector<std::vector<uint32_t>> on(bent.size());
+        for (size_t i = begin; i < end; ++i)
         {
-            if (item.like < 0)
-                continue;
-            for (const uint32_t i : on[static_cast<size_t>(item.like)])
+            put(i, painted[i].part, painted[i].dabs.size(), 0);
+            if (!on.empty() && !model->copies(painted[i].part).empty())
+                on[model->itemOf(painted[i].part)].push_back(static_cast<uint32_t>(i));
+        }
+        std::vector<SurfaceDab> copied;
+        for (size_t item = 0; item < on.size(); ++item)
+        {
+            one.copies = one.copies || !on[item].empty();
+            for (const size_t copy : bent[item])
             {
-                const uint32_t part = painted[i].part - model->items[static_cast<size_t>(item.like)].firstPart + item.firstPart;
-                dabsOnCopy(*model, painted[i], part, copied);
-                put(i, part, copied.size());
+                for (const uint32_t i : on[item])
+                {
+                    const uint32_t part = painted[i].part - model->items[item].firstPart + model->items[copy].firstPart;
+                    dabsOnCopy(*model, painted[i], part, copied);
+                    put(i, part, copied.size(), 0);
+                }
             }
         }
+        closeRun(-1);
+        for (size_t item = 0; item < on.size(); ++item)
+        {
+            if (on[item].empty() || !stiff[item])
+                continue;
+            Bounds bounds;
+            double reach = 0.0;
+            for (const uint32_t i : on[item])
+            {
+                dabsOnCopy(*model, painted[i], painted[i].part, copied);
+                put(i, painted[i].part, copied.size(), kCopied);
+                for (const SurfaceDab& dab : copied)
+                {
+                    const Triangle& t = model->triangles[dab.triangle];
+                    const Vec3& a = model->atRest()[t.a];
+                    bounds.add(a + (model->atRest()[t.b] - a) * dab.u + (model->atRest()[t.c] - a) * dab.v);
+                    reach = std::max(reach, 1.5 * std::max(dab.width, dab.height) + std::fabs(dab.lift));
+                }
+            }
+            closeRun(static_cast<int32_t>(item));
+            freshRuns.back().bounds = bounds;
+            freshRuns.back().reach = reach;
+        }
+        freshBatches.push_back(one);
     }
     const size_t count = kept + fresh.size();
 
@@ -386,8 +537,7 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
     const uint64_t largest = std::min<uint64_t>(limits.maxStorageBufferBindingSize, limits.maxBufferSize);
     const uint64_t groups = limits.maxComputeWorkgroupsPerDimension;
     const uint64_t mostDabs = std::min(largest / sizeof(GpuDab), groups * 256);
-    // The depth buffer tells 2^24 places in the painting apart.
-    const uint64_t mostStrokes = std::min({largest / sizeof(GpuStroke), groups * 64, (uint64_t(1) << 24) / (kMostBristles + 1) - 1});
+    const uint64_t mostStrokes = std::min({largest / sizeof(GpuStroke), groups * 64, kMostStrokes});
     if (total > mostDabs || count > mostStrokes)
     {
         error = "The painting has too many strokes for the graphics card.";
@@ -405,7 +555,6 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
         dabRoom = room(total, dabRoom, 65536, mostDabs);
         strokeRoom = room(count, strokeRoom, 4096, mostStrokes);
         dabs = buffer(dabRoom * sizeof(GpuDab), Usage::Storage | Usage::CopySrc);
-        seen = buffer(dabRoom * sizeof(GpuDab), Usage::Storage);
         strokes = buffer(strokeRoom * sizeof(GpuStroke), Usage::Storage | Usage::CopySrc);
         if (kept > 0)
         {
@@ -416,22 +565,33 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
             const wgpu::CommandBuffer commands = encoder.Finish();
             queue.Submit(1, &commands);
         }
-        makeGroups();
+        rooms.clear();
     }
 
+    drawn.resize(keptRuns);
+    if (shortened)
+    {
+        const Batch& last = batches[batch - 1];
+        drawn.push_back({static_cast<uint32_t>(last.held), static_cast<uint32_t>(kept - last.held), held[last.held].first,
+                firstDab - held[last.held].first, -1, {}, 0.0});
+    }
     for (size_t i = kept; i < held.size(); ++i)
-        --countOf[held[i].part];
+        --(held[i].traits & kCopied ? restOf : countOf)[held[i].part];
     held.resize(kept);
     strokeOf.resize(kept);
     batches.resize(batch);
     while (!through.empty() && through.back() >= kept)
         through.pop_back();
-    orderedFor.clear();
-    if (first < painted.size())
-        batches.push_back({first, kept, fresh.size() > painted.size() - first});
+    rounds.clear();
+    for (Batch& one : freshBatches)
+    {
+        one.runs += drawn.size() - keptRuns;
+        batches.push_back(one);
+    }
+    drawn.insert(drawn.end(), freshRuns.begin(), freshRuns.end());
     for (GpuStroke& one : fresh)
     {
-        one.rank = countOf[one.part]++;
+        one.rank = (one.traits & kCopied ? restOf : countOf)[one.part]++;
         if (one.opacity < 1.0f)
             through.push_back(static_cast<uint32_t>(held.size()));
         held.push_back(one);
@@ -458,7 +618,9 @@ void GpuPainter::State::writeDabs(const std::vector<SurfaceStroke>& painted, siz
         for (size_t i = first + begin; i < first + end; ++i)
         {
             const SurfaceStroke& stroke = painted[strokeOf[i]];
-            const bool copy = held[i].part != stroke.part;
+            const bool atRest = held[i].traits & kCopied;
+            const bool copy = atRest || held[i].part != stroke.part;
+            const std::vector<Vec3>& points = atRest ? model->atRest() : model->positions;
             if (copy)
                 dabsOnCopy(*model, stroke, held[i].part, copied);
             const std::vector<SurfaceDab>& own = copy ? copied : stroke.dabs;
@@ -466,17 +628,27 @@ void GpuPainter::State::writeDabs(const std::vector<SurfaceStroke>& painted, siz
             {
                 const SurfaceDab& dab = own[k];
                 const Triangle& t = model->triangles[dab.triangle];
-                const Vec3& a = model->positions[t.a];
-                const Vec3 ab = model->positions[t.b] - a;
-                const Vec3 at = a + ab * dab.u + (model->positions[t.c] - a) * dab.v;
-                const Vec3 normal = model->normal(dab.triangle);
+                const Vec3& a = points[t.a];
+                const Vec3 ab = points[t.b] - a;
+                const Vec3 at = a + ab * dab.u + (points[t.c] - a) * dab.v;
+                const Vec3 normal = normalized(cross(ab, points[t.c] - a));
                 const Vec3 along = normalized(ab);
+                if (atRest)
+                {
+                    const double turn = std::remainder(static_cast<double>(dab.angle), 2.0 * kPi) / kPi;
+                    changed[held[i].first - firstDab + k] = {
+                        {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)}, static_cast<uint32_t>(i),
+                        packedDirection(normal), packedDirection(along), halfFloat(dab.width) | halfFloat(dab.height) << 16,
+                        signedHalf(dab.lift)
+                            | static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(std::lround(turn * 32767.0)))) << 16};
+                    continue;
+                }
                 const float stretch = static_cast<float>(model->stretch(dab.triangle));
                 const Vec3 turned = along * std::cos(dab.angle) + cross(normal, along) * std::sin(dab.angle);
                 changed[held[i].first - firstDab + k] = {
                     {static_cast<float>(at.x), static_cast<float>(at.y), static_cast<float>(at.z)}, static_cast<uint32_t>(i),
                     packedDirection(normal), packedDirection(turned),
-                    halfFloat(dab.width * stretch) | halfFloat(dab.height * stretch) << 16, dab.lift * stretch};
+                    halfFloat(dab.width * stretch) | halfFloat(dab.height * stretch) << 16, bitsOf(dab.lift * stretch)};
             }
         }
     });
@@ -512,7 +684,7 @@ void GpuPainter::State::posed(const std::vector<SurfaceStroke>& painted)
     size_t last = 0;
     for (size_t i = 0; i < count; ++i)
     {
-        if (!moved[held[i].part])
+        if (!moved[held[i].part] || held[i].traits & kCopied)
             continue;
         if (first < last && i - last > 64)
         {
@@ -525,33 +697,226 @@ void GpuPainter::State::posed(const std::vector<SurfaceStroke>& painted)
     writeDabs(painted, first, last);
 }
 
-/// Strokes that let what is under them through have to be drawn from the
-/// bottom up: lists their pieces so, when the order has changed.
-void GpuPainter::State::order(const std::vector<uint32_t>& at)
+/// The runs to draw for \a camera: all that lies as it is, and those on the
+/// copies some of which may be in the picture.
+std::vector<GpuPainter::State::Shown> GpuPainter::State::inView(const Camera& camera) const
 {
-    if (at == orderedFor)
+    std::vector<Shown> shown;
+    std::vector<std::vector<size_t>> copied(model->items.size());
+    for (size_t i = 0; i < drawn.size(); ++i)
+    {
+        if (drawn[i].copiesOf >= 0)
+            copied[static_cast<size_t>(drawn[i].copiesOf)].push_back(i);
+        else
+            shown.push_back({i, 0, {}});
+    }
+    const CameraAxes axes = cameraAxes(camera);
+    const double focal = camera.height * 0.5 / std::tan(camera.fov * kPi / 360.0);
+    const double half[2] = {camera.width * 0.5, camera.height * 0.5};
+    const auto away = [&](const Run& run, const Matrix& whole) {
+        double grown = 0.0;
+        for (int c = 0; c < 3; ++c)
+            grown = std::max(grown, length({whole.m[c * 4], whole.m[c * 4 + 1], whole.m[c * 4 + 2]}));
+        const double reach = run.reach * grown;
+        // Whether all its corners are past one side of what is seen.
+        int past[5] = {};
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            const Vec3 at = whole.map({corner & 1 ? run.bounds.high.x : run.bounds.low.x, corner & 2 ? run.bounds.high.y : run.bounds.low.y,
+                                corner & 4 ? run.bounds.high.z : run.bounds.low.z}) - camera.eye;
+            const double depth = dot(at, axes.forward);
+            const double across[2] = {dot(at, axes.right), dot(at, axes.down)};
+            past[0] += depth + reach < camera.nearest;
+            for (int k = 0; k < 2; ++k)
+            {
+                const double slack = reach * std::hypot(focal, half[k]);
+                past[1 + k * 2] += across[k] * focal - half[k] * depth > slack;
+                past[2 + k * 2] += -across[k] * focal - half[k] * depth > slack;
+            }
+        }
+        return std::any_of(std::begin(past), std::end(past), [](int count) { return count == 8; });
+    };
+    for (size_t i = 0; model->hasCopies() && i < model->items.size(); ++i)
+    {
+        const Item& item = model->items[i];
+        Matrix whole;
+        if (item.like < 0 || copied[static_cast<size_t>(item.like)].empty() || !model->standing(i, whole))
+            continue;
+        const uint32_t on = item.firstPart - model->items[static_cast<size_t>(item.like)].firstPart;
+        for (const size_t run : copied[static_cast<size_t>(item.like)])
+            if (!away(drawn[run], whole))
+                shown.push_back({run, on, whole});
+    }
+    return shown;
+}
+
+/// Shares out what is shown over as many rounds as it takes. What covers is
+/// the same in any order. Strokes that let what is under them through have to
+/// be drawn from the bottom up, after all the others.
+void GpuPainter::State::plan(const std::vector<Shown>& shown, const std::vector<uint32_t>& at)
+{
+    if (!rounds.empty() && at == orderedFor && shown == roundsFor)
         return;
     orderedFor = at;
-    std::vector<uint32_t> sorted = through;
-    const auto place = [&](uint32_t i) { return at[held[i].part] + held[i].rank; };
-    std::sort(sorted.begin(), sorted.end(), [&](uint32_t a, uint32_t b) { return place(a) < place(b); });
-    std::vector<uint32_t> pieces;
-    for (const uint32_t i : sorted)
-        for (uint32_t bristle = 0; bristle <= (held[i].traits & 255u); ++bristle)
-            for (uint32_t k = 0; k < held[i].count; ++k)
-            {
-                pieces.push_back(held[i].first + k);
-                pieces.push_back(bristle);
-            }
-    orderedCount = static_cast<uint32_t>(pieces.size() / 2);
-    if (orderedCount > orderedRoom || !ordered)
+    roundsFor = shown;
+    roundsNew = true;
+    rounds.clear();
+    rounds.emplace_back();
+    uint64_t dabsIn = 0;
+    // From the last on, so that what lies as it is comes at the end.
+    for (size_t i = shown.size(); i-- > 0;)
     {
-        orderedRoom = std::max<uint64_t>(orderedCount + orderedCount / 2, 1024);
-        ordered = buffer(orderedRoom * 8, wgpu::BufferUsage::Storage);
-        orderedGroup = group(listLayout, {{0, ordered}});
+        const uint64_t more = drawn[shown[i].run].dabCount;
+        if (dabsIn > 0 && dabsIn + more > atOnce)
+        {
+            rounds.emplace_back();
+            dabsIn = 0;
+        }
+        rounds.back().shown.push_back(i);
+        dabsIn += more;
     }
-    if (!pieces.empty())
-        queue.WriteBuffer(ordered, 0, pieces.data(), pieces.size() * 4);
+    for (Round& round : rounds)
+        round.opaque = true;
+
+    struct Over
+    {
+        uint32_t place = 0;
+        uint32_t held = 0;
+        size_t shown = 0;
+    };
+    std::vector<Over> sorted;
+    for (size_t i = 0; !through.empty() && i < shown.size(); ++i)
+    {
+        const Run& run = drawn[shown[i].run];
+        for (auto one = std::lower_bound(through.begin(), through.end(), run.first); one != through.end() && *one < run.first + run.count; ++one)
+            sorted.push_back({at[held[*one].part + shown[i].partOn] + held[*one].rank, *one, i});
+    }
+    std::sort(sorted.begin(), sorted.end(), [](const Over& a, const Over& b) { return a.place < b.place; });
+    // In the last round when that is the only one, or else in more after it.
+    std::vector<int64_t> placeIn(shown.size(), -1);
+    std::vector<uint32_t> seenFirst(shown.size(), 0);
+    const auto enter = [&](size_t i) {
+        placeIn[i] = static_cast<int64_t>(rounds.back().shown.size());
+        seenFirst[i] = static_cast<uint32_t>(dabsIn);
+        rounds.back().shown.push_back(i);
+        dabsIn += drawn[shown[i].run].dabCount;
+    };
+    if (rounds.size() == 1)
+    {
+        const std::vector<size_t> all = std::move(rounds.back().shown);
+        rounds.back().shown.clear();
+        dabsIn = 0;
+        for (const size_t i : all)
+            enter(i);
+    }
+    bool begun = rounds.size() == 1;
+    for (const Over& over : sorted)
+    {
+        if (placeIn[over.shown] < 0)
+        {
+            if (!begun || (dabsIn > 0 && dabsIn + drawn[shown[over.shown].run].dabCount > atOnce))
+            {
+                rounds.emplace_back();
+                std::fill(placeIn.begin(), placeIn.end(), -1);
+                dabsIn = 0;
+                begun = true;
+            }
+            enter(over.shown);
+        }
+        const GpuStroke& stroke = held[over.held];
+        const uint32_t from = stroke.first - drawn[shown[over.shown].run].dabFirst + seenFirst[over.shown];
+        for (uint32_t bristle = 0; bristle <= (stroke.traits & 255u); ++bristle)
+        {
+            for (uint32_t k = 0; k < stroke.count; ++k)
+            {
+                rounds.back().pieces.push_back(from + k);
+                rounds.back().pieces.push_back(static_cast<uint32_t>(placeIn[over.shown]) << 4 | bristle);
+            }
+        }
+    }
+}
+
+/// Sends what the rounds draw, with room for each.
+void GpuPainter::State::makeRoom(const std::vector<Shown>& shown)
+{
+    using Usage = wgpu::BufferUsage;
+    uint64_t most = 0;
+    for (const Round& round : rounds)
+    {
+        uint64_t all = 0;
+        for (const size_t i : round.shown)
+            all += drawn[shown[i].run].dabCount;
+        most = std::max(most, all);
+    }
+    if (!seen || most > seenRoom)
+    {
+        // No more than one round has, but for one large run.
+        seenRoom = std::max<uint64_t>(most > atOnce ? most + most / 16 : std::min(atOnce, most + most / 2), 4096);
+        wgpu::Limits limits;
+        device.GetLimits(&limits);
+        seenRoom = std::max(most, std::min(seenRoom, std::min<uint64_t>(limits.maxStorageBufferBindingSize, limits.maxBufferSize) / sizeof(GpuDab)));
+        seen = buffer(seenRoom * sizeof(GpuDab), Usage::Storage);
+        rooms.clear();
+    }
+    if (rooms.size() < rounds.size())
+    {
+        rooms.resize(rounds.size());
+        roundsNew = true;
+    }
+    if (!drawsBack || drawsBack.GetSize() < rounds.size() * sizeof(Draws))
+        drawsBack = buffer(rounds.size() * sizeof(Draws), Usage::MapRead);
+    for (size_t r = 0; r < rounds.size(); ++r)
+    {
+        const Round& round = rounds[r];
+        Room& room = rooms[r];
+        std::vector<uint32_t> table(4 + std::max<size_t>(round.shown.size(), 1) * sizeof(GpuInstance) / 4);
+        uint32_t& dabsIn = table[1];
+        uint32_t& strokesIn = table[2];
+        table[0] = static_cast<uint32_t>(round.shown.size());
+        for (size_t k = 0; k < round.shown.size(); ++k)
+        {
+            const Shown& one = shown[round.shown[k]];
+            const Run& run = drawn[one.run];
+            GpuInstance to{};
+            for (int row = 0; row < 3; ++row)
+                for (int column = 0; column < 4; ++column)
+                    to.rows[row][column] = static_cast<float>(one.whole.m[column * 4 + row]);
+            to.dabFirst = run.dabFirst;
+            to.dabCount = run.dabCount;
+            to.seenFirst = dabsIn;
+            to.strokeFirst = run.first;
+            to.strokeCount = run.count;
+            to.strokeBase = strokesIn;
+            to.partOn = one.partOn;
+            to.copied = run.copiesOf >= 0 ? 1 : 0;
+            std::memcpy(table.data() + 4 + k * sizeof(GpuInstance) / 4, &to, sizeof(to));
+            dabsIn += run.dabCount;
+            strokesIn += run.count;
+        }
+        const uint64_t bytes = table.size() * 4;
+        if (!room.table || room.table.GetSize() < bytes)
+        {
+            room.table = buffer(bytes + bytes / 2, Usage::Storage);
+            room.gather = group(gather.GetBindGroupLayout(0),
+                {{0, frame}, {2, strokes}, {3, seen}, {4, draws}, {5, wide}, {6, thin}, {10, room.table}});
+            room.paint = group(paintLayout, {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}, {4, places}, {10, room.table}});
+            room.project = nullptr;
+        }
+        queue.WriteBuffer(room.table, 0, table.data(), bytes);
+        if (!room.project)
+            room.project = group(project.GetBindGroupLayout(0), {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}, {10, room.table}},
+                modelDepth.CreateView());
+        if (!roundsNew || round.pieces.empty())
+            continue;
+        const uint64_t needed = round.pieces.size() * 4;
+        if (!room.ordered || room.ordered.GetSize() < needed)
+        {
+            room.ordered = buffer(needed + needed / 2, Usage::Storage);
+            room.orderedGroup = group(listLayout, {{0, room.ordered}});
+        }
+        queue.WriteBuffer(room.ordered, 0, round.pieces.data(), needed);
+    }
+    roundsNew = false;
 }
 
 void GpuPainter::State::makePipelines()
@@ -622,10 +987,10 @@ void GpuPainter::State::makePipelines()
     }
 
     // One layout for all three ways of drawing pieces.
-    std::vector<wgpu::BindGroupLayoutEntry> entries(5);
+    std::vector<wgpu::BindGroupLayoutEntry> entries(6);
     for (uint32_t i = 0; i < entries.size(); ++i)
     {
-        entries[i].binding = i;
+        entries[i].binding = i < 5 ? i : 10;
         entries[i].visibility = wgpu::ShaderStage::Vertex;
         entries[i].buffer.type = i == 0 ? wgpu::BufferBindingType::Uniform : wgpu::BufferBindingType::ReadOnlyStorage;
     }
@@ -865,25 +1230,10 @@ void GpuPainter::State::writeLook()
     lookSeen = model->moved();
 }
 
-/// What the strokes' buffers are bound in, once they are new.
-void GpuPainter::State::makeGroups()
-{
-    gatherGroup = group(gather.GetBindGroupLayout(0), {{0, frame}, {2, strokes}, {3, seen}, {4, draws}, {5, wide}, {6, thin}});
-    paintGroup = group(paintLayout, {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}, {4, places}});
-    projectGroup = nullptr;
-}
-
 void GpuPainter::State::size(int w, int h, bool twice)
 {
-    const auto bind = [&] {
-        projectGroup = group(project.GetBindGroupLayout(0), {{0, frame}, {1, dabs}, {2, strokes}, {3, seen}}, modelDepth.CreateView());
-    };
     if (w == width && h == height && twice == fine)
-    {
-        if (!projectGroup)
-            bind();
         return;
-    }
     width = w;
     height = h;
     fine = twice;
@@ -901,7 +1251,8 @@ void GpuPainter::State::size(int w, int h, bool twice)
     back.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
     pictureBack = device.CreateBuffer(&back);
     guideGroup = group(guide.GetBindGroupLayout(0), {{0, frame}}, modelDepth.CreateView());
-    bind();
+    for (Room& room : rooms)
+        room.project = nullptr;
 }
 
 GpuPainter::GpuPainter()
@@ -915,12 +1266,20 @@ std::string GpuPainter::device() const
     return _state->name;
 }
 
+void GpuPainter::drawAtOnce(size_t dabs)
+{
+    _state->atOnce = std::max<size_t>(dabs, 1);
+    _state->rounds.clear();
+}
+
 size_t GpuPainter::megabytes() const
 {
     size_t bytes = 0;
-    for (const wgpu::Buffer& held : {_state->dabs, _state->seen, _state->strokes, _state->wide, _state->thin, _state->ordered,
-             _state->corners})
+    for (const wgpu::Buffer& held : {_state->dabs, _state->seen, _state->strokes, _state->wide, _state->thin, _state->corners})
         bytes += held ? held.GetSize() : 0;
+    for (const State::Room& room : _state->rooms)
+        for (const wgpu::Buffer& held : {room.table, room.ordered})
+            bytes += held ? held.GetSize() : 0;
     return bytes >> 20;
 }
 
@@ -1021,25 +1380,36 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     frame.haze[0] = settings.haze.r;
     frame.haze[1] = settings.haze.g;
     frame.haze[2] = settings.haze.b;
-    frame.strokeCount = static_cast<uint32_t>(s.held.size());
-    frame.dabCount = s.dabCount;
     frame.bristleRanks = kMostBristles + 1;
     frame.occlusion = settings.occlusion ? 1 : 0;
     frame.pictureScale = fine ? 2.0f : 1.0f;
     s.queue.WriteBuffer(s.frame, 0, &frame, sizeof(frame));
 
     // A stroke's place is its part's plus its own among that part's.
+    const std::vector<State::Shown> shown = s.inView(camera);
+    std::vector<uint32_t> copyOf(s.countOf.size(), UINT32_MAX);
+    for (const State::Shown& one : shown)
+        if (one.partOn != 0)
+        {
+            const Item& item = s.model->items[static_cast<size_t>(s.drawn[one.run].copiesOf)];
+            for (uint32_t p = item.firstPart; p < item.firstPart + item.partCount; ++p)
+                copyOf[p + one.partOn] = p;
+        }
     std::vector<uint32_t> places(s.countOf.size());
-    uint32_t next = 0;
+    uint64_t next = 0;
     for (const uint32_t part : objectOrder(*s.model, camera.eye))
     {
-        places[part] = next;
-        next += s.countOf[part];
+        places[part] = static_cast<uint32_t>(next);
+        next += s.countOf[part] + (copyOf[part] == UINT32_MAX ? 0 : s.restOf[copyOf[part]]);
+    }
+    if (next > kMostStrokes)
+    {
+        error = "There are too many strokes in the picture for the graphics card.";
+        return {};
     }
     s.queue.WriteBuffer(s.places, 0, places.data(), places.size() * 4);
-    s.order(places);
-    const Draws draws{kWideSides, 0, 0, 0, kThinSides, 0, 0, 0, 0};
-    s.queue.WriteBuffer(s.draws, 0, &draws, sizeof(draws));
+    s.plan(shown, places);
+    s.makeRoom(shown);
 
     wgpu::CommandEncoder encoder = s.device.CreateCommandEncoder();
     {
@@ -1057,88 +1427,107 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         pass.Draw(s.cornerCount);
         pass.End();
     }
+    wgpu::RenderPassColorAttachment color;
+    color.view = s.samples.CreateView();
+    color.loadOp = wgpu::LoadOp::Clear;
+    color.storeOp = wgpu::StoreOp::Store;
+    // Over nothing, the color of an edge comes out multiplied by how much of
+    // the pixel is covered.
+    if (paper)
+        color.clearValue = {paper->r, paper->g, paper->b, 1.0};
+    else
+        color.clearValue = {0.0, 0.0, 0.0, 0.0};
+    if (materials)
     {
-        wgpu::ComputePassEncoder pass = encoder.BeginComputePass();
-        pass.SetPipeline(s.project);
-        pass.SetBindGroup(0, s.projectGroup);
-        pass.DispatchWorkgroups((s.dabCount + 255) / 256);
-        pass.SetPipeline(s.gather);
-        pass.SetBindGroup(0, s.gatherGroup);
-        pass.DispatchWorkgroups((static_cast<uint32_t>(s.held.size()) + 63) / 64);
-        pass.SetPipeline(s.settle);
-        pass.SetBindGroup(0, s.settleGroup);
-        pass.DispatchWorkgroups(1);
-        pass.End();
-    }
-    {
-        wgpu::RenderPassColorAttachment color;
-        color.view = s.samples.CreateView();
-        color.resolveTarget = s.picture.CreateView();
-        color.loadOp = wgpu::LoadOp::Clear;
-        color.storeOp = wgpu::StoreOp::Discard;
-        // Over nothing, the color of an edge comes out multiplied by how
-        // much of the pixel is covered.
-        if (paper)
-            color.clearValue = {paper->r, paper->g, paper->b, 1.0};
-        else
-            color.clearValue = {0.0, 0.0, 0.0, 0.0};
-        if (materials)
+        // Before the paint, whose depths are its places in the painting.
+        wgpu::RenderPassDepthStencilAttachment depths;
+        depths.view = s.samplesDepth.CreateView();
+        depths.depthLoadOp = wgpu::LoadOp::Clear;
+        depths.depthStoreOp = wgpu::StoreOp::Discard;
+        depths.depthClearValue = 0.0f;
+        wgpu::RenderPassDescriptor descriptor;
+        descriptor.colorAttachmentCount = 1;
+        descriptor.colorAttachments = &color;
+        descriptor.depthStencilAttachment = &depths;
+        wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
+        pass.SetPipeline(s.look);
+        pass.SetVertexBuffer(0, s.corners);
+        pass.SetVertexBuffer(1, s.lookCorners);
+        for (const State::LookRun& run : s.runs)
         {
-            // Before the paint, whose depths are its places in the painting.
-            wgpu::RenderPassColorAttachment under = color;
-            under.resolveTarget = nullptr;
-            under.storeOp = wgpu::StoreOp::Store;
-            color.loadOp = wgpu::LoadOp::Load;
-            wgpu::RenderPassDepthStencilAttachment depths;
-            depths.view = s.samplesDepth.CreateView();
-            depths.depthLoadOp = wgpu::LoadOp::Clear;
-            depths.depthStoreOp = wgpu::StoreOp::Discard;
-            depths.depthClearValue = 0.0f;
-            wgpu::RenderPassDescriptor descriptor;
-            descriptor.colorAttachmentCount = 1;
-            descriptor.colorAttachments = &under;
-            descriptor.depthStencilAttachment = &depths;
-            wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
-            pass.SetPipeline(s.look);
-            pass.SetVertexBuffer(0, s.corners);
-            pass.SetVertexBuffer(1, s.lookCorners);
-            for (const State::Run& run : s.runs)
-            {
-                pass.SetBindGroup(0, run.group);
-                pass.Draw(run.count, 1, run.first);
-            }
+            pass.SetBindGroup(0, run.group);
+            pass.Draw(run.count, 1, run.first);
+        }
+        pass.End();
+        color.loadOp = wgpu::LoadOp::Load;
+    }
+    for (size_t r = 0; r < s.rounds.size(); ++r)
+    {
+        const State::Round& round = s.rounds[r];
+        const State::Room& room = s.rooms[r];
+        uint32_t dabsIn = 0;
+        uint32_t strokesIn = 0;
+        for (const size_t i : round.shown)
+        {
+            dabsIn += s.drawn[shown[i].run].dabCount;
+            strokesIn += s.drawn[shown[i].run].count;
+        }
+        encoder.CopyBufferToBuffer(s.drawsNone, 0, s.draws, 0, sizeof(Draws));
+        {
+            wgpu::ComputePassEncoder pass = encoder.BeginComputePass();
+            pass.SetPipeline(s.project);
+            pass.SetBindGroup(0, room.project);
+            pass.DispatchWorkgroups((dabsIn + 255) / 256);
+            pass.SetPipeline(s.gather);
+            pass.SetBindGroup(0, room.gather);
+            pass.DispatchWorkgroups((strokesIn + 63) / 64);
+            pass.SetPipeline(s.settle);
+            pass.SetBindGroup(0, s.settleGroup);
+            pass.DispatchWorkgroups(1);
             pass.End();
+        }
+        const bool first = r == 0;
+        const bool last = r + 1 == s.rounds.size();
+        if (last)
+        {
+            color.resolveTarget = s.picture.CreateView();
+            color.storeOp = wgpu::StoreOp::Discard;
         }
         wgpu::RenderPassDepthStencilAttachment attachment;
         attachment.view = s.samplesDepth.CreateView();
-        attachment.depthLoadOp = wgpu::LoadOp::Clear;
-        attachment.depthStoreOp = wgpu::StoreOp::Discard;
+        attachment.depthLoadOp = first ? wgpu::LoadOp::Clear : wgpu::LoadOp::Load;
+        attachment.depthStoreOp = last ? wgpu::StoreOp::Discard : wgpu::StoreOp::Store;
         attachment.depthClearValue = 0.0f;
         wgpu::RenderPassDescriptor descriptor;
         descriptor.colorAttachmentCount = 1;
         descriptor.colorAttachments = &color;
         descriptor.depthStencilAttachment = &attachment;
         wgpu::RenderPassEncoder pass = encoder.BeginRenderPass(&descriptor);
-        if (view.guide == Guide::Clay)
+        if (first && view.guide == Guide::Clay)
         {
             pass.SetPipeline(s.guide);
             pass.SetBindGroup(0, s.guideGroup);
             pass.Draw(3);
         }
-        pass.SetBindGroup(0, s.paintGroup);
-        pass.SetPipeline(s.widePieces);
-        pass.SetBindGroup(1, s.wideGroup);
-        pass.DrawIndirect(s.draws, 0);
-        pass.SetPipeline(s.thinPieces);
-        pass.SetBindGroup(1, s.thinGroup);
-        pass.DrawIndirect(s.draws, 16);
-        if (s.orderedCount > 0)
+        pass.SetBindGroup(0, room.paint);
+        if (round.opaque)
+        {
+            pass.SetPipeline(s.widePieces);
+            pass.SetBindGroup(1, s.wideGroup);
+            pass.DrawIndirect(s.draws, 0);
+            pass.SetPipeline(s.thinPieces);
+            pass.SetBindGroup(1, s.thinGroup);
+            pass.DrawIndirect(s.draws, 16);
+        }
+        if (!round.pieces.empty())
         {
             pass.SetPipeline(s.orderedPieces);
-            pass.SetBindGroup(1, s.orderedGroup);
-            pass.Draw(kWideSides, s.orderedCount);
+            pass.SetBindGroup(1, room.orderedGroup);
+            pass.Draw(kWideSides, static_cast<uint32_t>(round.pieces.size() / 2));
         }
         pass.End();
+        color.loadOp = wgpu::LoadOp::Load;
+        encoder.CopyBufferToBuffer(s.draws, 0, s.drawsBack, r * sizeof(Draws), sizeof(Draws));
     }
     wgpu::CommandBuffer commands = encoder.Finish();
     s.queue.Submit(1, &commands);
@@ -1162,7 +1551,6 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     to.layout.rowsPerImage = high;
     const wgpu::Extent3D extent{wide, high, 1};
     encoder.CopyTextureToBuffer(&from, &to, &extent);
-    encoder.CopyBufferToBuffer(s.draws, 0, s.drawsBack, 0, sizeof(Draws));
     commands = encoder.Finish();
     s.queue.Submit(1, &commands);
     bool mapped = true;
@@ -1199,12 +1587,22 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
             row[x] = static_cast<uint8_t>((above[left] + above[left + 4] + below[left] + below[left + 4] + 2) / 4);
         }
     });
-    Draws drawn;
-    std::memcpy(&drawn, s.drawsBack.GetConstMappedRange(), sizeof(drawn));
+    std::vector<Draws> drawn(s.rounds.size());
+    std::memcpy(drawn.data(), s.drawsBack.GetConstMappedRange(), drawn.size() * sizeof(Draws));
     s.pictureBack.Unmap();
     s.drawsBack.Unmap();
     if (stats)
-        *stats = {prepareMs, drawMs, since(reading), drawn.wide, drawn.thin, drawn.dropped};
+    {
+        *stats = {prepareMs, drawMs, since(reading), 0, 0, 0};
+        for (size_t i = 0; i < drawn.size(); ++i)
+        {
+            if (!s.rounds[i].opaque)
+                continue;
+            stats->wide += drawn[i].wide;
+            stats->thin += drawn[i].thin;
+            stats->dropped += drawn[i].dropped;
+        }
+    }
     return picture;
 }
 

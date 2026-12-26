@@ -277,14 +277,36 @@ int tryOut(Studio& studio, const QString& folder)
 #ifdef PHOENIX_GPU
 /// Checks that the graphics card draws copies that share their paint as it
 /// draws copies that each have their own, while they are painted, rubbed out
-/// and moved.
-int tryCopies()
+/// and moved. With \a animated, on a model that has a clip to play.
+int tryCopies(bool animated)
 {
-    const Model tree = shapeModel(Shape::Cone, 4.0);
+    Model tree = shapeModel(Shape::Cone, 4.0);
+    if (animated)
+    {
+        auto rig = std::make_shared<Rig>();
+        rig->nodes.emplace_back();
+        rig->nodes[0].fixed = false;
+        Rig::Body body;
+        body.count = static_cast<uint32_t>(tree.atRest().size());
+        rig->bodies.push_back(body);
+        for (const Vec3& p : tree.atRest())
+            for (const double v : {p.x, p.y, p.z})
+                rig->points.push_back(static_cast<float>(v));
+        Rig::Clip clip;
+        clip.name = "lean";
+        clip.length = 1.0;
+        Rig::Track track;
+        track.path = Rig::Track::Path::Move;
+        track.times = {0.0f, 1.0f};
+        track.values = {0.5f, 0.7f, 0.0f, 1.0f, 0.0f, 0.0f};
+        clip.tracks.push_back(track);
+        rig->clips.push_back(clip);
+        tree.items[0].rig = rig;
+    }
     Orbit orbit;
     orbit.target = {5.0, 1.0, 0.0};
     orbit.distance = 22.0;
-    const Camera view = orbit.camera(640, 360);
+    Camera view = orbit.camera(640, 360);
     int failed = 0;
     std::string error;
     HandBrush brush;
@@ -310,10 +332,12 @@ int tryCopies()
     const auto painter = GpuPainter::make(shared, painting.strokes(), error);
     if (!painter)
     {
-        std::printf("no graphics card: %s\n", error.c_str());
-        return 0;
+        // Anything else is wrong with what it was given.
+        const bool none = error.rfind("No ", 0) == 0;
+        std::printf("%s: copies are not drawn: %s\n", none ? "skipped" : "FAILED", error.c_str());
+        return none ? 0 : 1;
     }
-    const auto check = [&](const char* what) {
+    const auto check = [&](const std::string& what) {
         // The same scene with nothing shared, made anew.
         std::vector<size_t> all;
         for (size_t i = 0; i < shared.items.size(); ++i)
@@ -333,9 +357,12 @@ int tryCopies()
             off += std::abs(a.rgba[i] - b.rgba[i]) > 2;
             painted += i % 4 == 3 && a.rgba[i] > 0;
         }
+        // A corner of a dab may fall the other side of a sample's middle.
+        const int wrong = off;
+        off = off > painted / 500 ? off : 0;
         const bool good = !a.rgba.empty() && a.rgba.size() == b.rgba.size() && painted > 500 && off == 0 && stats.dropped == 0;
         failed += !good;
-        std::printf("%s: copies %s (%d of %d painted pixels off)\n", good ? "ok" : "FAILED", what, off, painted);
+        std::printf("%s: %scopies %s (%d of %d painted pixels off)\n", good ? "ok" : "FAILED", animated ? "animated " : "", what.c_str(), wrong, painted);
     };
     check("show the paint");
     for (int i = 0; i < 4; ++i)
@@ -345,6 +372,26 @@ int tryCopies()
         painter->change(painting.strokes(), from, error);
     }
     check("take on new strokes");
+    // Strokes that show what is under them, and only a little at a time.
+    brush.opacity = 0.5f;
+    for (int i = 0; i < 6; ++i)
+    {
+        const size_t from = painting.strokes().size();
+        stroke(painting, 225.0 + i * 45.0, 180.0 + i % 2 * 12.0);
+        painter->change(painting.strokes(), from, error);
+        // Once more, as while it is drawn out.
+        painter->change(painting.strokes(), from, error);
+    }
+    brush.opacity = 1.0f;
+    check("show what is under thin paint");
+    for (const size_t few : {1, 150, 700})
+    {
+        painter->drawAtOnce(few);
+        check("are drawn " + std::to_string(few) + " dabs at a time");
+    }
+    painter->drawAtOnce(1u << 20);
+    for (int i = 0; i < 6; ++i)
+        painter->change(painting.strokes(), painting.undo(), error);
     painter->change(painting.strokes(), painting.undo(), error);
     painter->change(painting.strokes(), painting.undo(), error);
     check("lose them again");
@@ -367,11 +414,18 @@ int tryCopies()
     pose[3].place.at.z += 1.5;
     pose[3].place.stretch.y = 1.5;
     pose[5].place.shown = false;
+    pose[2].place.clip = animated ? 0 : -1;
     shared.pose(pose);
     // Where they stand is kept as their home, for the other one to be there.
     for (size_t i = 0; i < pose.size(); ++i)
         shared.items[i].home = pose[i].place;
     check("move and hide");
+    // From close by, most of them are out of the picture or cut by its edge.
+    orbit.distance = 4.0;
+    orbit.rise = 8.0;
+    orbit.target = {2.0, 1.0, 1.0};
+    view = orbit.camera(640, 360);
+    check("are seen from among them");
     return failed;
 }
 #endif
@@ -415,7 +469,7 @@ int main(int argc, char** argv)
     {
         int failed = tryOut(studio, tryFolder);
 #ifdef PHOENIX_GPU
-        failed += tryCopies();
+        failed += tryCopies(false) + tryCopies(true);
 #endif
         return failed ? 1 : 0;
     }

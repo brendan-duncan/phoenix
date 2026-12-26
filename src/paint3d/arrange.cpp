@@ -260,8 +260,49 @@ uint32_t Gone::before(const std::vector<Range>& ranges, uint32_t is)
     return is;
 }
 
+bool alike(const Model& model, size_t one, size_t other)
+{
+    const Item& a = model.items[one];
+    const Item& b = model.items[other];
+    if (one == other || (a.like >= 0 ? static_cast<size_t>(a.like) : one) == (b.like >= 0 ? static_cast<size_t>(b.like) : other))
+        return true;
+    if (!present(a) || a.partCount != b.partCount || a.positionCount != b.positionCount || a.unit != b.unit || !a.rig != !b.rig)
+        return false;
+    Bounds box;
+    for (uint32_t i = 0; i < a.positionCount; ++i)
+        box.add(model.atRest()[a.firstPosition + i]);
+    const double near = 1e-5 * length(box.high - box.low);
+    for (uint32_t i = 0; i < a.positionCount; ++i)
+        if (length(model.atRest()[a.firstPosition + i] - model.atRest()[b.firstPosition + i]) > near)
+            return false;
+    for (uint32_t p = 0; p < a.partCount; ++p)
+    {
+        const Part& from = model.parts[a.firstPart + p];
+        const Part& to = model.parts[b.firstPart + p];
+        if (from.triangleCount != to.triangleCount)
+            return false;
+        for (uint32_t k = 0; k < from.triangleCount; ++k)
+        {
+            const Triangle& s = model.triangles[from.firstTriangle + k];
+            const Triangle& t = model.triangles[to.firstTriangle + k];
+            const uint32_t on = b.firstPosition - a.firstPosition;
+            const Material& m = model.materials[s.material];
+            const Material& n = model.materials[t.material];
+            if (s.a + on != t.a || s.b + on != t.b || s.c + on != t.c || m.name != n.name || m.color.r != n.color.r || m.color.g != n.color.g
+                || m.color.b != n.color.b || (m.image < 0) != (n.image < 0))
+                return false;
+        }
+    }
+    if (!a.rig || a.rig == b.rig)
+        return true;
+    return a.rig->points == b.rig->points && a.rig->nodes.size() == b.rig->nodes.size() && a.rig->joints == b.rig->joints
+        && std::equal(a.rig->clips.begin(), a.rig->clips.end(), b.rig->clips.begin(), b.rig->clips.end(),
+            [](const Rig::Clip& x, const Rig::Clip& y) { return x.name == y.name && x.length == y.length && x.tracks.size() == y.tracks.size(); });
+}
+
 Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes, const std::vector<NewItem>& made,
-    const std::vector<size_t>& removed, const std::vector<size_t>& apart)
+    const std::vector<size_t>& removed, const std::vector<size_t>& apart,
+    int64_t with)
 {
     Arranged out;
     Model& all = out.model;
@@ -276,6 +317,8 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
     for (size_t i = 0; i < model.items.size(); ++i)
     {
         like[i] = i;
+        if (with >= 0 && !takesOut(i) && leaves(i))
+            like[i] = static_cast<size_t>(with);
         if (model.items[i].like < 0 || leaves(i))
             continue;
         const size_t from = static_cast<size_t>(model.items[i].like);
@@ -316,7 +359,10 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
         item.like = !takesOut(i) && like[i] != i ? static_cast<int32_t>(like[i]) : -1;
         if (!takesOut(i))
         {
-            whole(model.items[i], std::move(item));
+            // As it will be read again: with all that one has.
+            const Item& from = model.items[like[i]];
+            item.rig = from.rig;
+            whole(from, std::move(item));
             continue;
         }
         const uint32_t firstTriangle = item.partCount ? model.parts[item.firstPart].firstTriangle : 0;
@@ -361,6 +407,13 @@ Arranged arranged(const Model& model, const std::vector<SurfaceStroke>& strokes,
             if (!stroke.dabs.empty())
                 out.paint.push_back(std::move(stroke));
         }
+    }
+    // And what is under paint they are to share instead.
+    for (size_t k = 0; with >= 0 && k < strokes.size(); ++k)
+    {
+        const size_t on = model.itemOf(strokes[k].part);
+        if (!strokes[k].hidden && like[on] != on)
+            out.erased.push_back(k);
     }
     // By the numbers from before anything was taken out.
     uint32_t nextTriangle = static_cast<uint32_t>(model.triangles.size());

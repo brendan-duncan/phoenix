@@ -510,12 +510,15 @@ bool Painting::colorAt(const Camera& view, double x, double y, Color& color) con
     return hit.found;
 }
 
-void Painting::arrange(std::vector<SurfaceStroke> added, Gone gone)
+void Painting::arrange(std::vector<SurfaceStroke> added, Gone gone, std::vector<size_t> erased)
 {
     finish();
     Step step;
     step.added = added.size();
     std::vector<SurfaceStroke>& strokes = own();
+    for (const size_t i : erased)
+        strokes[i].hidden = true;
+    step.erased = std::move(erased);
     std::move(added.begin(), added.end(), std::back_inserter(strokes));
     step.gone = std::move(gone);
     takeOut(step);
@@ -863,9 +866,13 @@ bool fillCopies(Model& read)
     for (size_t i = 0; i < read.items.size(); ++i)
     {
         const Item& item = read.items[i];
-        const size_t from = item.like < 0 ? i : static_cast<size_t>(item.like);
         for (uint32_t p = 0; item.like < 0 && p < item.partCount; ++p)
             has[i] += read.parts[item.firstPart + p].triangleCount;
+    }
+    for (size_t i = 0; i < read.items.size(); ++i)
+    {
+        const Item& item = read.items[i];
+        const size_t from = item.like < 0 ? i : static_cast<size_t>(item.like);
         points += read.items[from].positionCount;
         triangles += has[from];
     }
@@ -929,6 +936,11 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
     const bool pictured = copied || mark[7] == kModelMark[7];
     const bool several = pictured || mark[7] == '2';
     bool sound = reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && (several || mark[7] == '1');
+    if (!sound && reader.good && std::memcmp(mark, kModelMark, sizeof(mark) - 1) == 0 && mark[7] > kCopiesMark && mark[7] <= '9')
+    {
+        error = "This 3D scene was made with a newer version of Phoenix.";
+        return false;
+    }
     const uint32_t points = reader.take<uint32_t>();
     const uint32_t triangles = reader.take<uint32_t>();
     const uint32_t parts = reader.take<uint32_t>();
@@ -1021,10 +1033,8 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
         if (copied)
         {
             item.like = reader.take<int32_t>();
-            sound = sound && item.like >= -1 && item.like < static_cast<int32_t>(i)
-                && (item.like < 0
-                    || (item.partCount == 0 && item.positionCount == 0 && read.items[static_cast<size_t>(item.like)].like < 0
-                        && read.items[static_cast<size_t>(item.like)].partCount > 0));
+            sound = sound && item.like >= -1 && item.like < static_cast<int32_t>(items)
+                && (item.like < 0 || (item.partCount == 0 && item.positionCount == 0));
         }
         sound = sound && reader.good && item.firstPart == nextPart && item.partCount <= parts - nextPart
             && item.firstPosition == nextPoint && item.positionCount <= points - nextPoint;
@@ -1043,6 +1053,9 @@ bool decodeModel(std::string_view bytes, Model& model, std::string& error)
         }
         read.items.push_back(std::move(item));
     }
+    for (const Item& item : read.items)
+        if (sound && reader.good && item.like >= 0)
+            sound = read.items[static_cast<size_t>(item.like)].like < 0 && read.items[static_cast<size_t>(item.like)].partCount > 0;
     if (several && (items == 0 || nextPart != parts || nextPoint != points))
         sound = false;
     if (sound && reader.good && pictured)

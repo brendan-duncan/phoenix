@@ -1614,6 +1614,18 @@ ScenePtr find(const Document& document, const Layer& layer)
     return find(document, nameOf(layer));
 }
 
+std::string whyNot(const Document& document, const std::string& name)
+{
+    std::string error = "The 3D scene of this layer is not in the document.";
+    for (const auto& file : document.extraFiles)
+    {
+        painted3d::Model model;
+        if (file.first == "bin/" + name + kModelEnd && painted3d::decodeModel(text(file.second.get()), model, error))
+            error = "The paint of this 3D scene is damaged.";
+    }
+    return error;
+}
+
 bool isSceneFile(const std::string& path)
 {
     return path.rfind(kFiles, 0) == 0;
@@ -1849,6 +1861,28 @@ std::vector<size_t> duplicate(CommandStack& commands, Document& document, const 
     return numbers;
 }
 
+bool sharePaint(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items)
+{
+    const painted3d::Model& model = *scene->model;
+    if (items.size() < 2)
+        return false;
+    const auto whose = [&](size_t item) { return model.items[item].like < 0 ? item : static_cast<size_t>(model.items[item].like); };
+    const size_t with = whose(items.back());
+    std::vector<size_t> others;
+    for (const size_t item : items)
+    {
+        if (!painted3d::alike(model, with, item))
+            return false;
+        if (whose(item) != with)
+            others.push_back(item);
+    }
+    if (others.empty())
+        return false;
+    commands.push(CommandPtr(new ArrangeSceneCommand(&document, scene,
+        painted3d::arranged(model, scene->painting.strokes(), {}, {}, others, static_cast<int64_t>(with)), "Share 3D Paint")));
+    return true;
+}
+
 bool unsharePaint(CommandStack& commands, Document& document, const ScenePtr& scene, const std::vector<size_t>& items)
 {
     const painted3d::Model& model = *scene->model;
@@ -2000,6 +2034,7 @@ ArrangeSceneCommand::ArrangeSceneCommand(Document* document, ScenePtr scene, pai
     , _after(std::make_shared<painted3d::Model>(std::move(arranged.model)))
     , _paint(std::move(arranged.paint))
     , _gone(std::move(arranged.gone))
+    , _erased(std::move(arranged.erased))
     , _name(name)
 {}
 
@@ -2008,7 +2043,7 @@ void ArrangeSceneCommand::redo()
     if (_made)
         _scene->painting.redo();
     else
-        _scene->painting.arrange(std::move(_paint), std::move(_gone));
+        _scene->painting.arrange(std::move(_paint), std::move(_gone), std::move(_erased));
     _made = true;
     take(*_document, *_scene, _after);
 }

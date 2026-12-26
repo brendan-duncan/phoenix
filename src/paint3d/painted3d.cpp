@@ -270,6 +270,31 @@ void Model::refit(uint32_t index)
 }
 
 /// An item's points in a pose.
+namespace {
+
+Matrix wholeOf(const Placement& at, double unit)
+{
+    const auto about = [](double degrees, int axis) {
+        double turn[4] = {0.0, 0.0, 0.0, std::cos(degrees * kPi / 360.0)};
+        turn[axis] = std::sin(degrees * kPi / 360.0);
+        return Matrix::of({}, turn, {1.0, 1.0, 1.0});
+    };
+    const double none[4] = {0.0, 0.0, 0.0, 1.0};
+    return Matrix::of(at.at, none, {1.0, 1.0, 1.0}) * about(at.turn, 1) * about(at.tilt, 0) * about(at.lean, 2)
+        * Matrix::of({}, none, at.stretch * unit);
+}
+
+} // namespace
+
+bool Model::standing(size_t item, Matrix& whole) const
+{
+    const Placement& at = _pose[item].place;
+    if (items[item].rig || !at.shown || !(at.scale > 0.0))
+        return false;
+    whole = wholeOf(at, at.scale);
+    return true;
+}
+
 void Model::place(const Item& item, const ItemPose& pose, Vec3* out) const
 {
     const Placement& at = pose.place;
@@ -292,14 +317,7 @@ void Model::place(const Item& item, const ItemPose& pose, Vec3* out) const
     const bool turned = at.turn != 0.0 || at.tilt != 0.0 || at.lean != 0.0;
     if (unit == 1.0 && !turned && at.at == Vec3() && at.stretch == Vec3{1.0, 1.0, 1.0})
         return;
-    const auto about = [](double degrees, int axis) {
-        double turn[4] = {0.0, 0.0, 0.0, std::cos(degrees * kPi / 360.0)};
-        turn[axis] = std::sin(degrees * kPi / 360.0);
-        return Matrix::of({}, turn, {1.0, 1.0, 1.0});
-    };
-    double none[4] = {0.0, 0.0, 0.0, 1.0};
-    const Matrix whole = Matrix::of(at.at, none, {1.0, 1.0, 1.0}) * about(at.turn, 1) * about(at.tilt, 0) * about(at.lean, 2)
-        * Matrix::of({}, none, at.stretch * unit);
+    const Matrix whole = wholeOf(at, unit);
     for (uint32_t i = 0; i < item.positionCount; ++i)
         out[i] = whole.map(out[i]);
 }

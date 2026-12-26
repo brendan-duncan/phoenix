@@ -30,6 +30,9 @@ public:
     /// The graphics card, and the memory the painting takes on it in MB.
     std::string device() const override;
     size_t megabytes() const;
+    /// How many dabs to draw at one time when there are more in view. More
+    /// at a time takes more memory.
+    void drawAtOnce(size_t dabs);
 
 private:
     struct State;

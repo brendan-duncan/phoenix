@@ -1577,6 +1577,52 @@ TEST(scene3d_copies_share_one_paint)
     CHECK(kept(made) == single);
 }
 
+TEST(scene3d_copies_come_to_share_again)
+{
+    Made made;
+    made.paint(90.0);
+    // Two that share, two with paint of their own, and another model.
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {9.0, 0.0, 0.0}}}, "Copy", true);
+    scene3d::duplicate(made.stack, *made.document, made.scene, {{0, {0.0, 0.0, -9.0}}, {0, {9.0, 0.0, -9.0}}});
+    made.stack.push(fla::CommandPtr(new scene3d::AddModelCommand(
+        made.document, made.scene, scene3d::withShape(*made.scene, Shape::Box, 1.0, {0.0, 0.0, 30.0}))));
+    const size_t strokes = strokesOn(made, 0);
+    // Others paint the first two, and it goes with the last picked.
+    made.scene->model->pose(scene3d::poseAt(*made.layer, *made.scene->model, 0, 24.0));
+    made.paint(110.0);
+    CHECK(strokesOn(made, 0) + strokesOn(made, 1) + strokesOn(made, 2) + strokesOn(made, 3) > strokes * 3);
+    const std::string before = kept(made);
+    const size_t on0 = strokesOn(made, 0);
+    const size_t on3 = strokesOn(made, 3);
+    CHECK(!scene3d::sharePaint(made.stack, *made.document, made.scene, {0, 1}));
+    CHECK(!scene3d::sharePaint(made.stack, *made.document, made.scene, {4, 0}));
+    // The first leaves its copy, which keeps the paint they had. What they
+    // share may come after them.
+    CHECK(scene3d::sharePaint(made.stack, *made.document, made.scene, {0, 2, 3}));
+    const Model& model = *made.scene->model;
+    CHECK(model.items[0].like == 3 && model.items[1].like == -1 && model.items[2].like == 3 && model.items[3].like == -1);
+    CHECK(strokesOn(made, 0) == 0 && strokesOn(made, 1) == on0 && strokesOn(made, 2) == 0 && strokesOn(made, 3) == on3);
+    std::string error;
+    Model read;
+    CHECK(decodeModel(encodeModel(model), read, error) && read.items[0].like == 3 && read.triangles.size() == model.triangles.size());
+    CHECK(encodeModel(read) == encodeModel(model));
+    std::vector<SurfaceStroke> again;
+    CHECK(decodePainting(encodePainting(made.scene->painting.strokes(), model.triangles.size()), read, again, error) && again.size() == on0 + on3);
+    const Picture shared = shownOn(made, 0);
+    const std::string after = kept(made);
+    made.stack.undo();
+    CHECK(kept(made) == before);
+    made.stack.redo();
+    CHECK(kept(made) == after && apart(shownOn(made, 0), shared) == 0);
+    // And taken out again, whoever has the paint.
+    CHECK(scene3d::remove(made.stack, *made.document, made.scene, {3}));
+    CHECK(made.scene->model->items[0].like == -1 && made.scene->model->items[2].like == 0 && strokesOn(made, 0) == on3);
+
+    std::string newer = encodeModel(*made.scene->model);
+    newer[7] = '7';
+    CHECK(!decodeModel(newer, read, error) && error.find("newer version") != std::string::npos);
+}
+
 TEST(scene3d_painting_a_copy_paints_them_all)
 {
     Made made;

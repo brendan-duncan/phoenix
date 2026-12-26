@@ -117,7 +117,7 @@ struct Item
     Placement home;
     /// What moves it, or null.
     std::shared_ptr<const Rig> rig;
-    /// The item before it that it is a copy of and shares the paint of, or
+    /// The item that it is a copy of and shares the paint of, or
     /// -1. It has the same points and objects as that one, which is itself
     /// no such copy. All their paint is kept on that one's triangles.
     int32_t like = -1;
@@ -168,6 +168,9 @@ public:
     /// Goes up when anything moves, and which it was at for each part.
     uint64_t moved() const { return _moved; }
     uint64_t moved(uint32_t part) const { return _movedAt[part]; }
+    /// Where an item that nothing bends stands, from its points at rest: false
+    /// when it is hidden or has a rig.
+    bool standing(size_t item, Matrix& whole) const;
     /// How much larger a triangle is than at rest, as a length: 0 for one
     /// that is hidden.
     double stretch(uint32_t triangle) const;

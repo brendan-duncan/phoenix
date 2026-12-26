@@ -40,6 +40,8 @@ public:
         std::function<void()> separate;
         /// Gives them paint of their own instead of shared.
         std::function<void()> unshare;
+        /// Has them share the paint of the one picked last.
+        std::function<void()> share;
         std::function<void()> remove;
         std::function<void()> hide;
         /// Locks them, or with false unlocks all there are.
@@ -91,6 +93,7 @@ private:
     QAction* _vary = nullptr;
     /// Those that need models picked, and what they need of them.
     std::vector<QAction*> _needPicked;
+    QAction* _sharePaint = nullptr;
     QCheckBox* _snap = nullptr;
     class QDoubleSpinBox* _step = nullptr;
     class QLabel* _hint = nullptr;

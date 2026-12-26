@@ -282,6 +282,8 @@ void Paint3DWindow::setLayout3D(Layout layout)
     item("paint3DJoin", "Join into One", QKeySequence(Qt::CTRL | Qt::Key_J), [this] { _layout3D.join(); });
     item("paint3DSeparate", "Separate into Objects", QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_J), [this] { _layout3D.separate(); });
     item("paint3DUnshare", "Give Its Own Paint", Qt::Key_U, [this] { _layout3D.unshare(); });
+    item("paint3DSharePaint", "Share Paint of the Last Picked", QKeySequence(Qt::SHIFT | Qt::Key_U), [this] { _layout3D.share(); });
+    _sharePaint = _needPicked.back();
     item("paint3DHide", "Hide", Qt::Key_H, [this] { _layout3D.hide(); });
     item("paint3DLock", "Lock", Qt::Key_L, [this] { _layout3D.lock(true); });
     item("paint3DUnlockAll", "Unlock All", QKeySequence(Qt::SHIFT | Qt::Key_L), [this] { _layout3D.lock(false); }, false);
@@ -369,6 +371,8 @@ void Paint3DWindow::refresh()
         action->setEnabled(placing);
     for (QAction* action : _needPicked)
         action->setEnabled(placing && !_canvas->picked().empty());
+    if (_sharePaint)
+        _sharePaint->setEnabled(placing && _canvas->picked().size() > 1);
     for (int i = 0; i < 3; ++i)
         if (_handles[i])
             _handles[i]->setChecked(!stamping && static_cast<int>(_canvas->handles) == i);

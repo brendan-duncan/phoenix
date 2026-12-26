@@ -295,6 +295,26 @@ void MainWindow::unshare3DPaint()
     _paint3D->statusBar()->showMessage(picked.size() == 1 ? "It has paint of its own now." : "Each has paint of its own now.", 4000);
 }
 
+void MainWindow::share3DPaint()
+{
+    const fla::scene3d::ScenePtr scene = laidOut3DScene();
+    if (!scene)
+        return;
+    const std::vector<size_t> picked = _paint3D->canvas()->picked();
+    const auto say = [this](const char* text) { _paint3D->statusBar()->showMessage(text, 6000); };
+    if (picked.size() < 2)
+        return say("Pick the models that are to share, and last the one whose paint they get: Shift-click adds one.");
+    if (!fla::scene3d::sharePaint(_editContext.commandStack(), *_flaDocument->document, scene, picked))
+    {
+        for (const size_t item : picked)
+            if (!painted3d::alike(*scene->model, picked.back(), item))
+                return say("Only copies of the same model can share their paint.");
+        return say("They share their paint already.");
+    }
+    added3DModels(picked);
+    say("They have the paint of the one picked last, and share it from now on.");
+}
+
 void MainWindow::delete3DModels()
 {
     const fla::scene3d::ScenePtr scene = laidOut3DScene();
@@ -561,7 +581,7 @@ void MainWindow::paint3DScene()
     const fla::scene3d::ScenePtr scene = layer ? fla::scene3d::find(*document, *layer) : nullptr;
     if (!scene)
     {
-        statusBar()->showMessage(layer ? "The 3D scene of this layer is not in the document."
+        statusBar()->showMessage(layer ? QString::fromStdString(fla::scene3d::whyNot(*document, fla::scene3d::nameOf(*layer)))
                                        : "There is no 3D scene here yet: Insert > 3D Scene brings a model or a plain shape in.", 5000);
         return;
     }
@@ -625,7 +645,8 @@ void MainWindow::paint3DScene()
                     _timelineView->setCurrentLayer(_paint3DLayer);
                 add3DModel();
             }, [this] { duplicate3DModels(); },
-            [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { unshare3DPaint(); }, [this] { delete3DModels(); }, [this] { hide3DModels(); },
+            [this] { regroup3DModels(true); }, [this] { regroup3DModels(false); }, [this] { unshare3DPaint(); }, [this] { share3DPaint(); },
+            [this] { delete3DModels(); }, [this] { hide3DModels(); },
             [this](bool on) { lock3DModels(on); }});
         QAction* keyModel = window->act("Key Model", QKeySequence(Qt::SHIFT | Qt::Key_K),
             "Give the models picked a keyframe where they are on this frame. From then on, placing them on another frame moves them there over time",
