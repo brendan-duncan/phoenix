@@ -487,6 +487,10 @@ set(HEADERS
     src/edit/three_d.h
     src/edit/behaviors.h
     src/edit/shape_operators.h
+    src/edit/charts.h
+    src/edit/data_tables.h
+    src/edit/layout_grid.h
+    src/edit/number_format.h
     src/edit/text_animators.h
     src/edit/adjustments.h
     src/edit/node_graph.h
@@ -671,6 +675,8 @@ set(SOURCES
     src/gui/script_api.cpp
     src/gui/script_runner.cpp
     src/gui/main_window_inbetween.cpp
+    src/gui/main_window_design.cpp
+    src/gui/data_tables_dialog.cpp
     src/gui/main_window_share.cpp
     src/gui/share_dialog.cpp
     src/gui/output_panel.cpp

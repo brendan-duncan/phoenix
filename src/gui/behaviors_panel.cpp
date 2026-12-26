@@ -1,5 +1,6 @@
 #include "behaviors_panel.h"
 #include "modal.h"
+#include "data_tables_dialog.h"
 #include "property_link_dialog.h"
 #include "../edit/property_links.h"
 #include "../jsfl/behavior_frames.h"
@@ -17,6 +18,8 @@
 #include "../edit/command_stack.h"
 #include "../edit/property_command.h"
 #include "../edit/shape_operators.h"
+#include "../edit/charts.h"
+#include "../edit/data_tables.h"
 #include "../edit/text_animators.h"
 #include "../edit/guide_path.h"
 #include "../data/frame.h"
@@ -267,6 +270,29 @@ QImage operatedSample(const std::vector<fla::behaviors::Applied>& list, int fram
         wave << QPointF(x, 68.0 + 10.0 * std::sin(x / 20.0));
     const std::vector<fla::shapeops::Line> strokes = {lineOf(wave, false)};
 
+    // A chart takes the place of what is drawn.
+    if (const fla::behaviors::Applied* chart = fla::charts::chartOf(list))
+    {
+        painter.setPen(Qt::NoPen);
+        fla::charts::Settings settings = fla::charts::settingsOf(*chart, frame);
+        settings.reveal = std::min(1.0, frame / 24.0);
+        settings.textColor = 0xE0E0E0;
+        const fla::charts::Drawing drawing = fla::charts::draw(settings, -130.0, -85.0, 260.0, 170.0, nullptr);
+        for (const fla::charts::Area& area : drawing.areas)
+        {
+            QColor paint(QRgb(0xFF000000u | area.color));
+            paint.setAlphaF(static_cast<float>(area.alpha));
+            painter.setBrush(paint);
+            for (const std::vector<fla::Point>& ring : area.rings)
+            {
+                QPolygonF polygon;
+                for (const fla::Point& point : ring)
+                    polygon << QPointF(point.x, point.y);
+                painter.drawPolygon(polygon);
+            }
+        }
+        return picture;
+    }
     const std::vector<fla::shapeops::Line> filled = fla::shapeops::apply(outlines, false, list, frame, 24.0);
     QPainterPath fills = pathOf(filled);
     fills.setFillRule(Qt::WindingFill);
@@ -1471,6 +1497,33 @@ void BehaviorsPanel::fillSettings()
             }
             combo->addItems(names);
             combo->setCurrentText(QString::fromStdString(current));
+            // Bound to a data table, it shows what the table gives.
+            const std::string bound = applied.valueAt(fla::tables::bindingKey(name), now, "");
+            QToolButton* data = nullptr;
+            if (spec.type == "text")
+            {
+                data = new QToolButton(_settings);
+                data->setObjectName("dataBinding_" + QString::fromStdString(name));
+                data->setText(bound.empty() ? "Data" : "Data \u2713");
+                data->setToolTip("Take this from a column or a cell of a data table");
+                dataMenu(data, row, name, false);
+                if (!bound.empty())
+                {
+                    std::string value;
+                    std::string error;
+                    fla::tables::Binding binding;
+                    const fla::Document* document = _links.document ? _links.document() : nullptr;
+                    const bool good = document && binding.decode(bound) &&
+                        fla::tables::value(fla::tables::of(*document), binding, value, error);
+                    if (good)
+                        combo->setCurrentText(QString::fromStdString(value).replace('\n', ", "));
+                    combo->setEnabled(false);
+                    data->setToolTip(good ? QString("From data table %1").arg(QString::fromStdString(binding.table))
+                                          : QString::fromStdString(error));
+                    if (!good)
+                        data->setText("Data !");
+                }
+            }
             if (spec.type == "object")
                 combo->setToolTip(names.isEmpty() ? "Give the other instance a name in the Properties panel first"
                                                   : "The instance name of another symbol instance on this timeline");
@@ -1505,6 +1558,15 @@ void BehaviorsPanel::fillSettings()
                         refresh();
                     });
                 });
+                addRow(holder);
+            }
+            else if (data)
+            {
+                QWidget* holder = new QWidget(_settings);
+                QHBoxLayout* line = new QHBoxLayout(holder);
+                line->setContentsMargins(0, 0, 0, 0);
+                line->addWidget(combo, 1);
+                line->addWidget(data);
                 addRow(holder);
             }
             else
@@ -1567,10 +1629,11 @@ void BehaviorsPanel::fillSettings()
             link->setObjectName("propertyLink_" + QString::fromStdString(name));
             const std::string keyName = "@link." + name;
             const std::string previous = applied.valueAt(keyName, now, "");
-            link->setText(previous.empty() ? "Link" : "Linked");
-            link->setToolTip("Drive this setting from another channel. The box keeps its fallback value.");
+            const bool fromTable = !applied.valueAt(fla::tables::bindingKey(name), now, "").empty();
+            link->setText(fromTable ? "Data" : previous.empty() ? "Link" : "Linked");
+            link->setToolTip("Drive this setting from another channel or a data table. The box keeps its fallback value.");
             line->addWidget(link);
-            connect(link, &QToolButton::clicked, this, [this, row, applied, previous, keyName, now]() {
+            const auto toChannel = [this, row, applied, previous, keyName, now, name]() {
                 const auto selected = targets();
                 if (selected.empty())
                     return;
@@ -1584,13 +1647,23 @@ void BehaviorsPanel::fillSettings()
                         if (row >= static_cast<int>(list.size()) || list[row].type != applied.type)
                             return;
                         if (!value.empty())
+                        {
                             list[row].params[keyName] = value;
+                            list[row].params.erase(fla::tables::bindingKey(name));
+                        }
                         else
                             list[row].params.erase(keyName);
                     });
                     refresh();
                 });
-            });
+            };
+            // Straight to the channels while there is no table to choose.
+            const fla::Document* document = _links.document ? _links.document() : nullptr;
+            if (!fromTable && (!document || fla::tables::of(*document).empty()))
+                connect(link, &QToolButton::clicked, this, toChannel);
+            else
+                dataMenu(link, row, name, true,
+                    [this, toChannel](QMenu* menu) { menu->addAction("Link to a Channel...", this, toChannel); });
             connect(slider, &QSlider::valueChanged, this, [this, row, name, box, low, sliderStep](int position) {
                 const double v = low + position * sliderStep;
                 const QSignalBlocker quiet(box);
@@ -1605,6 +1678,53 @@ void BehaviorsPanel::fillSettings()
             addRow(holder);
         }
     }
+}
+
+void BehaviorsPanel::dataMenu(QToolButton* button, int row, const std::string& name, bool number,
+    const std::function<void(QMenu*)>& more)
+{
+    const std::vector<fla::behaviors::Applied> list = shown();
+    const fla::Document* document = _links.document ? _links.document() : nullptr;
+    if (!document || row < 0 || row >= static_cast<int>(list.size()))
+        return;
+    const std::string type = list[static_cast<size_t>(row)].type;
+    const std::string key = fla::tables::bindingKey(name);
+    const std::string previous = list[static_cast<size_t>(row)].valueAt(key, frame(), "");
+    const std::vector<fla::tables::Table> tables = fla::tables::of(*document);
+    const std::vector<fla::DOMElement*> selected = targets();
+    const auto bind = [this, row, type, name, key, selected](const std::string& value) {
+        if (targets() != selected)
+            return;
+        edit(value.empty() ? "Unbind Data" : "Bind Data", [&](std::vector<fla::behaviors::Applied>& entries) {
+            if (row >= static_cast<int>(entries.size()) || entries[static_cast<size_t>(row)].type != type)
+                return;
+            auto& params = entries[static_cast<size_t>(row)].params;
+            if (value.empty())
+                params.erase(key);
+            else
+            {
+                params[key] = value;
+                params.erase("@link." + name);
+            }
+        });
+        // The button that asked is on what this fills again.
+        QTimer::singleShot(0, this, [this]() { refresh(); });
+    };
+    auto* menu = new QMenu(button);
+    button->setMenu(menu);
+    button->setPopupMode(QToolButton::InstantPopup);
+    if (more)
+        more(menu);
+    menu->addAction("From a Data Table...", this, [this, tables, previous, number, bind]() {
+        data_dialogs::editBinding(this, tables, previous, number, bind);
+    })->setEnabled(!tables.empty());
+    if (!previous.empty())
+        menu->addAction("Let Go of the Table", this, [bind]() { bind(std::string()); });
+    menu->addSeparator();
+    menu->addAction("Data Tables...", this, [this]() {
+        if (_links.editDataTables)
+            _links.editDataTables();
+    });
 }
 
 void BehaviorsPanel::edit(const std::string& name, const std::function<void(std::vector<fla::behaviors::Applied>&)>& change,

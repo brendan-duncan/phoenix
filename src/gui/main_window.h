@@ -1,6 +1,7 @@
 #pragma once
 
 #include "paint3d_canvas.h"
+#include "../edit/data_tables.h"
 #include "../edit/audio_analysis.h"
 #include "../edit/templates.h"
 #include "phoenix_view.h"
@@ -709,10 +710,15 @@ private slots:
     /// The frames of \a layer whose keyframes hold shapes with operators,
     /// as runs (first and last frame).
     static std::vector<std::pair<int, int>> shapeOperatorRuns(const fla::Layer& layer);
+    /// The frames of \a layer with instances pinned to words that change on
+    /// the timeline, as runs, and those instances left where their pins put
+    /// them on each frame.
+    static std::vector<std::pair<int, int>> pinnedRuns(const fla::Layer& layer);
+    void bakePinned(fla::Layer& layer, int first, int last);
     /// \a text as its letter animators leave it on frame \a at: a text field
     /// for each letter shown, placed, turned, scaled and faded. The caller
     /// owns them.
-    std::vector<fla::StaticText*> bakedText(const fla::StaticText& text, int at);
+    std::vector<fla::StaticText*> bakedText(const fla::StaticText& field, int at);
     void reverseFrames();
     void inspectAnimation(int mode);
     void editStackKeys();
@@ -721,6 +727,13 @@ private slots:
     /// onto labels.
     void soundMarkers();
     void soundToKeys();
+    /// Modify > Motion Graphics > Data Tables: the document's tables.
+    void editDataTables();
+    /// Reads again the tables that follow a file which has changed.
+    void refreshDataTables();
+    /// Modify > Align > Arrange in Grid, and View > Guides > Layout Guides.
+    void arrangeInGrid();
+    void layoutGuides();
     void snapKeyframesToMarkers();
     void checkMotion();
     void compareNodeImages();
@@ -1025,6 +1038,15 @@ private:
     /// Bitmaps open in another program: the file each was written to, by
     /// bitmap name, watched for saves.
     class QFileSystemWatcher* _editedBitmaps = nullptr;
+    /// The files the data tables of the document shown follow, and the wait
+    /// for one that changes to be written out.
+    class QFileSystemWatcher* _dataFiles = nullptr;
+    class QTimer* _dataChanged = nullptr;
+    /// Watches the files the document's tables follow now; \a opened reads
+    /// them too, for what changed while the document was closed.
+    void followDataFiles(bool opened);
+    void setDataTables(const std::vector<fla::tables::Table>& tables, const char* name, int mergeId);
+    class QAction* _showGuidesAction = nullptr;
     /// Bitmaps out in another program: the file, and the document the
     /// bitmap is in, which alone takes the change back.
     struct EditedBitmap

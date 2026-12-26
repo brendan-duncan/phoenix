@@ -70,6 +70,21 @@ void setRigging(Rigging given)
 
 namespace {
 
+Measuring& measuring()
+{
+    static Measuring set;
+    return set;
+}
+
+} // namespace
+
+void setMeasuring(Measuring given)
+{
+    measuring() = std::move(given);
+}
+
+namespace {
+
 /// How deep behaviors are running inside others: one asking about another
 /// instance, or about the layers it is parented to, runs theirs.
 thread_local int nesting = 0;
@@ -447,6 +462,17 @@ Copies evaluateOn(Engine& engine, const SymbolInstance& instance, const Transfor
             return false;
         const Nested nested;
         return rigging()(*layer, at, matrix);
+    };
+    moment.drawings = lengthOf(instance.symbol);
+    moment.reach = [&instance](int drawing, double& left, double& right) {
+        if (nesting >= kDeepestParents || !instance.symbol || !measuring())
+            return false;
+        const Nested nested;
+        if (!measuring()(*instance.symbol, drawing, left, right))
+            return false;
+        left -= instance.transformationPoint.x;
+        right -= instance.transformationPoint.x;
+        return true;
     };
     // The lines on another layer, kept while this moment lasts: once for the
     // whole of a span that nothing on it moves through.

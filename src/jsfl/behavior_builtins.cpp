@@ -1007,9 +1007,9 @@ behavior({
         {"flowlayout", R"JS(
 behavior({
     name: "Flow Layout",
-    description: "Wrap graphic frames into rows. Set item widths in pixels and key or link the available width to reflow the layout.",
+    description: "Wrap graphic frames into rows. Leave the item widths empty to use each drawing's own, and key or link the available width to reflow the layout.",
     params: {
-        widths: {label: "Item widths", type: "text", value: "60, 90, 40, 110, 80"},
+        widths: {label: "Item widths (empty to measure)", type: "text", value: "60, 90, 40, 110, 80"},
         width: {label: "Available width", value: 300, min: 1, max: 10000},
         gap: {label: "Gap", value: 12, max: 500},
         step: {label: "Row height", value: 60, min: 1, max: 1000},
@@ -1017,9 +1017,24 @@ behavior({
         frames: {label: "Use consecutive drawings", type: "checkbox", value: true}
     },
     evaluate: function(ctx, p) {
-        var widths = p.widths.split(/[,;\s]+/).map(Number).filter(function(w) {
-            return w > 0 && isFinite(w);
-        }).slice(0, 1000);
+        var widths, lefts = [], frames = [];
+        if (p.widths.trim())
+            widths = p.widths.split(/[,;\s]+/).map(Number).filter(function(w) {
+                return w > 0 && isFinite(w);
+            }).slice(0, 1000);
+        else {
+            // Every drawing with something on it, as wide as it is drawn.
+            var size = Math.abs(ctx.keyed.scaleX * ctx.current.scaleX);
+            widths = [];
+            for (var d = 0; d < Math.min(1000, ctx.drawings); ++d) {
+                var reach = ctx.drawing(d);
+                if (!reach || !(reach.right > reach.left) || !size)
+                    continue;
+                widths.push((reach.right - reach.left) * size);
+                lefts.push(reach.left * size);
+                frames.push(d);
+            }
+        }
         var copies = [], row = 0;
         for (var i = 0; i < widths.length; ++row) {
             var end = i+1, used = widths[i];
@@ -1029,7 +1044,10 @@ behavior({
             var x = p.align === "Right" ? space : p.align === "Center" ? space / 2 : 0;
             var gap = p.gap + (p.align === "Justify" ? space / Math.max(1, end - i - 1) : 0);
             for (; i < end; ++i) {
-                copies.push({x:x + widths[i] / 2, y:row * p.step, holdFrame:p.frames ? i : -1});
+                if (frames.length)
+                    copies.push({x:x - lefts[i], y:row * p.step, holdFrame:frames[i]});
+                else
+                    copies.push({x:x + widths[i] / 2, y:row * p.step, holdFrame:p.frames ? i : -1});
                 x += widths[i] + gap;
             }
         }
@@ -1051,7 +1069,9 @@ behavior({
         radius: {label: "Inner radius", value: 80, max: 3000}
     },
     evaluate: function(ctx, p) {
-        var data = p.values.trim().split(/[,;\s]+/).filter(function(v) {return v && isFinite(Number(v));}).slice(0, 1000);
+        // An empty cell of a data table comes as nan, and keeps its place.
+        var data = p.values.trim().split(/[,;\s]+/).filter(function(v) {return v && (v === "nan" || isFinite(Number(v)));})
+            .map(function(v) {return v === "nan" ? 0 : v;}).slice(0, 1000);
         var max = p.max > 0 ? p.max : data.reduce(function(m, v) {return Math.max(m, Math.abs(v));}, 0) || 1;
         return {copies: data.map(function(v, i) {
             var pos = (i / Math.max(1, data.length - 1) - (data.length > 1 ? 0.5 : 0)) * p.width;

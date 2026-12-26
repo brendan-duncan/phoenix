@@ -98,6 +98,7 @@
 #include "../geom/fill_tracing.h"
 #include "../edit/frame_commands.h"
 #include "../geom/curve.h"
+#include "../edit/charts.h"
 #include "../geom/nine_slice.h"
 #include "../geom/shape_geometry.h"
 #include "../data/bitmap_fill.h"
@@ -109,6 +110,7 @@
 #include "../data/morph_shape.h"
 #include "../data/morph_curves.h"
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <memory>
 #include <map>
@@ -8638,8 +8640,16 @@ void PhoenixView::drawShape(QPainter& painter, const fla::Shape* shape, const fl
     if (fla::shapeops::any(*shape))
     {
         const int at = (frame ? frame->index : 0) + std::max(0, _elapsed);
-        for (const PathCacheEntry& entry : paths())
-            paintEntry(painter, operatedEntry(*shape, entry, at));
+        // A chart alone is drawn as it is made, its letters with their
+        // curves.
+        const std::vector<fla::behaviors::Applied> list = fla::shapeops::of(*shape);
+        const bool chart = fla::charts::chartOf(list) != nullptr;
+        const bool changed = std::any_of(list.begin(), list.end(), [](const fla::behaviors::Applied& each) {
+            return each.enabled && each.type != fla::charts::kOperator;
+        });
+        const PathCacheList made = chart ? chartedEntries(*shape, paths(), at) : PathCacheList();
+        for (const PathCacheEntry& entry : chart ? made : paths())
+            paintEntry(painter, changed ? operatedEntry(*shape, entry, at) : entry);
         if (isSelected && _showBounds)
             drawOverlayPoints(painter, shape);
         return;
@@ -8773,13 +8783,11 @@ bool PhoenixView::templatedText(const fla::StaticText& text, fla::StaticText& ou
             font = nullptr;
     }
     // Source Text: the words keyed for this frame.
-    if (!words && fla::textanim::any(text))
+    if (!words)
         if (const fla::Frame* keyframe = owningFrame(&text))
         {
             std::string keyed;
-            const int at = keyframe->index + std::max(0, _elapsed);
-            if (fla::textanim::sourceTextOf(fla::links::resolve(text, fla::textanim::of(text), at), at, keyed) &&
-                !keyed.empty())
+            if (sourceText(text, keyframe->index + std::max(0, _elapsed), keyed))
                 words = keyed;
         }
     if (!words && !font && !_instancePalette)
@@ -8799,6 +8807,45 @@ bool PhoenixView::templatedText(const fla::StaticText& text, fla::StaticText& ou
     return true;
 }
 
+bool PhoenixView::sourceText(const fla::StaticText& text, int at, std::string& words)
+{
+    return fla::textanim::any(text) &&
+        fla::textanim::sourceTextOf(fla::links::resolve(text, fla::textanim::of(text), at), at, words);
+}
+
+QRectF PhoenixView::pinnedReach(const fla::Timeline& timeline, const fla::templates::Pin& pin, int at)
+{
+    const fla::StaticText* text = fla::templates::pinnedText(timeline, pin, at);
+    const fla::Frame* keyframe = owningFrame(text);
+    if (!keyframe)
+        return QRectF();
+    const ElapsedScope elapsed(_elapsed, at - keyframe->index);
+    fla::StaticText shown(*text);
+    templatedText(*text, shown);
+    if (TextLayout::joinedText(shown).trimmed().isEmpty())
+        return QRectF();
+    if (!pin.letters || !fla::textanim::any(shown))
+        return textReach(shown);
+    // The letters shown so far, where they come to rest: a letter sliding
+    // in does not shake what is round it.
+    std::vector<fla::textanim::Change> changes = textChanges(shown, -1, text);
+    const std::vector<fla::behaviors::Applied> list = fla::textanim::of(shown);
+    const bool along = std::any_of(list.begin(), list.end(),
+        [](const fla::behaviors::Applied& each) { return each.enabled && each.type == "path"; });
+    if (!along)
+        for (fla::textanim::Change& change : changes)
+        {
+            fla::textanim::Change rest;
+            rest.alpha = change.alpha < 0.05 || change.scale == 0.0 ? 0.0 : 1.0;
+            change = rest;
+        }
+    QRectF reach;
+    for (const QPolygonF& box : TextLayout::animatedBoxes(shown, changes))
+        reach = reach.isNull() ? box.boundingRect() : reach.united(box.boundingRect());
+    const fla::Transform& m = text->transform;
+    return reach.isNull() ? reach : QTransform(m.m11, m.m12, m.m21, m.m22, m.tx, m.ty).mapRect(reach);
+}
+
 fla::Transform PhoenixView::pinnedTransform(const fla::SymbolInstance& instance, const fla::Transform& transform)
 {
     const fla::templates::Pin pin = fla::templates::pinOf(instance);
@@ -8811,17 +8858,59 @@ fla::Transform PhoenixView::pinnedTransform(const fla::SymbolInstance& instance,
         return transform;
     // The field it is pinned to, on the frame shown.
     const int at = keyframe->index + std::max(0, _elapsed);
-    const fla::StaticText* text = nullptr;
-    for (const fla::Layer* each : timeline->layers)
-        for (const fla::Frame* frame : each ? each->frames : std::vector<fla::Frame*>())
-            if (!text && frame && frame->index <= at && at < frame->index + std::max(1, frame->duration))
-                for (const fla::Element* element : frame->elements)
-                    if (element && element->elementType() == fla::Element::Type::StaticText &&
-                        static_cast<const fla::StaticText*>(element)->instanceName == pin.text)
-                    {
-                        text = static_cast<const fla::StaticText*>(element);
-                        break;
-                    }
+    const auto boxOf = [&]() {
+        return QTransform(transform.m11, transform.m12, transform.m21, transform.m22, transform.tx, transform.ty)
+            .mapRect(symbolFramesBounds(instance.symbol, symbolFrame(instance), symbolFrame(instance)));
+    };
+    if (pin.fit())
+    {
+        const QRectF now = pinnedReach(*timeline, pin, at);
+        if (now.isNull())
+            return fla::Transform(0.0, 0.0, 0.0, 0.0, transform.tx, transform.ty);
+        // Gliding to a new size: grown by the time longer words come up, and
+        // shrunk after shorter ones do, so that it is always round them. The
+        // average of the last frames, those in the middle counting most,
+        // each taken as large as the frames that follow it as far as this
+        // one is from the first. Only while there are words.
+        const int span = std::max(1, pin.ease);
+        std::vector<QRectF> before = {now};
+        while (static_cast<int>(before.size()) < span && at >= static_cast<int>(before.size()))
+        {
+            const QRectF then = pinnedReach(*timeline, pin, at - static_cast<int>(before.size()));
+            if (then.isNull())
+                break;
+            before.push_back(then);
+        }
+        std::vector<QRectF> reaches(before.rbegin(), before.rend());
+        for (int ahead = 1; ahead < span; ++ahead)
+        {
+            const QRectF then = pinnedReach(*timeline, pin, at + ahead);
+            if (then.isNull())
+                break;
+            reaches.push_back(then);
+        }
+        double sides[4] = {0.0, 0.0, 0.0, 0.0};
+        double total = 0.0;
+        for (size_t back = 0; back < before.size(); ++back)
+        {
+            const size_t first = before.size() - 1 - back;
+            QRectF widest = reaches[first];
+            for (size_t i = first + 1; i < std::min(reaches.size(), first + static_cast<size_t>(span)); ++i)
+                widest = widest.united(reaches[i]);
+            const double u = (static_cast<double>(back) + 0.5) / span;
+            const double weight = u * (1.0 - u);
+            const double each[4] = {widest.left(), widest.top(), widest.right(), widest.bottom()};
+            for (int i = 0; i < 4; ++i)
+                sides[i] += each[i] * weight;
+            total += weight;
+        }
+        const QRectF box = boxOf();
+        fla::Transform placed = fla::templates::fitted(pin, box.left(), box.top(), box.width(), box.height(),
+            sides[0] / total, sides[1] / total, sides[2] / total, sides[3] / total);
+        placed.concatenate(transform);
+        return placed;
+    }
+    const fla::StaticText* text = fla::templates::pinnedText(*timeline, pin, at);
     if (!text)
         return transform;
     fla::StaticText shown(*text);
@@ -8830,8 +8919,7 @@ fla::Transform PhoenixView::pinnedTransform(const fla::SymbolInstance& instance,
     // Where the letters reach, as drawn and as shown, on the timeline.
     const QRectF drawn = textReach(*text);
     const QRectF now = textReach(shown);
-    const QRectF box = QTransform(transform.m11, transform.m12, transform.m21, transform.m22, transform.tx, transform.ty)
-                           .mapRect(symbolFramesBounds(instance.symbol, symbolFrame(instance), symbolFrame(instance)));
+    const QRectF box = boxOf();
     // Moved with an edge, or stretched to keep its room around the words.
     double sx = 1.0, sy = 1.0, dx = 0.0, dy = 0.0;
     const auto stretch = [](double start, double length, double from, double to, double& scale, double& shift) {
@@ -8988,9 +9076,10 @@ std::vector<fla::Shape*> PhoenixView::bakedShape(const fla::Shape& shape, int at
         return std::unique_ptr<fla::FillStyle>(solid);
     };
     const bool tapered = fla::shapeops::taperOf(fla::links::resolve(shape, fla::shapeops::of(shape), at), at).on;
+    const PathCacheList entries = chartedEntries(shape, shapePaths(&shape), at);
     for (int pass = 0; pass < 2; ++pass)
     {
-        for (const PathCacheEntry& entry : shapePaths(&shape))
+        for (const PathCacheEntry& entry : entries)
         {
             const bool stroke = entry.fillIndex < 0;
             if ((pass == 0) == stroke)
@@ -9027,6 +9116,78 @@ std::vector<fla::Shape*> PhoenixView::bakedShape(const fla::Shape& shape, int at
                 made.push_back(piece);
             }
         }
+    }
+    return made;
+}
+
+PhoenixView::PathCacheList PhoenixView::chartedEntries(const fla::Shape& shape, const PathCacheList& paths, int at) const
+{
+    const std::vector<fla::behaviors::Applied> list = fla::links::resolve(shape, fla::shapeops::of(shape), at);
+    const fla::behaviors::Applied* chart = fla::charts::chartOf(list);
+    if (!chart)
+        return paths;
+    QRectF box;
+    for (const PathCacheEntry& entry : paths)
+        box = box.isNull() ? entry.painterPath.boundingRect() : box.united(entry.painterPath.boundingRect());
+    const fla::charts::Settings settings = fla::charts::settingsOf(*chart, at);
+    fla::TextRun run;
+    run.face = settings.font;
+    run.size = settings.textSize;
+    const QFont font = TextLayout::fontFor(run);
+    const QFontMetricsF metrics(font);
+    const fla::charts::Drawing drawing = fla::charts::draw(settings, box.left(), box.top(), box.width(), box.height(),
+        [&metrics](const std::string& text) { return metrics.horizontalAdvance(QString::fromStdString(text)); });
+    PathCacheList made;
+    const auto add = [&made](const QPainterPath& path, unsigned color, double alpha) {
+        PathCacheEntry entry;
+        QColor paint(QRgb(0xFF000000u | color));
+        paint.setAlphaF(static_cast<float>(std::clamp(alpha, 0.0, 1.0)));
+        entry.fillBrush = QBrush(paint);
+        entry.pen = Qt::NoPen;
+        entry.painterPath = path;
+        // Past any fill the shape has: these have only their color.
+        entry.fillIndex = std::numeric_limits<int>::max();
+        made.push_back(entry);
+    };
+    for (const fla::charts::Area& area : drawing.areas)
+    {
+        QPainterPath path;
+        for (const std::vector<fla::Point>& ring : area.rings)
+        {
+            QPolygonF polygon;
+            for (const fla::Point& point : ring)
+                polygon << QPointF(point.x, point.y);
+            path.addPolygon(polygon);
+            path.closeSubpath();
+        }
+        add(path, area.color, area.alpha);
+    }
+    for (const fla::charts::Line& line : drawing.lines)
+    {
+        QPainterPath path;
+        const QPointF first(line.points.front().x, line.points.front().y);
+        if (line.points.size() == 2 && line.points[0].x == line.points[1].x && line.points[0].y == line.points[1].y)
+            path.addEllipse(first, line.width / 2.0, line.width / 2.0);
+        else
+        {
+            QPainterPath center(first);
+            for (size_t i = 1; i < line.points.size(); ++i)
+                center.lineTo(line.points[i].x, line.points[i].y);
+            QPainterPathStroker stroker(QPen(Qt::black, line.width, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+            path = stroker.createStroke(center);
+            path.setFillRule(Qt::WindingFill);
+        }
+        add(path, line.color, line.alpha);
+    }
+    for (const fla::charts::Label& label : drawing.labels)
+    {
+        // Set by the height of its capitals, which digits share.
+        const QString text = QString::fromStdString(label.text);
+        QPainterPath path;
+        path.addText(QPointF(label.at.x - metrics.horizontalAdvance(text) * (label.align + 1) / 2.0,
+                         label.at.y + metrics.capHeight() / 2.0), font, text);
+        path.setFillRule(Qt::WindingFill);
+        add(path, label.color, label.alpha);
     }
     return made;
 }

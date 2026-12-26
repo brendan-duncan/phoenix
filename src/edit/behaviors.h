@@ -43,7 +43,8 @@ struct Applied
     /// (frames on the instance's own timeline, from 0). Numbers run in a
     /// straight line from key to key and hold past the first and last;
     /// anything else holds until the next key. A number shaped as a curve
-    /// follows it instead (see curve).
+    /// follows it instead (see curve). A ";" or "~" in a value is written
+    /// as "%3B" or "%7E".
     bool keyed(const std::string& name) const;
     std::vector<std::pair<int, std::string>> keys(const std::string& name) const;
     /// The setting's value on \a frame, or \a fallback when it is not set.

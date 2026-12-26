@@ -56,6 +56,12 @@ void setListening(Listening listening);
 using Rigging = std::function<bool(const Layer& layer, int frame, double matrix[6])>;
 void setRigging(Rigging rigging);
 
+/// How far left and right of the symbol's origin one of its frames (from 0)
+/// draws, in its own pixels; false when it draws nothing. Set by the app,
+/// which can measure art; until it is, behaviors measure nothing.
+using Measuring = std::function<bool(const Symbol& symbol, int frame, double& left, double& right)>;
+void setMeasuring(Measuring measuring);
+
 /// A symbol's length in frames.
 int lengthOf(const Symbol* symbol);
 

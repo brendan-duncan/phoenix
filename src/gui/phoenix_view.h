@@ -379,6 +379,8 @@ public:
     void setGuidesVisible(bool on);
     bool guidesVisible() const { return _showGuides; }
     void clearGuides();
+    /// Sets the scene's guides as one undoable step named \a name.
+    void setGuides(std::vector<double> xs, std::vector<double> ys, const char* name);
 
     /// A picture of a library item for the library's preview: a symbol's
     /// first frame or a bitmap, fitted into \a size with a margin. With
@@ -464,6 +466,12 @@ public:
     /// gives the field or Source Text keys, in the font a template gives it.
     /// False when it shows as it is.
     bool templatedText(const fla::StaticText& text, fla::StaticText& out);
+    /// The words a Source Text or Number Counter animator gives \a text on
+    /// frame \a at of its timeline, in \a words; false when it has none.
+    static bool sourceText(const fla::StaticText& text, int at, std::string& words);
+    /// Where the words \a pin names reach on frame \a at of \a timeline, as
+    /// they show then; null when there are none.
+    QRectF pinnedReach(const fla::Timeline& timeline, const fla::templates::Pin& pin, int at);
     /// \a transform with the instance moved or stretched as its pin to a
     /// text field says, by how that field shows now against as drawn.
     fla::Transform pinnedTransform(const fla::SymbolInstance& instance, const fla::Transform& transform);
@@ -1218,8 +1226,6 @@ private:
     std::vector<double> _noGuidesX;
     std::vector<double> _noGuidesY;
 
-    /// Sets the scene's guides as one undoable step named \a name.
-    void setGuides(std::vector<double> xs, std::vector<double> ys, const char* name);
     /// A guide being dragged: 1 vertical, 2 horizontal, 0 none; the index
     /// of the guide moved, or -1 for one coming out of a ruler.
     int _guideDrag = 0;
@@ -1810,6 +1816,10 @@ private:
     QPixmap templateImage(const QString& path);
     const std::string* templateValue(const std::string& name) const;
     typedef QList<PathCacheEntry> PathCacheList;
+    /// \a shape's Chart operator drawn in the box its art fills on frame
+    /// \a at: an area for each bar, line and label. What the shape draws in
+    /// place of \a paths; \a paths when it has no Chart.
+    PathCacheList chartedEntries(const fla::Shape& shape, const PathCacheList& paths, int at) const;
 
     /// A cached stroke entry's pen with its width set for the element being drawn.
     QPen penForHere(const PathCacheEntry& entry) const;

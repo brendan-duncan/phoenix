@@ -1,5 +1,6 @@
 #include "property_links.h"
 
+#include "data_tables.h"
 #include "function_curves.h"
 #include "node_graph.h"
 #include "../data/element.h"
@@ -38,6 +39,28 @@ const DOMElement* ownerAt(const Layer& layer, int frame, const std::string& stac
 }
 
 std::string field(const std::string& s) { return "@link." + s; }
+
+const Document* documentOf(const DOMElement& element)
+{
+    for (const DOMElement* p = &element; p; p = p->parent)
+        if (auto* document = dynamic_cast<const Document*>(p))
+            return document;
+    return nullptr;
+}
+
+/// What the data table binding \a encoded gives in the document \a owner is
+/// in.
+bool bound(const DOMElement& owner, const std::string& encoded, std::string& value, std::string& error)
+{
+    const Document* document = documentOf(owner);
+    tables::Binding binding;
+    if (!document || !binding.decode(encoded))
+    {
+        error = "Invalid data binding";
+        return false;
+    }
+    return tables::value(tables::of(*document), binding, value, error);
+}
 
 bool read(const Timeline& timeline, const Source& source, int frame, double& value,
     std::string& error, std::set<std::string>& path)
@@ -106,7 +129,16 @@ bool read(const Timeline& timeline, const Source& source, int frame, double& val
         if (!match)
             return fail("Missing source setting");
         const auto link = match->params.find(field(source.property));
-        if (link != match->params.end())
+        const auto data = match->params.find(tables::bindingKey(source.property));
+        std::string given;
+        if (data != match->params.end())
+        {
+            if (!bound(timeline, data->second, given, error))
+                return false;
+            if (!number(given, value))
+                return fail("Expected a number at");
+        }
+        else if (link != match->params.end())
         {
             Source next;
             if (!next.decode(link->second))
@@ -210,8 +242,21 @@ std::vector<behaviors::Applied> resolve(const DOMElement& owner, std::vector<beh
     int frame, std::string* problem)
 {
     for (auto& entry : list)
-        for (const auto& [key, text] : entry.params)
+    {
+        // The settings as they are while others are added beside them.
+        const auto params = entry.params;
+        for (const auto& [key, text] : params)
         {
+            if (key.size() > 6 && !key.compare(0, 6, "@data.") && key[6] != '@')
+            {
+                std::string given;
+                std::string error;
+                if (bound(owner, text, given, error))
+                    entry.params[key.substr(6)] = given;
+                else if (problem)
+                    *problem = error;
+                continue;
+            }
             if (key.compare(0, 6, "@link.") || key.size() == 6 || key[6] == '@')
                 continue;
             const auto* timeline = timelineOf(owner);
@@ -223,6 +268,7 @@ std::vector<behaviors::Applied> resolve(const DOMElement& owner, std::vector<beh
             else if (problem)
                 *problem = error.empty() ? "Invalid link on " + key.substr(6) : error;
         }
+    }
     return list;
 }
 

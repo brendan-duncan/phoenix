@@ -16,7 +16,8 @@ class StrokeStyle;
 /// Shape operators: a drawn shape's lines and fills changed each frame,
 /// as behaviors change an instance. Trim Paths draws only part of the
 /// strokes (a line that draws itself on), Wiggle Path shakes the outlines,
-/// Zig-zag puts teeth along them. Each has settings that can be keyed, kept
+/// Zig-zag puts teeth along them, and Chart draws numbers in the shape's place
+/// (see charts.h). Each has settings that can be keyed, kept
 /// with the shape in its phoenixShapeOperators attribute, which other apps
 /// that open the FLA ignore, showing the shape as drawn. Built in, so the
 /// stage draws them at speed. Free of Qt.

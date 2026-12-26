@@ -11,6 +11,7 @@
 #include "../data/timeline.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
@@ -250,8 +251,44 @@ Pin pinOf(const SymbolInstance& instance)
                 pin.text = text->second;
             if (const auto mode = values.find("mode"); mode != values.end())
                 pin.mode = mode->second;
+            const auto number = [&values](const char* key) {
+                const auto found = values.find(key);
+                const double read = found == values.end() ? 0.0 : std::strtod(found->second.c_str(), nullptr);
+                return std::isfinite(read) ? std::clamp(read, -100000.0, 100000.0) : 0.0;
+            };
+            pin.layer = number("layer") != 0.0;
+            pin.padX = number("padX");
+            pin.padY = number("padY");
+            pin.ease = static_cast<int>(std::clamp(number("ease"), 0.0, 240.0));
+            pin.letters = number("letters") != 0.0;
         }
     return pin;
+}
+
+const StaticText* pinnedText(const Timeline& timeline, const Pin& pin, int frame)
+{
+    for (const Layer* layer : timeline.layers)
+    {
+        if (!layer || (pin.layer && layer->name != pin.text))
+            continue;
+        for (const Frame* span : layer->frames)
+            if (span && span->index <= frame && frame < span->index + std::max(1, span->duration))
+                for (const Element* element : span->elements)
+                    if (element && element->elementType() == Element::Type::StaticText &&
+                        (pin.layer || static_cast<const StaticText*>(element)->instanceName == pin.text))
+                        return static_cast<const StaticText*>(element);
+    }
+    return nullptr;
+}
+
+Transform fitted(const Pin& pin, double left, double top, double width, double height, double wordsLeft, double wordsTop,
+    double wordsRight, double wordsBottom)
+{
+    if (width <= 0.0 || height <= 0.0)
+        return Transform();
+    const double sx = std::max(0.0, wordsRight - wordsLeft + 2.0 * pin.padX) / width;
+    const double sy = std::max(0.0, wordsBottom - wordsTop + 2.0 * pin.padY) / height;
+    return Transform(sx, 0.0, 0.0, sy, wordsLeft - pin.padX - left * sx, wordsTop - pin.padY - top * sy);
 }
 
 std::vector<std::pair<std::string, std::string>> withPin(const SymbolInstance& instance, const Pin& pin)
@@ -261,7 +298,24 @@ std::vector<std::pair<std::string, std::string>> withPin(const SymbolInstance& i
         if (each.first != kPinAttribute)
             out.push_back(each);
     if (pin.any())
-        out.emplace_back(kPinAttribute, encode({{"text", pin.text}, {"mode", pin.mode}}));
+    {
+        Values values = {{"text", pin.text}, {"mode", pin.mode}};
+        const auto number = [&values](const char* key, double value) {
+            char text[32];
+            std::snprintf(text, sizeof(text), "%.10g", value);
+            if (value != 0.0)
+                values[key] = text;
+        };
+        number("layer", pin.layer);
+        if (pin.fit())
+        {
+            number("padX", pin.padX);
+            number("padY", pin.padY);
+            number("ease", pin.ease);
+            number("letters", pin.letters);
+        }
+        out.emplace_back(kPinAttribute, encode(values));
+    }
     return out;
 }
 

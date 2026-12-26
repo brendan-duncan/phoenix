@@ -21,6 +21,7 @@ class QToolButton;
 namespace fla {
 class CommandStack;
 class DOMElement;
+class Document;
 class Layer;
 class Shape;
 class StaticText;
@@ -58,6 +59,9 @@ struct BehaviorsLinks
     /// it when it has none), for \a done.
     std::function<void(std::function<void(const QString&)> done)> pickObject;
     std::function<QStringList()> controllerNames;
+    /// The document, for its data tables, and the dialog they are kept in.
+    std::function<const fla::Document*()> document;
+    std::function<void()> editDataTables;
 };
 
 /// The Behaviors panel: the behaviors on the selected symbol instances.
@@ -85,6 +89,10 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
+    /// Gives a setting's \a button its menu: bound to a data table, let go of
+    /// it, or the tables. \a more adds to it.
+    void dataMenu(QToolButton* button, int row, const std::string& name, bool number,
+        const std::function<void(QMenu*)>& more = nullptr);
     /// The first selected instance's list, which the panel shows.
     std::vector<fla::behaviors::Applied> shown() const;
     /// Whether it shows shapes' operators (shapes selected and no

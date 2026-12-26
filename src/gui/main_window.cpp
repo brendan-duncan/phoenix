@@ -1120,6 +1120,7 @@ void MainWindow::adoptDocument(fla::FLADocument* document, const QString& filePa
     _documentName = displayName;
     _documentPath = filePath;
     updateWindowTitle();
+    followDataFiles(true);
     if (_propertiesPanel)
     {
         _propertiesPanel->refresh();
@@ -2573,6 +2574,8 @@ void MainWindow::createPanels()
                 }
             return texts;
         };
+        links.document = [this]() { return _flaDocument ? _flaDocument->document : nullptr; };
+        links.editDataTables = [this]() { editDataTables(); };
         links.bake = [this]() { bakeSelectedBehaviors(); };
         links.bakeMotion = [this]() { bakeSelectedToMotionPath(); };
         links.openScript = [this](const QString& path) { openScriptEditor(path); };
@@ -3723,6 +3726,21 @@ void MainWindow::setupUI()
             matrix[4] = t.dx();
             matrix[5] = t.dy();
             return true;
+        }
+        return false;
+    });
+    fla::behaviors::setMeasuring([](const fla::Symbol& symbol, int frame, double& left, double& right) {
+        const fla::Document* document = nullptr;
+        for (const fla::DOMElement* up = symbol.parent; up && !document; up = up->parent)
+            document = dynamic_cast<const fla::Document*>(up);
+        for (MainWindow* window : s_hearing)
+        {
+            if (!window->_phoenixView || !window->_flaDocument || window->_flaDocument->document != document)
+                continue;
+            const QRectF bounds = window->_phoenixView->symbolFramesBounds(&symbol, frame, frame);
+            left = bounds.left();
+            right = bounds.right();
+            return bounds.isValid();
         }
         return false;
     });
@@ -6410,10 +6428,30 @@ void MainWindow::bakeSelectedToMotionPath()
         _timelineView->refreshFrames();
 }
 
-std::vector<fla::StaticText*> MainWindow::bakedText(const fla::StaticText& text, int at)
+std::vector<fla::StaticText*> MainWindow::bakedText(const fla::StaticText& field, int at)
 {
     std::vector<fla::StaticText*> made;
-    const std::vector<fla::textanim::Change> changes = _phoenixView->textChanges(text, at);
+    // The words Source Text or Number Counter gives it on the frame.
+    fla::StaticText text(field);
+    if (std::string words; PhoenixView::sourceText(field, at, words))
+    {
+        if (words.empty())
+            return made;
+        fla::TextRun run = field.runs.empty() ? fla::TextRun() : field.runs.front();
+        run.text = words;
+        text.runs = {run};
+    }
+    const std::vector<fla::textanim::Change> changes = _phoenixView->textChanges(text, at, &field);
+    // Words alone, no letter changed, stay one field.
+    if (std::all_of(changes.begin(), changes.end(), [](const fla::textanim::Change& each) { return each.none(); }))
+    {
+        if (auto* whole = static_cast<fla::StaticText*>(fla::cloneElement(text, nullptr)))
+        {
+            whole->extraAttributes = fla::behaviors::withList(*whole, fla::textanim::kAttribute, {});
+            made.push_back(whole);
+        }
+        return made;
+    }
     int offset = 0;
     for (size_t r = 0; r < text.runs.size(); ++r)
     {
@@ -6488,6 +6526,72 @@ std::vector<std::pair<int, int>> MainWindow::shapeOperatorRuns(const fla::Layer&
             runs.emplace_back(frame->index, frame->index + std::max(1, frame->duration) - 1);
     }
     return runs;
+}
+
+namespace {
+
+/// Whether \a instance's pin is baked before the text it follows: the words
+/// change on the timeline. One that only follows a template's words waits
+/// until those are written in.
+bool pinBakedFirst(const fla::SymbolInstance& instance, const fla::Timeline& timeline)
+{
+    const fla::templates::Pin pin = fla::templates::pinOf(instance);
+    if (!pin.any())
+        return false;
+    if (pin.fit() && dynamic_cast<const fla::Document*>(timeline.parent))
+        return true;
+    for (const fla::Layer* layer : timeline.layers)
+        for (const fla::Frame* frame : layer ? layer->frames : std::vector<fla::Frame*>())
+            for (const fla::Element* element : frame ? frame->elements : std::vector<fla::Element*>())
+                if (const auto* text = dynamic_cast<const fla::StaticText*>(element);
+                    text && (pin.layer ? layer->name : text->instanceName) == pin.text && fla::textanim::any(*text))
+                    return true;
+    return false;
+}
+
+} // namespace
+
+std::vector<std::pair<int, int>> MainWindow::pinnedRuns(const fla::Layer& layer)
+{
+    std::vector<std::pair<int, int>> runs;
+    const auto* timeline = dynamic_cast<const fla::Timeline*>(layer.parent);
+    for (const fla::Frame* frame : timeline ? layer.frames : std::vector<fla::Frame*>())
+        if (frame && std::any_of(frame->elements.begin(), frame->elements.end(), [timeline](const fla::Element* element) {
+                const auto* instance = dynamic_cast<const fla::SymbolInstance*>(element);
+                return instance && pinBakedFirst(*instance, *timeline);
+            }))
+            runs.emplace_back(frame->index, frame->index + std::max(1, frame->duration) - 1);
+    return runs;
+}
+
+void MainWindow::bakePinned(fla::Layer& layer, int first, int last)
+{
+    const auto* timeline = dynamic_cast<const fla::Timeline*>(layer.parent);
+    if (!_phoenixView || !timeline)
+        return;
+    const double rate = _flaDocument && _flaDocument->document ? _flaDocument->document->frameRate : 24.0;
+    fla::frames::convertToFrameByFrame(layer, first, last, rate);
+    for (fla::Frame* frame : layer.frames)
+    {
+        if (!frame || frame->index < first || frame->index > last)
+            continue;
+        for (size_t i = frame->elements.size(); i-- > 0;)
+        {
+            auto* instance = dynamic_cast<fla::SymbolInstance*>(frame->elements[i]);
+            if (!instance || !pinBakedFirst(*instance, *timeline))
+                continue;
+            instance->transform = _phoenixView->pinnedTransform(*instance, instance->transform);
+            instance->extraAttributes = fla::templates::withPin(*instance, fla::templates::Pin());
+            // Hidden while there are no words.
+            if (instance->transform.m11 == 0.0 && instance->transform.m12 == 0.0 && instance->transform.m21 == 0.0 &&
+                instance->transform.m22 == 0.0)
+            {
+                frame->elements.erase(frame->elements.begin() + static_cast<std::ptrdiff_t>(i));
+                delete instance;
+            }
+        }
+    }
+    fla::frames::mergeHeldFrames(layer, first, last);
 }
 
 int MainWindow::bakeShapeOperators(fla::Layer& layer, int first, int last, bool shapes)
@@ -6714,10 +6818,16 @@ std::unique_ptr<fla::EditFramesCommand> MainWindow::bakeBehaviorsForCopy(std::sh
     // Every timeline's layers with behaviors, baked for the copy and put
     // back afterward.
     std::vector<fla::Layer*> layers;
-    const auto collect = [&layers](fla::Timeline* timeline) {
+    std::vector<fla::Layer*> pinned;
+    const auto collect = [&layers, &pinned](fla::Timeline* timeline) {
         for (fla::Layer* layer : timeline ? timeline->layers : std::vector<fla::Layer*>())
-            if (layer && (!fla::behaviors::runsWithBehaviors(*layer).empty() || !shapeOperatorRuns(*layer).empty()))
+        {
+            const bool pins = layer && !pinnedRuns(*layer).empty();
+            if (pins)
+                pinned.push_back(layer);
+            if (layer && (pins || !fla::behaviors::runsWithBehaviors(*layer).empty() || !shapeOperatorRuns(*layer).empty()))
                 layers.push_back(layer);
+        }
     };
     for (fla::Timeline* timeline : document->timelines)
         collect(timeline);
@@ -6745,7 +6855,11 @@ std::unique_ptr<fla::EditFramesCommand> MainWindow::bakeBehaviorsForCopy(std::sh
     if (!layers.empty())
     {
         _selection.clear();
-        baked.reset(new fla::EditFramesCommand(layers, "Bake Behaviors", [this, layers, rate, errors, shapes](std::vector<fla::Frame*>&) {
+        baked.reset(new fla::EditFramesCommand(layers, "Bake Behaviors", [this, layers, pinned, rate, errors, shapes](std::vector<fla::Frame*>&) {
+            // What is pinned to words first, while the words still change.
+            for (fla::Layer* layer : pinned)
+                for (const auto& [first, last] : pinnedRuns(*layer))
+                    bakePinned(*layer, first, last);
             for (fla::Layer* layer : layers)
             {
                 fla::behaviors::bakeAll(BehaviorLibrary::instance().engine(), *layer, rate, errors.get());
@@ -8117,6 +8231,8 @@ void MainWindow::setupMenus()
         ->setStatusTip("Label the frames where the sound has a hit, a beat, a bar or a spoken line");
     graphics->addAction("Sound to Keys...", this, &MainWindow::soundToKeys)
         ->setStatusTip("Key a setting to rise and fall with the sound");
+    graphics->addAction("Data Tables...", this, &MainWindow::editDataTables)
+        ->setStatusTip("Bring in CSV files or type tables whose columns charts, counters and text can show");
     graphics->addAction("Snap Keyframes to Markers...", this, &MainWindow::snapKeyframesToMarkers)
         ->setStatusTip("Move keyframes onto the nearest frame label");
     graphics->addAction("Check Motion...", this, &MainWindow::checkMotion);
@@ -8413,6 +8529,8 @@ void MainWindow::setupMenus()
         alignMenu->addSeparator();
         alignItem("Make Same &Width", QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_7), [](AlignPanel& p) { p.matchSize(true, false); });
         alignItem("Make Same H&eight", QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_9), [](AlignPanel& p) { p.matchSize(false, true); });
+        QAction* inGrid = alignMenu->addAction("Arrange in &Grid...", this, &MainWindow::arrangeInGrid);
+        inGrid->setStatusTip("Set the selected objects in rows and columns with even spaces");
         alignMenu->addSeparator();
         QAction* toStage = alignItem("To &Stage", QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_8),
             [](AlignPanel& p) { p.setAlignToStage(!p.alignToStage()); });
@@ -8620,6 +8738,9 @@ void MainWindow::setupMenus()
         if (_flaDocument && _flaDocument->document)
             _flaDocument->document->guidesLocked = on;
     });
+    _showGuidesAction = showGuidesAction;
+    guidesMenu->addAction("La&yout Guides...", this, &MainWindow::layoutGuides)
+        ->setStatusTip("Put guides at the margins, columns and rows of a layout");
     QAction* editGuidesAction = guidesMenu->addAction("&Edit Guides...");
     editGuidesAction->setShortcut(QKeySequence(Qt::CTRL | Qt::ALT | Qt::SHIFT | Qt::Key_G));
     connect(editGuidesAction, &QAction::triggered, this,
@@ -12202,6 +12323,9 @@ void MainWindow::updateEditState()
     const fla::CommandStack& stack = _editContext.commandStack();
     if (AutoSave* autoSave = activeAutoSave())
         autoSave->noteChanged();
+    // An edit or an undo may have brought in a table, or let go of its file.
+    if (!stack.isInMacro())
+        followDataFiles(false);
 
     // Frames come and go with edits too, and the Properties panel shows
     // whatever an edit or an undo just changed. Layers do as well (an undone
@@ -18723,7 +18847,7 @@ void MainWindow::showStageMenu(const QPoint& globalPos, const QPointF& documentP
             if (_templateFieldsAction && !fla::templates::fieldsOf(*instance->symbol).empty())
                 menu->addAction(_templateFieldsAction);
             menu->addAction("Pin to Text...", this, [this, instance]() { pinToText(instance); })
-                ->setStatusTip("Move or stretch this instance with a text field beside it as a template's words change");
+                ->setStatusTip("Fit this instance round text beside it, or move it with the text, as the words change");
         }
         if (auto* group = dynamic_cast<fla::Group*>(_selection.single()))
             menu->addAction("Edit in Place", this, [this, group]() { _phoenixView->enterGroup(group); });
@@ -18747,80 +18871,6 @@ void MainWindow::showStageMenu(const QPoint& globalPos, const QPointF& documentP
         menu->addAction(_selectAllAction);
     }
     modal::popup(menu, globalPos);
-}
-
-void MainWindow::pinToText(fla::SymbolInstance* instance)
-{
-    // The named text fields on the instance's own timeline.
-    QStringList names;
-    const fla::DOMElement* up = instance->parent;
-    while (up && up->domType() != fla::DOMElement::DOMType::Layer)
-        up = up->parent;
-    const auto* timeline = up ? dynamic_cast<const fla::Timeline*>(up->parent) : nullptr;
-    for (const fla::Layer* layer : timeline ? timeline->layers : std::vector<fla::Layer*>())
-        for (const fla::Frame* frame : layer ? layer->frames : std::vector<fla::Frame*>())
-            for (const fla::Element* element : frame ? frame->elements : std::vector<fla::Element*>())
-                if (const auto* text = dynamic_cast<const fla::StaticText*>(element))
-                    if (text->textType != fla::StaticText::TextType::Static && !text->instanceName.empty() &&
-                        !names.contains(QString::fromStdString(text->instanceName)))
-                        names << QString::fromStdString(text->instanceName);
-    const fla::templates::Pin was = fla::templates::pinOf(*instance);
-    if (names.isEmpty() && !was.any())
-    {
-        modal::information(this, "Pin to Text",
-            "There is no text field to pin to here.\n\nGive a dynamic text field beside this instance an instance name: "
-            "then this instance can move or stretch with it as a template gives it other words.");
-        return;
-    }
-    QDialog* dialog = new QDialog(this);
-    dialog->setWindowTitle("Pin to Text");
-    auto* form = new QFormLayout(dialog);
-    auto* field = new QComboBox(dialog);
-    field->addItem("Not pinned", QString());
-    for (const QString& name : names)
-        field->addItem(name, name);
-    field->setCurrentIndex(std::max(0, field->findData(QString::fromStdString(was.text))));
-    auto* mode = new QComboBox(dialog);
-    const std::vector<std::pair<QString, QString>> modes = {{"Stretch to its width", "width"},
-        {"Stretch to its height", "height"}, {"Stretch to its width and height", "both"}, {"Move with its right edge", "right"},
-        {"Move with its left edge", "left"}, {"Move with its bottom edge", "bottom"}, {"Move with its top edge", "top"}};
-    for (const auto& [label, id] : modes)
-        mode->addItem(label, id);
-    mode->setCurrentIndex(std::max(0, mode->findData(QString::fromStdString(was.mode))));
-    form->addRow("Text field", field);
-    form->addRow("This instance", mode);
-    auto* note = new QLabel("As the words a template gives the field make it longer or shorter than drawn, this instance keeps "
-                            "the same room around them: a bar behind a name that fits it.", dialog);
-    note->setWordWrap(true);
-    form->addRow(note);
-    auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, dialog);
-    connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-    connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    form->addRow(buttons);
-    dialog->resize(420, dialog->sizeHint().height());
-    modal::open(dialog, [this, instance, field, mode](int result) {
-        if (result != QDialog::Accepted)
-            return;
-        // While the dialog was up, the instance may have gone.
-        if (!stillInDocument(_flaDocument, instance))
-            return;
-        fla::templates::Pin pin;
-        pin.text = field->currentData().toString().toStdString();
-        if (!pin.text.empty())
-            pin.mode = mode->currentData().toString().toStdString();
-        using Attributes = std::vector<std::pair<std::string, std::string>>;
-        const Attributes after = fla::templates::withPin(*instance, pin);
-        if (after == instance->extraAttributes)
-            return;
-        _editContext.commandStack().push(fla::CommandPtr(
-            new fla::SetPropertyCommand<Attributes>(instance->extraAttributes, instance->extraAttributes, after, "Pin to Text")));
-        _editContext.commandStack().breakMergeChain();
-        if (_phoenixView)
-        {
-            _phoenixView->clearCaches();
-            _phoenixView->update();
-        }
-    });
 }
 
 void MainWindow::motionSketch()

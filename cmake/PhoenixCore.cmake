@@ -129,6 +129,10 @@ set(PHOENIX_CORE_SOURCES
     edit/behaviors.cpp
     edit/behavior_groups.cpp
     edit/property_links.cpp
+    edit/data_tables.cpp
+    edit/number_format.cpp
+    edit/charts.cpp
+    edit/layout_grid.cpp
     edit/shape_operators.cpp
     edit/text_animators.cpp
     edit/adjustments.cpp

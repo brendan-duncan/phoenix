@@ -97,6 +97,8 @@ function __run(id, params, m) {
             at: function (distance) { var p = __pathAt(distance); return { x: p[0], y: p[1], angle: p[2] }; }
         } : null,
         keyedAt: function (frame) { return __keyedAt(frame); },
+        drawings: m.drawings,
+        drawing: function (n) { var r = __drawing(n); return r ? { left: r[0], right: r[1] } : null; },
         // A "curve" or "gradient" setting part way along, 0 to 1.
         curve: function (text, at) { return text ? __curve(String(text), at) : 1; },
         gradient: function (text, at) { return text ? __gradient(String(text), at) : "#000000"; },
@@ -184,6 +186,7 @@ struct Engine::Impl
         JS_SetPropertyStr(ctx, global, "__control", JS_NewCFunction(ctx, &Impl::control, "__control", 3));
         JS_SetPropertyStr(ctx, global, "__spectrum", JS_NewCFunction(ctx, &Impl::spectrum, "__spectrum", 2));
         JS_SetPropertyStr(ctx, global, "__parentAt", JS_NewCFunction(ctx, &Impl::parentAt, "__parentAt", 1));
+        JS_SetPropertyStr(ctx, global, "__drawing", JS_NewCFunction(ctx, &Impl::drawing, "__drawing", 1));
         JS_SetPropertyStr(ctx, global, "__collide", JS_NewCFunction(ctx, &Impl::collide, "__collide", 3));
         JS_SetPropertyStr(ctx, global, "__chain", JS_NewCFunction(ctx, &Impl::chain, "__chain", 2));
         JS_SetPropertyStr(ctx, global, "__curve", JS_NewCFunction(ctx, &Impl::curve, "__curve", 2));
@@ -317,6 +320,21 @@ struct Engine::Impl
         if (argc < 1 || JS_ToFloat64(ctx, &frame, argv[0]) < 0 || !self->moment || !self->moment->loudness)
             return JS_NewFloat64(ctx, 0.0);
         return JS_NewFloat64(ctx, self->moment->loudness(static_cast<int>(std::lround(frame))));
+    }
+
+    static JSValue drawing(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
+    {
+        Impl* self = static_cast<Impl*>(JS_GetContextOpaque(ctx));
+        double n = 0;
+        double sides[2] = {0.0, 0.0};
+        if (argc < 1 || JS_ToFloat64(ctx, &n, argv[0]) < 0 || !self->moment || !self->moment->reach || !(n >= 0.0) ||
+            n >= self->moment->drawings)
+            return JS_NULL;
+        // Measuring may run behaviors of what the symbol holds.
+        const Moment* mine = self->moment;
+        const bool found = mine->reach(static_cast<int>(n), sides[0], sides[1]);
+        self->moment = mine;
+        return found ? numbers(ctx, sides, 2) : JS_NULL;
     }
 
     static JSValue parentAt(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv)
@@ -824,6 +842,7 @@ Copies Engine::evaluate(const std::vector<Applied>& stack, const Moment& moment,
             JS_SetPropertyStr(ctx, current, "alpha", JS_NewFloat64(ctx, copies[c].alpha));
             JS_SetPropertyStr(ctx, current, "frame", JS_NewInt32(ctx, copies[c].frame));
             JS_SetPropertyStr(ctx, m, "current", current);
+            JS_SetPropertyStr(ctx, m, "drawings", JS_NewInt32(ctx, moment.drawings));
             JS_SetPropertyStr(ctx, m, "pathLength",
                 JS_NewFloat64(ctx, moment.path && !moment.path->empty() ? moment.path->length() : -1.0));
             JSValue args[3] = {JS_NewString(ctx, definition->id.c_str()), params, m};

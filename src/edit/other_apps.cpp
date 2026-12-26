@@ -344,22 +344,12 @@ Transform pinAt(const TemplateBaker& baker, const SymbolInstance& instance, cons
     // The field it is pinned to, on that frame: the first on the layers
     // from the top.
     const int at = frame.index + offset;
-    const StaticText* text = nullptr;
-    for (const Layer* each : timeline->layers)
-        for (const Frame* other : each ? each->frames : std::vector<Frame*>())
-            if (!text && other && other->index <= at && at < other->index + std::max(1, other->duration))
-                for (const Element* element : other->elements)
-                    if (element && element->elementType() == Element::Type::StaticText &&
-                        static_cast<const StaticText*>(element)->instanceName == pin.text)
-                    {
-                        text = static_cast<const StaticText*>(element);
-                        break;
-                    }
+    const StaticText* text = templates::pinnedText(*timeline, pin, at);
     const auto was = text ? baker.drawn.find(text) : baker.drawn.end();
     Rect now;
-    if (was == baker.drawn.end() || !measure->textReach(*text, now))
+    if (!text || (!pin.fit() && was == baker.drawn.end()) || !measure->textReach(*text, now))
         return Transform();
-    const Rect& drawn = was->second;
+    const Rect drawn = was == baker.drawn.end() ? now : was->second;
     // What the part covers on that frame, where it is placed.
     const int shown = instance.symbolType == SymbolType::Graphic
         ? graphicFrame(instance.loopType, instance.firstFrame, instance.lastFrame, symbolLength(*instance.symbol), offset)
@@ -368,6 +358,9 @@ Transform pinAt(const TemplateBaker& baker, const SymbolInstance& instance, cons
     if (!measure->symbolBounds(*instance.symbol, shown, box))
         return Transform();
     box.transform(transform);
+    if (pin.fit())
+        return templates::fitted(pin, box.topLeft.x, box.topLeft.y, box.width(), box.height(), now.topLeft.x,
+            now.topLeft.y, now.bottomRight.x, now.bottomRight.y);
     double sx = 1.0, sy = 1.0, dx = 0.0, dy = 0.0;
     const auto stretch = [](double start, double length, double from, double to, double& scale, double& shift) {
         if (length <= 0.0)
@@ -1605,6 +1598,7 @@ bool needsTemplateBaking(const Document& document)
         eachElement(*timeline, [&](Element* element) {
             found = found || (element->elementType() == Element::Type::SymbolInstance &&
                                  (templates::any(*static_cast<SymbolInstance*>(element)) ||
+                                     templates::pinOf(*static_cast<SymbolInstance*>(element)).fit() ||
                                      responsive(*static_cast<SymbolInstance*>(element))));
         });
         if (found)

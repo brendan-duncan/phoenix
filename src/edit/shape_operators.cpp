@@ -1,5 +1,6 @@
 #include "shape_operators.h"
 
+#include "charts.h"
 #include "shape_merge.h"
 #include "vector_import.h"
 
@@ -677,6 +678,7 @@ const std::vector<Definition>& definitions()
             number("moveY", "Move down (pixels)", 0, -2000, 2000, 1), number("turn", "Turn (degrees)", 0, -360, 360, 1),
             number("scale", "Scale (percent)", 100, 1, 400, 1)};
         made.push_back(repeaterDef);
+        made.push_back(charts::definition());
         return made;
     }();
     return list;

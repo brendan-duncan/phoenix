@@ -1076,12 +1076,19 @@ int play(const QStringList& args)
             std::copy(values, values + 6, matrix);
             return true;
         });
+        fla::behaviors::setMeasuring([&view](const fla::Symbol& symbol, int frame, double& left, double& right) {
+            const QRectF bounds = view.symbolFramesBounds(&symbol, frame, frame);
+            left = bounds.left();
+            right = bounds.right();
+            return bounds.isValid();
+        });
         player.setCurrentFrame(movie.root().frame);
         const QSize size(std::max(1, static_cast<int>(std::lround(document->document->width))),
             std::max(1, static_cast<int>(std::lround(document->document->height))));
         const QImage image = view.renderFrame(movie.root().frame, size, false);
         view.setMovie(nullptr);
         fla::behaviors::setRigging(nullptr);
+        fla::behaviors::setMeasuring(nullptr);
         if (image.isNull() || !image.save(imagePath))
         {
             std::fprintf(stderr, "play: %s could not be written\n", qPrintable(imagePath));

@@ -74,10 +74,54 @@ struct RawKey
     std::string handles;
 };
 
+/// A key's value may be words, or series between semicolons: what marks off
+/// keys and handles is written as %3B and %7E in it. Any other percent sign
+/// stays as it is, as files written before this have it.
+std::string escapedKey(const std::string& value)
+{
+    std::string out;
+    for (size_t i = 0; i < value.size(); ++i)
+    {
+        const std::string code = value.substr(i, 3);
+        if (value[i] == ';')
+            out += "%3B";
+        else if (value[i] == '~')
+            out += "%7E";
+        else if (code == "%3B" || code == "%7E" || code == "%25")
+            out += "%25";
+        else
+            out += value[i];
+    }
+    return out;
+}
+
+std::string unescapedKey(const std::string& value)
+{
+    std::string out;
+    for (size_t i = 0; i < value.size(); ++i)
+    {
+        const std::string code = value.substr(i, 3);
+        const char mark = code == "%3B" ? ';' : code == "%7E" ? '~' : code == "%25" ? '%' : 0;
+        out += mark ? mark : value[i];
+        i += mark ? 2 : 0;
+    }
+    return out;
+}
+
+/// Whether \a text is keys: "@", a frame and "=". Words may start with "@".
+bool isKeys(const std::string& text)
+{
+    if (text.size() < 3 || text[0] != '@')
+        return false;
+    const size_t digits = text[1] == '-' ? 2 : 1;
+    const size_t end = text.find_first_not_of("0123456789", digits);
+    return end != std::string::npos && end > digits && text[end] == '=';
+}
+
 std::vector<RawKey> rawKeys(const std::string& text)
 {
     std::vector<RawKey> list;
-    if (text.empty() || text[0] != '@')
+    if (!isKeys(text))
         return list;
     for (const std::string& key : split(text.substr(1), ';'))
     {
@@ -93,6 +137,7 @@ std::vector<RawKey> rawKeys(const std::string& text)
             raw.handles = raw.value.substr(tilde + 1);
             raw.value.erase(tilde);
         }
+        raw.value = unescapedKey(raw.value);
         list.push_back(raw);
     }
     std::stable_sort(list.begin(), list.end(), [](const RawKey& a, const RawKey& b) { return a.frame < b.frame; });
@@ -104,7 +149,7 @@ std::string joined(const std::vector<RawKey>& list)
     std::string text = "@";
     for (size_t i = 0; i < list.size(); ++i)
     {
-        text += (i ? ";" : "") + std::to_string(list[i].frame) + "=" + list[i].value;
+        text += (i ? ";" : "") + std::to_string(list[i].frame) + "=" + escapedKey(list[i].value);
         if (!list[i].handles.empty())
             text += "~" + list[i].handles;
     }
@@ -156,7 +201,7 @@ bool Applied::operator==(const Applied& other) const
 bool Applied::keyed(const std::string& name) const
 {
     const auto found = params.find(name);
-    return found != params.end() && !found->second.empty() && found->second[0] == '@';
+    return found != params.end() && isKeys(found->second);
 }
 
 std::vector<std::pair<int, std::string>> Applied::keys(const std::string& name) const

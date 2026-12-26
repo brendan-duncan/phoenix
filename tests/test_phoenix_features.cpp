@@ -37,7 +37,7 @@ void writeSample(const fs::path& folder)
         "phoenixPerspectiveAngle=\"60\" phoenixLight=\"-45,45,0.3,1,#FFFFFF\" phoenixDepthOfField=\"0,4\" phoenixSafeZones=\"title=1,90;frames=4:3,1,00BEFFFF,c,0\" "
         "phoenixReferences=\"hide=0;images=bin/phoenix_reference_1.png,0,0,1,0,1,,sheet\" "
         "phoenixDrawingGuides=\"snap=1 hidden=0 magnetism=80;ruler a=0,0 b=100,0\" phoenixSymmetry=\"on=1 mode=radial x=275 y=200\" "
-        "phoenixFutureThing=\"1\">"
+        "phoenixFutureThing=\"1\" phoenixDataTables=\"table\">"
         "<symbols><Include href=\"Peg.xml\"/></symbols>"
         "<media><DOMVideoItem name=\"clip.mp4\" width=\"8\" height=\"8\" phoenixVideo=\"M 1 1.mp4\" phoenixVideoFrames=\"2\"/></media><timelines><DOMTimeline name=\"Scene 1\" phoenixNodeGraph=\"&lt;graph/&gt;\" phoenixStates=\"&lt;states/&gt;\"><layers>"
         "<DOMLayer name=\"Camera\" layerType=\"guide\" phoenixCamera=\"true\"><frames>"

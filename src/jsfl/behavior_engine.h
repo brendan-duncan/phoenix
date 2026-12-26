@@ -51,6 +51,11 @@ struct Moment
     /// The transform the layers it is parented to give it on a frame (a, b,
     /// c, d, tx, ty); false when it has none to say.
     std::function<bool(int frame, double matrix[6])> parentAt;
+    /// How many frames the instance's symbol has, and how far what one of
+    /// them (from 0) shows reaches left and right of the transformation
+    /// point, in the symbol's own pixels; false when it shows nothing.
+    int drawings = 0;
+    std::function<bool(int drawing, double& left, double& right)> reach;
     /// The lines drawn on the layer \a name on \a frame, in the same space as
     /// the instance's place; null when there is no such layer or it is the
     /// instance's own. Good until the moment is done with.
@@ -85,6 +90,9 @@ struct Moment
 /// checkbox. A "curve" or "gradient" setting is text to give
 /// ctx.curve(text, at) (0 to 1) or ctx.gradient(text, at) ("#RRGGBB"), \a at
 /// being 0 to 1; empty when it is off.
+/// ctx.drawings is how many frames the symbol has, and ctx.drawing(n) how far
+/// its frame n (from 0) reaches from the transformation point: {left, right},
+/// or null when nothing is on it.
 /// ctx.collide(settings) and ctx.chain(settings, frames) run the
 /// simulations of physics.h: a round body thrown among the lines of a layer
 /// (settings.layer, from settings.from to the frame shown), and links hanging

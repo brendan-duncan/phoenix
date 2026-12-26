@@ -137,6 +137,7 @@ if(PHOENIX_TESTS_HAVE_PARSER)
         test_swf_writer.cpp
         test_extension_package.cpp
         test_behaviors.cpp
+        test_design.cpp
         test_behavior_groups.cpp
         test_sound_timing.cpp
         test_layer_references.cpp

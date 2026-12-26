@@ -1,6 +1,5 @@
 #include "text_animators.h"
-#include <sstream>
-#include <iomanip>
+#include "number_format.h"
 
 #include "../data/static_text.h"
 
@@ -185,8 +184,9 @@ const std::vector<Definition>& definitions()
                 number("stagger", "Between letters (seconds)", 0.04, 0, 5, 0.01), number("delay", "Wait first (seconds)", 0, 0, 600, 0.05)}),
         definition("counter", "Number Counter", "Key or link Value to update a formatted label.",
             {number("value", "Value", 0, -1000000000, 1000000000, 0.01),
-                number("places", "Decimal places", 0, 0, 6, 1), textParam("prefix", "Prefix", ""),
-                textParam("suffix", "Suffix", ""), checkbox("pad", "Pad single digits", false)}),
+                number("places", "Decimal places", 0, 0, 6, 1), choice("style", "Style", numbers::styles()),
+                textParam("prefix", "Prefix", ""), textParam("suffix", "Suffix", ""),
+                checkbox("pad", "Pad single digits", false)}),
         definition("sourcetext", "Source Text",
             "Changes the words the field shows: key Text to other words at other frames, for a countdown, a list, "
             "a caption that changes.",
@@ -227,21 +227,26 @@ bool sourceTextOf(const std::vector<Applied>& list, int frame, std::string& out)
     for (const Applied& applied : list)
         if (applied.enabled && applied.type == "counter")
         {
-            double value = std::atof(applied.valueAt("value", frame, "0").c_str());
-            const int places = std::clamp(std::atoi(applied.valueAt("places", frame, "0").c_str()), 0, 6);
-            std::ostringstream text;
-            text.imbue(std::locale::classic());
-            if (value < 0)
-                text << '-';
-            if (applied.valueAt("pad", frame, "") == "true")
-                text << std::setw(2 + (places ? places + 1 : 0)) << std::setfill('0');
-            text << std::fixed << std::setprecision(places) << std::abs(value);
-            out = applied.valueAt("prefix", frame, "") + text.str() + applied.valueAt("suffix", frame, "");
+            const double value = std::strtod(applied.valueAt("value", frame, "0").c_str(), nullptr);
+            const int places = std::atoi(applied.valueAt("places", frame, "0").c_str());
+            out = applied.valueAt("prefix", frame, "") +
+                numbers::format(value, applied.valueAt("style", frame, "Plain"), places,
+                    applied.valueAt("pad", frame, "") == "true") +
+                applied.valueAt("suffix", frame, "");
             found = true;
         }
         else if (applied.enabled && applied.type == "sourcetext")
         {
-            out = applied.valueAt("text", frame, std::string());
+            const std::string words = applied.valueAt("text", frame, std::string());
+            // Empty from the start, it has yet to be filled in; keyed to
+            // nothing after other words, the field shows nothing there.
+            if (words.empty())
+            {
+                const auto keys = applied.keys("text");
+                if (std::all_of(keys.begin(), keys.end(), [](const auto& key) { return key.second.empty(); }))
+                    continue;
+            }
+            out = words;
             found = true;
         }
     return found;

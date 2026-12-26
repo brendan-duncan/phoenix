@@ -5,6 +5,8 @@
 #include <functional>
 #include <vector>
 
+#include "../edit/layout_grid.h"
+
 class PhoenixView;
 class QCheckBox;
 class QLabel;
@@ -55,6 +57,11 @@ public:
     /// What the panel's buttons do, for Modify > Align too.
     void align(Edge edge);
     void matchSize(bool width, bool height);
+    /// Sets the selection in the rows and columns of \a grid, in the middle
+    /// of the stage when lining up with it.
+    void arrange(const fla::layout::Grid& grid);
+    /// How many the first row of the selection has as it is.
+    int columnsNow() const;
     /// Whether it lines things up with the stage rather than each other.
     bool alignToStage() const;
     void setAlignToStage(bool on);

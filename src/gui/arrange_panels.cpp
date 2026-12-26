@@ -317,6 +317,41 @@ void AlignPanel::matchSize(bool width, bool height)
     });
 }
 
+int AlignPanel::columnsNow() const
+{
+    std::vector<fla::layout::Box> boxes;
+    for (fla::Element* element : _links.elements ? _links.elements() : std::vector<fla::Element*>())
+    {
+        const QRectF b = _links.view->elementBounds(element);
+        boxes.push_back({b.left(), b.top(), b.width(), b.height()});
+    }
+    return fla::layout::firstRowCount(boxes);
+}
+
+void AlignPanel::arrange(const fla::layout::Grid& grid)
+{
+    const std::vector<fla::Element*> elements = _links.elements ? _links.elements() : std::vector<fla::Element*>();
+    if (elements.size() < 2 || !_links.view)
+        return;
+    std::vector<fla::layout::Box> boxes;
+    QRectF all;
+    for (fla::Element* element : elements)
+    {
+        const QRectF b = _links.view->elementBounds(element);
+        boxes.push_back({b.left(), b.top(), b.width(), b.height()});
+        all = all.isNull() ? b : QRectF(QPointF(std::min(all.left(), b.left()), std::min(all.top(), b.top())), all.bottomRight());
+    }
+    fla::Point size;
+    const std::vector<fla::Point> moves = fla::layout::gridMoves(boxes, grid, &size);
+    QPointF shift;
+    if (_toStage->isChecked() && _links.stage)
+        shift = _links.stage().center() - QPointF(all.left() + size.x / 2.0, all.top() + size.y / 2.0);
+    transformAll(_links, elements, "Arrange in Grid", [&](fla::Element* element, const QRectF&) {
+        const size_t i = static_cast<size_t>(std::find(elements.begin(), elements.end(), element) - elements.begin());
+        return moved(element->transform, moves[i].x + shift.x(), moves[i].y + shift.y());
+    });
+}
+
 void AlignPanel::space(bool horizontal)
 {
     std::vector<fla::Element*> elements = _links.elements ? _links.elements() : std::vector<fla::Element*>();

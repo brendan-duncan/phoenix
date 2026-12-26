@@ -7,7 +7,9 @@
 
 namespace fla {
 
+class StaticText;
 class Symbol;
+class Timeline;
 class Transform;
 class SymbolInstance;
 
@@ -127,16 +129,37 @@ int responsiveElapsed(const Responsive& responsive, int length, int span, int el
 
 /// Pinning an instance to a text field: \a text names the field, and
 /// \a mode is "left", "right", "top" or "bottom" (moved with that edge) or
-/// "width", "height" or "both" (stretched to keep the room around it).
+/// "width", "height" or "both" (stretched to keep the room around it), or
+/// "fit": placed round the words however it was drawn, with the room given,
+/// and hidden while there are none.
 struct Pin
 {
+    /// The field's instance name, or for \a layer the name of the layer the
+    /// text is on: any text there, field or not.
     std::string text;
     std::string mode;
+    bool layer = false;
+    /// Fit: the room at each side, and above and below, in pixels.
+    double padX = 0.0;
+    double padY = 0.0;
+    /// Fit: the frames it takes to change size when the words change.
+    int ease = 0;
+    /// Fit: round the letters that letter animators have shown so far,
+    /// rather than all of them.
+    bool letters = false;
     bool any() const { return !text.empty() && !mode.empty(); }
+    bool fit() const { return mode == "fit"; }
 };
 extern const char* const kPinAttribute;
 Pin pinOf(const SymbolInstance& instance);
 std::vector<std::pair<std::string, std::string>> withPin(const SymbolInstance& instance, const Pin& pin);
+/// The text \a pin names on \a timeline's frame \a frame, the first from the
+/// top; null when there is none.
+const StaticText* pinnedText(const Timeline& timeline, const Pin& pin, int frame);
+/// The change that puts the box from \a left, \a top of \a width by
+/// \a height round the words' box as a fit \a pin says.
+Transform fitted(const Pin& pin, double left, double top, double width, double height, double wordsLeft, double wordsTop,
+    double wordsRight, double wordsBottom);
 
 /// Rows of a CSV file (comma separated, "quoted" fields with "" for a
 /// quote, line breaks inside quotes kept), the first row being the field
