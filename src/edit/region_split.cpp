@@ -595,6 +595,14 @@ std::vector<std::vector<Point>> RegionSplitter::faceOutline(int face) const
     return rings;
 }
 
+std::vector<int> RegionSplitter::borderCurves(int face) const
+{
+    std::set<int> curves;
+    for (const int half : faceBoundary(face))
+        curves.insert(_map.halfEdges()[half].source);
+    return std::vector<int>(curves.begin(), curves.end());
+}
+
 namespace {
 
 /// A ring's area, unsigned, and the sums its centroid is made from.

@@ -6,6 +6,8 @@
 #include "../src/data/solid_color.h"
 #include "../src/data/stroke_style.h"
 #include "../src/data/timeline.h"
+#include "../src/edit/brush_material.h"
+#include "../src/edit/brush_texture.h"
 #include "../src/edit/drawing_style.h"
 #include "../src/edit/region_fill.h"
 #include "../src/edit/region_split.h"
@@ -315,5 +317,174 @@ TEST(region_fill_follows_only_into_regions_painted_alike)
         const int filled = fillAt(after, Point(140, 50));
         CHECK(filled >= 1 && regionfill::paintKey(after, filled) == "#ff0000ff");
         CHECK(regionfill::paintKey(after, fillAt(after, Point(50, 150))) == "#000000ff");
+    }
+}
+
+namespace {
+
+/// A textured brush stroke, a drawing object of its own: the band between
+/// each pair of outlines, or one outline filled whole.
+Shape* texturedStroke(const std::vector<std::vector<Point>>& outlines)
+{
+    Shape* shape = lineArt(nullptr, outlines);
+    fla::SolidColor* blue = new fla::SolidColor(shape);
+    blue->color[2] = 255;
+    shape->fills.push_back(blue);
+    shape->fillsMap[1] = blue;
+    for (size_t i = 0; i < shape->edges.size(); ++i)
+    {
+        shape->edges[i]->strokeStyle = -1;
+        shape->edges[i]->fillStyle0 = i % 2 == 0 ? -1 : 1;
+        shape->edges[i]->fillStyle1 = i % 2 == 0 ? 1 : -1;
+    }
+    shape->isDrawingObject = true;
+    fla::texture::Spec spec;
+    spec.name = "Dry Bristle";
+    fla::texture::set(shape->extraAttributes, spec);
+    return shape;
+}
+
+std::vector<Point> box(double left, double top, double right, double bottom)
+{
+    return {Point(left, top), Point(right, top), Point(right, bottom), Point(left, bottom), Point(left, top)};
+}
+
+} // namespace
+
+TEST(region_fill_paints_under_a_textured_stroke)
+{
+    // A ring drawn in one stroke over a backdrop: the paint goes between them.
+    fla::Layer layer(nullptr);
+    fla::Frame* frame = keyframe(&layer, 0, 1, lineArt(nullptr, {{Point(500, 0), Point(600, 0)}}));
+    Shape* ring = texturedStroke({box(0, 0, 100, 100), box(10, 10, 90, 90)});
+    ring->transform = fla::Transform(1, 0, 0, 1, 20, 0);
+    ring->parent = frame;
+    frame->elements.push_back(ring);
+
+    regionfill::StrokeRegions strokes(*frame, 0.0);
+    CHECK(strokes.valid());
+    const int face = strokes.faceAt(Point(70, 50));
+    CHECK(face >= 0);
+    // Not on the stroke's own paint, nor outside it.
+    CHECK(strokes.faceAt(Point(25, 50)) == -1);
+    CHECK(strokes.faceAt(Point(5, 50)) == -1);
+    CHECK(strokes.faces().size() == 1);
+    CHECK(strokes.indexUnder({face}) == 1);
+    const int fill = regionfill::ensureFill(strokes.paint(), red());
+    std::unique_ptr<Shape> paint(strokes.regions().withFacesFill({face}, fill));
+    CHECK(paint != nullptr);
+    if (!paint)
+        return;
+    CHECK(!regionfill::isTextured(*paint));
+    CHECK(fillAt(*paint, Point(70, 50)) == fill);
+    CHECK(fillAt(*paint, Point(25, 50)) == -2);
+
+    // Painted now, so there is no empty region there any more.
+    paint->parent = frame;
+    frame->elements.insert(frame->elements.begin() + 1, paint.release());
+    CHECK(regionfill::StrokeRegions(*frame, 0.0).faceAt(Point(70, 50)) == -1);
+}
+
+TEST(region_fill_closes_an_outline_of_several_textured_strokes)
+{
+    // Four bars that cross at the corners; no one of them encloses anything.
+    fla::Layer layer(nullptr);
+    fla::Frame* frame = keyframe(&layer, 0, 1, texturedStroke({box(0, 10, 100, 20)}));
+    for (const std::vector<Point>& bar : {box(0, 80, 100, 90), box(10, 0, 20, 100), box(80, 0, 90, 100)})
+    {
+        Shape* stroke = texturedStroke({bar});
+        stroke->parent = frame;
+        frame->elements.push_back(stroke);
+    }
+    regionfill::StrokeRegions strokes(*frame, 0.0);
+    CHECK(strokes.faceAt(Point(50, 50)) >= 0);
+    CHECK(strokes.faces().size() == 1);
+    CHECK(strokes.indexUnder(strokes.faces()) == 0);
+
+    // One turned down leaves the outline open.
+    const fla::Element* last = frame->elements.back();
+    CHECK(regionfill::StrokeRegions(*frame, 0.0, [last](const fla::Element& e) { return &e != last; }).faces().empty());
+}
+
+TEST(region_fill_leaves_plain_art_to_itself)
+{
+    fla::Layer layer(nullptr);
+    fla::Frame* frame = keyframe(&layer, 0, 1, lineArt(nullptr, threeCells()));
+    CHECK(!regionfill::StrokeRegions(*frame, 0.0).valid());
+    // A textured stroke elsewhere on the drawing changes nothing.
+    Shape* ring = texturedStroke({box(400, 0, 500, 100), box(410, 10, 490, 90)});
+    ring->parent = frame;
+    frame->elements.push_back(ring);
+    regionfill::StrokeRegions strokes(*frame, 0.0);
+    CHECK(strokes.faceAt(Point(50, 50)) == -1);
+    CHECK(strokes.faceAt(Point(450, 50)) >= 0);
+}
+
+TEST(region_fill_runs_under_a_stroke_to_the_path_of_its_brush)
+{
+    // A brush 10 wide round a square, ending where it touches its start: the
+    // paths' ends are 8 apart. The hole was filled by mistake before, which
+    // left paint in the stroke's shape that its texture never shows.
+    fla::Layer layer(nullptr);
+    Shape* ring = texturedStroke({box(0, 0, 100, 100)});
+    fla::material::Profile profile;
+    const auto dabTo = [&profile](double x, double y) {
+        fla::BrushDab dab;
+        dab.x = x;
+        dab.y = y;
+        dab.width = dab.height = 10.0;
+        profile.dabs.push_back(dab);
+    };
+    for (int i = 0; i <= 9; ++i)
+        dabTo(5 + 10 * i, 5);
+    for (int i = 1; i <= 9; ++i)
+        dabTo(95, 5 + 10 * i);
+    for (int i = 1; i <= 9; ++i)
+        dabTo(95 - 10 * i, 95);
+    for (int i = 1; i <= 8; ++i)
+        dabTo(5, 95 - 10 * i);
+    dabTo(5, 13);
+    profile.count = profile.dabs.size();
+    fla::material::set(*ring, profile);
+    fla::Frame* frame = keyframe(&layer, 0, 1, ring);
+
+    const regionfill::PaintCover cover(*ring);
+    CHECK(cover.shows(Point(5, 50)) && !cover.shows(Point(50, 50)));
+    regionfill::StrokeRegions strokes(*frame, 0.0);
+    const int face = strokes.faceAt(Point(50, 50));
+    CHECK(face >= 0);
+    CHECK(strokes.faceAt(Point(5, 50)) == -1);
+    // To the middle of the stroke all round.
+    CHECK(std::fabs(strokes.regions().faceArea(face) - 90.0 * 90.0) < 5.0);
+
+    // Ends that do not touch stay open unless the gap is to be closed.
+    for (int i = 0; i < 2; ++i)
+        profile.dabs.pop_back();
+    profile.count = profile.dabs.size();
+    fla::material::set(*ring, profile);
+    CHECK(regionfill::StrokeRegions(*frame, 3.0).faceAt(Point(50, 50)) == -1);
+    CHECK(regionfill::StrokeRegions(*frame, 12.0).faceAt(Point(50, 50)) >= 0);
+}
+
+TEST(region_fill_across_frames_paints_under_textured_strokes)
+{
+    fla::Timeline scene(nullptr);
+    fla::Layer* layer = new fla::Layer(&scene);
+    scene.layers.push_back(layer);
+    for (int i = 0; i < 3; ++i)
+        keyframe(layer, i, 1, texturedStroke({box(60.0 * i, 0, 60.0 * i + 100, 100), box(60.0 * i + 10, 10, 60.0 * i + 90, 90)}));
+    fla::DrawingStyle style = red();
+    regionfill::AcrossSettings settings;
+    settings.style = &style;
+    settings.stagePoint = Point(50, 50);
+    settings.follow = true;
+    const regionfill::AcrossResult result =
+        regionfill::fillAcross(scene, *layer, regionfill::drawingsIn(scene, *layer, 0, 2), 0, settings);
+    CHECK(result.fills.size() == 3 && result.missed.empty());
+    for (const regionfill::DrawingFill& fill : result.fills)
+    {
+        // New paint under the stroke, whose own shape is left alone.
+        CHECK(fill.target == nullptr && fill.elementIndex == -1 && fill.insertAt == 0);
+        CHECK(fill.after && !regionfill::isTextured(*fill.after) && fillAt(*fill.after, Point(50 + 60.0 * fill.frameIndex, 50)) >= 1);
     }
 }

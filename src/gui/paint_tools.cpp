@@ -203,6 +203,44 @@ bool editedLayer(PhoenixView& view, fla::Layer*& layer, fla::Timeline*& timeline
     return layer && timeline;
 }
 
+/// The frames whose textured strokes may enclose \a area: the one being
+/// drawn on, then those of the textured strokes there.
+std::vector<fla::Frame*> strokeFramesNear(PhoenixView& view, const QRectF& area)
+{
+    std::vector<fla::Frame*> frames;
+    const auto add = [&frames](fla::Frame* frame) {
+        if (frame && std::find(frames.begin(), frames.end(), frame) == frames.end())
+            frames.push_back(frame);
+    };
+    const std::vector<fla::Element*> elements = view.elementsIn(area);
+    for (const bool active : {true, false})
+        for (auto it = elements.rbegin(); it != elements.rend(); ++it)
+        {
+            if (!*it || (*it)->elementType() != fla::Element::Type::Shape ||
+                !fla::regionfill::isTextured(static_cast<const fla::Shape&>(**it)))
+                continue;
+            auto* frame = dynamic_cast<fla::Frame*>((*it)->parent);
+            if (!active || frame == view.activeFrame())
+                add(frame);
+        }
+    return frames;
+}
+
+/// A frame's own space on the stage.
+QTransform placementOfFrame(PhoenixView& view, const fla::Frame& frame)
+{
+    const auto* layer = dynamic_cast<const fla::Layer*>(frame.parent);
+    return layer ? view.placementOf(layer) : QTransform();
+}
+
+/// The regions textured strokes enclose on a frame.
+std::unique_ptr<fla::regionfill::StrokeRegions> strokeRegionsOf(PhoenixView& view, const fla::Frame& frame, double gap)
+{
+    return std::make_unique<fla::regionfill::StrokeRegions>(frame,
+        gap > 0.0 ? PhoenixView::toleranceInLocalSpace(placementOfFrame(view, frame), gap) : 0.0,
+        [&view](const fla::Element& element) { return !view.outsideGroup(&element); });
+}
+
 /// A region's outline on the stage, to show it about to be painted.
 QPainterPath outlinePath(const fla::RegionSplitter& regions, int face, const QTransform& toStage)
 {
@@ -230,6 +268,12 @@ struct PaintBucketTool::Target
     QTransform toStage;
     std::unique_ptr<fla::Shape> working;
     std::unique_ptr<fla::RegionSplitter> regions;
+    /// For a textured stroke, whose empty regions are not its own to fill.
+    std::unique_ptr<fla::regionfill::PaintCover> cover;
+    /// Set for new paint under a frame's textured strokes, in place of
+    /// working and regions.
+    std::unique_ptr<fla::regionfill::StrokeRegions> strokes;
+    fla::Frame* frame = nullptr;
     /// The regions taken, in the order they were reached.
     std::vector<int> faces;
     std::set<int> taken;
@@ -239,12 +283,22 @@ struct PaintBucketTool::Target
     std::vector<std::pair<int, QPointF>> interiors;
     bool interiorsKnown = false;
 
+    /// What divides the target; null when nothing does.
+    const fla::RegionSplitter* divided() const { return strokes ? &strokes->regions() : regions.get(); }
+
+    /// Whether region \a face, met at \a at in the shape's space, is one the
+    /// paint would show in.
+    bool fillable(int face, const QPointF& at) const
+    {
+        return face >= 0 && (!cover || (regions->faceFill(face) > 0 && cover->shows(fla::Point(at.x(), at.y()))));
+    }
+
     void take(int face, bool onlyEmpty)
     {
-        if (face < 0 || (onlyEmpty && regions->faceFill(face) > 0) || !taken.insert(face).second)
+        if (face < 0 || (onlyEmpty && divided()->faceFill(face) > 0) || !taken.insert(face).second)
             return;
         faces.push_back(face);
-        outlines[face] = outlinePath(*regions, face, toStage);
+        outlines[face] = outlinePath(*divided(), face, toStage);
     }
 };
 
@@ -311,8 +365,45 @@ bool PaintBucketTool::mousePress(PhoenixView& view, QMouseEvent* event, const QP
     return true;
 }
 
+bool PaintBucketTool::pressUnderStrokes(PhoenixView& view, const QPointF& documentPos)
+{
+    const double tolerance = view.pickTolerance();
+    const QRectF probe(documentPos.x() - tolerance, documentPos.y() - tolerance, tolerance * 2.0, tolerance * 2.0);
+    for (fla::Frame* frame : strokeFramesNear(view, probe))
+    {
+        bool invertible = false;
+        const QTransform toFrame = placementOfFrame(view, *frame).inverted(&invertible);
+        if (!invertible)
+            continue;
+        const auto strokes = strokeRegionsOf(view, *frame, gapFor(view, _style));
+        const QPointF local = toFrame.map(documentPos);
+        const int face = strokes->faceAt(fla::Point(local.x(), local.y()));
+        if (face < 0)
+            continue;
+        const int fill = ensureFill(strokes->paint(), _style);
+        if (fill < 0)
+            return true;
+        const std::vector<int> faces = _style.fillAllRegions ? strokes->faces() : std::vector<int>{face};
+        _pending.reset(strokes->regions().withFacesFill(faces, fill));
+        if (!_pending)
+            return true;
+        _pendingTarget = nullptr;
+        _pendingFrame = frame;
+        _pendingIndex = strokes->indexUnder(faces);
+        _pendingFill = fill;
+        _pressAt = documentPos;
+        _dragAt = documentPos;
+        _toShape = toFrame;
+        return true;
+    }
+    return false;
+}
+
 void PaintBucketTool::pressRegion(PhoenixView& view, const QPointF& documentPos)
 {
+    if (pressUnderStrokes(view, documentPos))
+        return;
+
     for (fla::Shape* shape : shapesNear(view, documentPos))
     {
         bool invertible = false;
@@ -348,6 +439,13 @@ void PaintBucketTool::pressRegion(PhoenixView& view, const QPointF& documentPos)
 
         const fla::RegionSplitter& regions = closed ? *closed : open;
 
+        // Paint in a textured stroke's shape would show only through its
+        // texture, so an empty region it encloses is left to what is under.
+        // So is paint in it that the brush never went over.
+        const fla::regionfill::PaintCover cover(*shape);
+        if (cover.textured() && (regions.faceFill(face) <= 0 || !cover.shows(localPoint)))
+            continue;
+
         const int fill = ensureFill(*painted, _style);
         if (fill < 0)
             return;
@@ -380,6 +478,7 @@ void PaintBucketTool::pressRegion(PhoenixView& view, const QPointF& documentPos)
         // The paint is placed on release, so a gradient can be dragged.
         _pending = std::move(after);
         _pendingTarget = shape;
+        _pendingFrame = nullptr;
         _pendingFill = fill;
         _pressAt = documentPos;
         _dragAt = documentPos;
@@ -464,13 +563,15 @@ void PaintBucketTool::clearScribble()
 PaintBucketTool::Target* PaintBucketTool::targetFor(PhoenixView& view, fla::Shape* shape)
 {
     for (const auto& target : _targets)
-        if (target->shape == shape)
+        if (!target->strokes && target->shape == shape)
             return target->regions ? target.get() : nullptr;
 
     auto target = std::make_unique<Target>();
     Target* made = target.get();
     _targets.push_back(std::move(target));
     made->shape = shape;
+    if (shape && !_colorArt && fla::regionfill::isTextured(*shape))
+        made->cover = std::make_unique<fla::regionfill::PaintCover>(*shape);
     bool invertible = true;
     const fla::Layer* active = view.activeLayer();
     made->toStage = shape ? view.elementToDocumentOf(shape) : active ? view.placementOf(active) : QTransform();
@@ -507,6 +608,24 @@ PaintBucketTool::Target* PaintBucketTool::targetFor(PhoenixView& view, fla::Shap
     return made;
 }
 
+PaintBucketTool::Target* PaintBucketTool::strokeTargetFor(PhoenixView& view, fla::Frame* frame)
+{
+    for (const auto& target : _targets)
+        if (target->strokes && target->frame == frame)
+            return target.get();
+
+    auto target = std::make_unique<Target>();
+    target->toStage = placementOfFrame(view, *frame);
+    bool invertible = false;
+    target->toShape = target->toStage.inverted(&invertible);
+    target->strokes = strokeRegionsOf(view, *frame, _gap);
+    target->frame = frame;
+    if (!invertible || !target->strokes->valid())
+        return nullptr;
+    _targets.push_back(std::move(target));
+    return _targets.back().get();
+}
+
 void PaintBucketTool::scribbleTo(PhoenixView& view, const QPointF& documentPos)
 {
     const QPointF from = _scribble.empty() ? documentPos : _scribble.back();
@@ -531,6 +650,25 @@ void PaintBucketTool::scribbleTo(PhoenixView& view, const QPointF& documentPos)
             }
             continue;
         }
+        // An empty region textured strokes enclose.
+        const double tolerance = view.pickTolerance();
+        const QRectF probe(at.x() - tolerance, at.y() - tolerance, tolerance * 2.0, tolerance * 2.0);
+        bool underStrokes = false;
+        for (fla::Frame* frame : strokeFramesNear(view, probe))
+        {
+            Target* target = strokeTargetFor(view, frame);
+            if (!target)
+                continue;
+            const QPointF local = target->toShape.map(at);
+            const int face = target->strokes->faceAt(fla::Point(local.x(), local.y()));
+            if (face < 0)
+                continue;
+            target->take(face, _style.bucketOnlyEmpty);
+            underStrokes = true;
+            break;
+        }
+        if (underStrokes)
+            continue;
         // The topmost shape with a region here has it.
         for (fla::Shape* shape : shapesNear(view, at))
         {
@@ -539,7 +677,7 @@ void PaintBucketTool::scribbleTo(PhoenixView& view, const QPointF& documentPos)
                 continue;
             const QPointF local = target->toShape.map(at);
             const int face = target->regions->faceAt(fla::Point(local.x(), local.y()));
-            if (face < 0)
+            if (!target->fillable(face, local))
                 continue;
             target->take(face, _style.bucketOnlyEmpty);
             break;
@@ -558,6 +696,8 @@ void PaintBucketTool::lassoTo(PhoenixView& view, const QPointF& documentPos)
     // Every shape the loop reaches, divided once.
     if (!_colorArt)
     {
+        for (fla::Frame* frame : strokeFramesNear(view, loop.boundingRect()))
+            strokeTargetFor(view, frame);
         for (fla::Element* element : view.elementsIn(loop.boundingRect()))
             if (element && element->elementType() == fla::Element::Type::Shape)
                 targetFor(view, static_cast<fla::Shape*>(element));
@@ -565,15 +705,17 @@ void PaintBucketTool::lassoTo(PhoenixView& view, const QPointF& documentPos)
 
     for (const auto& target : _targets)
     {
-        if (!target->regions)
+        const fla::RegionSplitter* divided = target->divided();
+        if (!divided)
             continue;
         if (!target->interiorsKnown)
         {
             target->interiorsKnown = true;
-            for (const int face : target->regions->boundedFaces())
+            for (const int face : target->strokes ? target->strokes->faces() : divided->boundedFaces())
             {
                 fla::Point inside;
-                if (fla::regionfill::regionMiddle(*target->regions, face, inside))
+                if (fla::regionfill::regionMiddle(*divided, face, inside) &&
+                    target->fillable(face, QPointF(inside.x, inside.y)))
                     target->interiors.emplace_back(face, target->toStage.map(QPointF(inside.x, inside.y)));
             }
         }
@@ -596,18 +738,19 @@ void PaintBucketTool::finishScribble(PhoenixView& view)
     int regions = 0;
     for (const auto& target : _targets)
     {
-        if (!target->regions || target->faces.empty())
+        const fla::RegionSplitter* divided = target->divided();
+        if (!divided || target->faces.empty())
             continue;
-        const int fill = ensureFill(*target->working, _style);
+        const int fill = ensureFill(target->strokes ? target->strokes->paint() : *target->working, _style);
         if (fill < 0)
             break;
         std::vector<int> faces;
         for (const int face : target->faces)
-            if (target->regions->faceFill(face) != fill)
+            if (divided->faceFill(face) != fill)
                 faces.push_back(face);
         if (faces.empty())
             continue;
-        std::unique_ptr<fla::Shape> after(target->regions->withFacesFill(faces, fill));
+        std::unique_ptr<fla::Shape> after(divided->withFacesFill(faces, fill));
         if (!after)
             continue;
         if (_style.lockFill)
@@ -639,11 +782,14 @@ void PaintBucketTool::finishScribble(PhoenixView& view)
             _commandStack.push(fla::CommandPtr(new fla::SetShapeContentsCommand(each.target->shape, *each.after, "Paint Bucket")));
             continue;
         }
-        fla::Frame* frame = view.keyframeForDrawing(view.activeFrame());
+        // Under textured strokes on their own frame, else as new paint is.
+        const Target& target = *each.target;
+        fla::Frame* frame = target.strokes ? target.frame : view.keyframeForDrawing(view.activeFrame());
         if (!frame)
             continue;
         each.after->parent = frame;
-        _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(frame, each.after.release(), "Paint Bucket")));
+        _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(frame, each.after.release(), "Paint Bucket",
+            nullptr, target.strokes ? target.strokes->indexUnder(target.faces) : -1)));
     }
     if (several)
         _commandStack.endMacro();
@@ -733,7 +879,7 @@ bool PaintBucketTool::fillAcrossFrames(PhoenixView& view, const QPointF& documen
                 continue;
             }
             fill.after->parent = frame;
-            _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(frame, fill.after.release(), name)));
+            _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(frame, fill.after.release(), name, nullptr, fill.insertAt)));
         }
         _commandStack.endMacro();
         _commandStack.breakMergeChain();
@@ -760,9 +906,11 @@ void PaintBucketTool::place(PhoenixView& view, const QPointF* dragEnd)
 {
     std::unique_ptr<fla::Shape> after = std::move(_pending);
     fla::Shape* target = _pendingTarget;
+    fla::Frame* frame = _pendingFrame;
     _pendingTarget = nullptr;
+    _pendingFrame = nullptr;
     fla::FillStyle* fill = after ? const_cast<fla::FillStyle*>(after->getFillStyleByIndex(_pendingFill)) : nullptr;
-    if (!after || !target)
+    if (!after || (!target && !frame))
     {
         view.update();
         return;
@@ -792,6 +940,15 @@ void PaintBucketTool::place(PhoenixView& view, const QPointF* dragEnd)
         fla::DrawingStyle::fitFillsTo(*after, stage.left(), stage.top(), stage.right(), stage.bottom());
     }
     fla::DrawingStyle::fitFills(*after);
+    if (!target)
+    {
+        after->parent = frame;
+        _commandStack.push(fla::CommandPtr(new fla::AddElementCommand(frame, after.release(), "Paint Bucket", nullptr, _pendingIndex)));
+        _commandStack.breakMergeChain();
+        view.clearCaches();
+        view.update();
+        return;
+    }
     commitContents(view, _commandStack, target, *after, "Paint Bucket");
 }
 

@@ -353,7 +353,7 @@
 
 <p>Right-click a brush, or use the menu button (&#9776;), for these commands and to rename or delete a brush. <strong>Export...</strong> saves the whole list as a <code>.phxbrushes</code> file to share or back up, and <strong>Import...</strong> adds a file's brushes to yours. The list is kept with Phoenix, so it's there in every document. An art or pattern brush is also added to your <a href="#brush-library">Brush Library</a>; a file you share doesn't include its art.</p>
 
-<h3>Textured brushes</h3>
+<h3 id="textured-brushes">Textured brushes</h3>
 
 <p>Choose a <strong>Texture</strong> on the Tool tab. Try Rough Paper for a broken edge, Canvas for a woven pattern or Halftone for dots. You can also choose a bitmap from the library.</p>
 
@@ -423,6 +423,7 @@
   <figure style="margin:0"><img src="assets/shots/tool-paint-bucket.webp" alt="Tool tab for the Paint Bucket: the fill swatch, Gap size Close Small Gaps, Fill all regions, Fill by Click, Only empty regions, Fill on From here to the end, Follow moving regions and Lock fill" width="391" height="420"></figure>
   <div>
     <p>The <strong>Paint Bucket</strong> (<kbd>K</kbd>) fills an enclosed area with the current fill, or recolors an existing fill. Click inside an area bounded by strokes, or by the edges of other fills. It works on shapes; a click on empty stage, or in an area that isn't closed, does nothing.</p>
+    <p>Areas closed by <a href="#textured-brushes">textured brush</a> strokes fill too, even when it takes several strokes to go round. The fill goes under the strokes as a separate shape, so it stays solid while the strokes keep their grain.</p>
     <p>If your outline has small gaps, choose a <strong>Gap size</strong>: <strong>Close Small Gaps</strong> (the default), <strong>Close Medium Gaps</strong> or <strong>Close Large Gaps</strong> bridge openings of about 3, 8 and 20 pixels on screen, so zooming out closes wider gaps. <strong>Don't Close Gaps</strong> fills only closed areas. The bridge is not drawn; the fill simply reaches across it.</p>
   </div>
 </div>

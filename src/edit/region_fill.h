@@ -2,7 +2,9 @@
 
 #include "../data/point.h"
 #include "../data/transform.h"
+#include "../geom/curve.h"
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -10,6 +12,7 @@
 namespace fla {
 
 class DrawingStyle;
+class Element;
 class Frame;
 class Layer;
 class RegionSplitter;
@@ -44,6 +47,88 @@ std::vector<int> facesInside(const RegionSplitter& regions, const std::vector<Po
 
 /// Whether \a point is inside the closed polygon \a loop (even-odd).
 bool insideLoop(const std::vector<Point>& loop, const Point& point);
+
+/// Whether \a shape is a stroke of a textured brush. Everything filled in
+/// such a shape shows through the texture, so paint put in a region the
+/// stroke encloses goes in a shape of its own.
+bool isTextured(const Shape& shape);
+
+/// Where a shape's paint can be seen. A Dry Bristle or graphite stroke keeps
+/// the path of its brush, and only what the brush went over shows, whatever
+/// else its outline takes in.
+class PaintCover
+{
+public:
+    explicit PaintCover(const Shape& shape);
+
+    bool textured() const { return _textured; }
+
+    /// Whether paint at \a point, in the shape's own space, would show.
+    bool shows(const Point& point) const;
+
+    /// The lines the brush followed, one for each symmetry copy, when only
+    /// what it went over shows. Empty for any other shape.
+    const std::vector<std::vector<Point>>& paths() const { return _paths; }
+
+private:
+    bool _textured = false;
+    std::vector<std::vector<Point>> _paths;
+    /// Half the brush's width at each point of the paths.
+    std::vector<std::vector<double>> _reach;
+};
+
+/// The empty regions of a drawing that textured strokes enclose, alone or
+/// together with each other and with the merge artwork beside them. Each
+/// textured stroke is an object of its own, so two that cross to close an
+/// outline are only seen to when they are looked at together. A stroke that
+/// keeps its brush's path bounds a region by that path, so that the paint
+/// runs under it and leaves no gap beside sparse bristles. Everything is in
+/// the frame's own space.
+class StrokeRegions
+{
+public:
+    /// \a gap is how wide a gap may be closed, 0 for none. Elements \a usable
+    /// turns down are left out, as hidden and locked ones are.
+    StrokeRegions(const Frame& frame, double gap,
+        const std::function<bool(const Element&)>& usable = nullptr);
+    ~StrokeRegions();
+
+    /// False when the drawing has no textured strokes.
+    bool valid() const { return _regions != nullptr; }
+
+    /// The empty region at \a point that a textured stroke borders, or -1:
+    /// also where something is painted already, or where a drawing object
+    /// has a region of its own to fill.
+    int faceAt(const Point& point) const;
+
+    /// Every region faceAt can find.
+    std::vector<int> faces() const;
+
+    /// The new paint before any region is filled, for ensureFill to give a
+    /// fill to, and the regions that withFacesFill paints on it.
+    Shape& paint() const { return *_paint; }
+    const RegionSplitter& regions() const { return *_regions; }
+
+    /// Where among the frame's elements the paint of \a faces goes: under
+    /// everything that borders them.
+    int indexUnder(const std::vector<int>& faces) const;
+
+private:
+    struct Piece;
+    /// Whether any of the drawing's paint shows at \a point.
+    bool covered(const Point& point) const;
+    /// Of the joins that would close gaps, those crossing no more than
+    /// \a gap of open stage and cutting off more than a stroke's tail.
+    std::vector<Curve> joinsFor(const std::vector<Curve>& outlines, double gap) const;
+
+    std::vector<Piece> _pieces;
+    /// The widest stroke that is bounded by its path.
+    double _widest = 0.0;
+    /// Which piece each of the regions' curves is from.
+    std::vector<int> _owners;
+    std::unique_ptr<Shape> _paint;
+    std::unique_ptr<RegionSplitter> _regions;
+};
 
 /// Where a filled region lies on the stage: the middle of its area and how
 /// much area it covers, to find it again on the next drawing.
@@ -102,6 +187,9 @@ struct DrawingFill
     int elementIndex = -1;
     /// The shape painted, when \a frame is given and it is not new.
     Shape* target = nullptr;
+    /// Where a new shape goes among the frame's elements, -1 for the usual
+    /// place.
+    int insertAt = -1;
     /// Its new contents.
     std::unique_ptr<Shape> after;
 };

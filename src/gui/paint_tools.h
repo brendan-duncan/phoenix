@@ -68,6 +68,12 @@ private:
     /// The shape's target, made the first time it is met. Null for a
     /// shape with nothing to divide.
     Target* targetFor(PhoenixView& view, fla::Shape* shape);
+    /// The target for the regions textured strokes enclose on \a frame.
+    /// Null when it has no such strokes.
+    Target* strokeTargetFor(PhoenixView& view, fla::Frame* frame);
+    /// A click in a region textured strokes enclose: its paint goes in a new
+    /// shape under them. False when the click is in no such region.
+    bool pressUnderStrokes(PhoenixView& view, const QPointF& documentPos);
     /// The scribble reaches \a documentPos, taking the regions on its way.
     void scribbleTo(PhoenixView& view, const QPointF& documentPos);
     /// The loop reaches \a documentPos; the regions inside are taken anew.
@@ -106,6 +112,10 @@ private:
     /// The paint waiting for the release, for a gradient to be dragged.
     std::unique_ptr<fla::Shape> _pending;
     fla::Shape* _pendingTarget = nullptr;
+    /// For paint that is a new shape: the frame it goes on, and where among
+    /// that frame's elements.
+    fla::Frame* _pendingFrame = nullptr;
+    int _pendingIndex = -1;
     int _pendingFill = -1;
     QPointF _pressAt;
     QPointF _dragAt;

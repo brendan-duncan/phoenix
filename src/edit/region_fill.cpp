@@ -1,5 +1,7 @@
 #include "region_fill.h"
 
+#include "brush_material.h"
+#include "brush_texture.h"
 #include "color_art.h"
 #include "drawing_style.h"
 #include "region_split.h"
@@ -14,6 +16,7 @@
 #include "../data/solid_color.h"
 #include "../data/timeline.h"
 #include "../geom/curve.h"
+#include "../geom/shape_geometry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -142,6 +145,294 @@ std::vector<int> facesInside(const RegionSplitter& regions, const std::vector<Po
     return faces;
 }
 
+bool isTextured(const Shape& shape)
+{
+    return texture::of(shape).valid();
+}
+
+PaintCover::PaintCover(const Shape& shape)
+    : _textured(isTextured(shape))
+{
+    if (!_textured)
+        return;
+    const material::Profile profile = material::of(shape);
+    if (profile.count == 0 || profile.fill)
+        return;
+    for (size_t start = 0; start + profile.count <= profile.dabs.size(); start += profile.count)
+    {
+        std::vector<Point> path;
+        std::vector<double> reach;
+        for (size_t i = start; i < start + profile.count; ++i)
+        {
+            const BrushDab& dab = profile.dabs[i];
+            path.push_back(Point(dab.x, dab.y));
+            reach.push_back(std::max(dab.width, dab.height) / 2.0);
+        }
+        _paths.push_back(std::move(path));
+        _reach.push_back(std::move(reach));
+    }
+}
+
+bool PaintCover::shows(const Point& point) const
+{
+    if (_paths.empty())
+        return true;
+    for (size_t p = 0; p < _paths.size(); ++p)
+    {
+        const std::vector<Point>& path = _paths[p];
+        for (size_t i = 0; i < path.size(); ++i)
+        {
+            const Point& a = path[i];
+            const Point& b = path[std::min(i + 1, path.size() - 1)];
+            const double dx = b.x - a.x;
+            const double dy = b.y - a.y;
+            const double square = dx * dx + dy * dy;
+            const double t = square > 0.0
+                ? std::clamp(((point.x - a.x) * dx + (point.y - a.y) * dy) / square, 0.0, 1.0) : 0.0;
+            if (std::hypot(point.x - a.x - dx * t, point.y - a.y - dy * t) <= _reach[p][i])
+                return true;
+        }
+    }
+    return false;
+}
+
+namespace {
+
+/// \a path with the points left out that lie within \a tolerance of the
+/// line between those kept.
+std::vector<Point> thinned(const std::vector<Point>& path, double tolerance)
+{
+    if (path.size() < 3)
+        return path;
+    std::vector<bool> keep(path.size(), false);
+    keep.front() = keep.back() = true;
+    std::vector<std::pair<size_t, size_t>> spans{{0, path.size() - 1}};
+    while (!spans.empty())
+    {
+        const auto [from, to] = spans.back();
+        spans.pop_back();
+        const Point& a = path[from];
+        const double dx = path[to].x - a.x;
+        const double dy = path[to].y - a.y;
+        const double square = dx * dx + dy * dy;
+        double worst = tolerance;
+        size_t split = 0;
+        for (size_t i = from + 1; i < to; ++i)
+        {
+            const double x = path[i].x - a.x;
+            const double y = path[i].y - a.y;
+            const double t = square > 0.0 ? std::clamp((x * dx + y * dy) / square, 0.0, 1.0) : 0.0;
+            const double off = std::hypot(x - dx * t, y - dy * t);
+            if (off > worst)
+            {
+                worst = off;
+                split = i;
+            }
+        }
+        if (split == 0)
+            continue;
+        keep[split] = true;
+        spans.push_back({from, split});
+        spans.push_back({split, to});
+    }
+    std::vector<Point> kept;
+    for (size_t i = 0; i < path.size(); ++i)
+        if (keep[i])
+            kept.push_back(path[i]);
+    return kept;
+}
+
+} // namespace
+
+struct StrokeRegions::Piece
+{
+    int elementIndex = -1;
+    bool textured = false;
+    /// Neither textured nor merge artwork: it fills its own regions.
+    bool object = false;
+    Transform fromFrame;
+    std::unique_ptr<RegionSplitter> regions;
+    std::unique_ptr<PaintCover> cover;
+
+    bool paints(const Point& framePoint) const
+    {
+        const Point local = framePoint.transformed(fromFrame);
+        const int own = regions->faceAt(local);
+        return own >= 0 && regions->faceFill(own) > 0 && cover->shows(local);
+    }
+};
+
+StrokeRegions::StrokeRegions(const Frame& frame, double gap,
+    const std::function<bool(const Element&)>& usable)
+{
+    const auto shapeAt = [&](size_t i) -> const Shape* {
+        const Element* element = frame.elements[i];
+        if (!element || element->elementType() != Element::Type::Shape || !element->visible || element->isLocked ||
+            (usable && !usable(*element)))
+            return nullptr;
+        return static_cast<const Shape*>(element);
+    };
+    bool any = false;
+    for (size_t i = 0; i < frame.elements.size() && !any; ++i)
+    {
+        const Shape* shape = shapeAt(i);
+        any = shape && isTextured(*shape);
+    }
+    if (!any)
+        return;
+
+    std::vector<Curve> outlines;
+    for (size_t i = 0; i < frame.elements.size(); ++i)
+    {
+        const Shape* shape = shapeAt(i);
+        Piece piece;
+        if (!shape || !inverse(shape->transform, piece.fromFrame))
+            continue;
+        piece.elementIndex = static_cast<int>(i);
+        piece.textured = isTextured(*shape);
+        piece.object = !piece.textured && !isMergeArtwork(*shape);
+        piece.regions.reset(new RegionSplitter(*shape));
+        piece.cover.reset(new PaintCover(*shape));
+        if (!piece.cover->paths().empty())
+        {
+            // The brush's path, but for what has since been erased of it.
+            const Transform& t = shape->transform;
+            const double scale = std::sqrt(std::fabs(determinant(t)));
+            for (const BrushDab& dab : material::of(*shape).dabs)
+                _widest = std::max(_widest, std::max(dab.width, dab.height) * scale);
+            for (const std::vector<Point>& whole : piece.cover->paths())
+            {
+                const std::vector<Point> path = thinned(whole, 0.25 / std::max(scale, 1.0e-6));
+                for (size_t k = 1; k < path.size(); ++k)
+                {
+                    const Point& a = path[k - 1];
+                    const Point& b = path[k];
+                    const int own = piece.regions->faceAt(Point((a.x + b.x) / 2.0, (a.y + b.y) / 2.0));
+                    if (own < 0 || piece.regions->faceFill(own) <= 0)
+                        continue;
+                    outlines.push_back(Curve::line(a.transformed(t), b.transformed(t)));
+                    _owners.push_back(static_cast<int>(_pieces.size()));
+                }
+            }
+        }
+        else if (!piece.object)
+        {
+            const Transform& t = shape->transform;
+            for (const ShapeCurve& each : shapeCurves(*shape))
+            {
+                const Curve& c = each.curve;
+                outlines.push_back(c.isLine() ? Curve::line(c.start().transformed(t), c.end().transformed(t))
+                                              : Curve::cubic(c.start().transformed(t), c.controlPoint(1).transformed(t),
+                                                    c.controlPoint(2).transformed(t), c.end().transformed(t)));
+                _owners.push_back(static_cast<int>(_pieces.size()));
+            }
+        }
+        _pieces.push_back(std::move(piece));
+    }
+
+    _paint.reset(new Shape(nullptr));
+    _regions.reset(new RegionSplitter(*_paint, outlines));
+    const std::vector<Curve> joins = joinsFor(outlines, gap);
+    if (!joins.empty())
+    {
+        outlines.insert(outlines.end(), joins.begin(), joins.end());
+        _regions.reset(new RegionSplitter(*_paint, outlines));
+    }
+}
+
+StrokeRegions::~StrokeRegions() = default;
+
+bool StrokeRegions::covered(const Point& point) const
+{
+    return std::any_of(_pieces.begin(), _pieces.end(), [&](const Piece& piece) { return piece.paints(point); });
+}
+
+std::vector<Curve> StrokeRegions::joinsFor(const std::vector<Curve>& outlines, double gap) const
+{
+    // Two paths whose strokes touch end up to a stroke's width apart, so
+    // look that much further, then measure what is really open.
+    std::vector<Curve> joins = _regions->gapJoins(gap + _widest);
+    joins.erase(std::remove_if(joins.begin(), joins.end(), [&](const Curve& join) {
+        const Point a = join.start();
+        const Point b = join.end();
+        const double length = std::hypot(b.x - a.x, b.y - a.y);
+        if (length <= gap)
+            return false;
+        constexpr int kSamples = 32;
+        int open = 0;
+        for (int i = 0; i < kSamples; ++i)
+            open += covered(join.pointAt((i + 0.5) / kSamples)) ? 0 : 1;
+        return length * open / kSamples > gap;
+    }), joins.end());
+    if (joins.empty() || _widest <= 0.0)
+        return joins;
+
+    // A stroke's end that runs past a crossing would be joined back to it,
+    // cutting a sliver off the region there.
+    std::vector<Curve> all(outlines);
+    all.insert(all.end(), joins.begin(), joins.end());
+    const RegionSplitter joined(*_paint, all);
+    std::set<int> tails;
+    for (const int face : joined.boundedFaces())
+    {
+        if (joined.faceArea(face) > _widest * _widest)
+            continue;
+        for (const int curve : joined.borderCurves(face))
+            if (curve >= static_cast<int>(outlines.size()))
+                tails.insert(curve - static_cast<int>(outlines.size()));
+    }
+    std::vector<Curve> kept;
+    for (size_t i = 0; i < joins.size(); ++i)
+        if (tails.count(static_cast<int>(i)) == 0)
+            kept.push_back(joins[i]);
+    return kept;
+}
+
+int StrokeRegions::faceAt(const Point& point) const
+{
+    if (!valid())
+        return -1;
+    const int face = _regions->faceAt(point);
+    if (face < 0)
+        return -1;
+    for (const Piece& piece : _pieces)
+    {
+        if (piece.paints(point) || (piece.object && piece.regions->faceAt(point.transformed(piece.fromFrame)) >= 0))
+            return -1;
+    }
+    for (const int curve : _regions->borderCurves(face))
+        if (curve >= 0 && curve < static_cast<int>(_owners.size()) && _pieces[_owners[curve]].textured)
+            return face;
+    return -1;
+}
+
+std::vector<int> StrokeRegions::faces() const
+{
+    std::vector<int> found;
+    if (!valid())
+        return found;
+    for (const int face : _regions->boundedFaces())
+    {
+        Point inside;
+        if (_regions->faceInterior(face, inside) && faceAt(inside) == face)
+            found.push_back(face);
+    }
+    return found;
+}
+
+int StrokeRegions::indexUnder(const std::vector<int>& faces) const
+{
+    int index = -1;
+    for (const int face : faces)
+        for (const int curve : _regions->borderCurves(face))
+            if (curve >= 0 && curve < static_cast<int>(_owners.size()))
+            {
+                const int at = _pieces[_owners[curve]].elementIndex;
+                index = index < 0 ? at : std::min(index, at);
+            }
+    return index;
+}
+
 std::string paintKey(const Shape& shape, int fillIndex)
 {
     const FillStyle* fill = fillIndex > 0 ? shape.getFillStyleByIndex(fillIndex) : nullptr;
@@ -220,6 +511,14 @@ struct Candidate
     std::unique_ptr<Shape> working;
     std::unique_ptr<RegionSplitter> open;
     std::unique_ptr<RegionSplitter> closed;
+    /// For a textured stroke, whose empty regions are not its own to fill.
+    std::unique_ptr<PaintCover> cover;
+    /// The empty regions textured strokes enclose, instead of a shape's.
+    std::unique_ptr<StrokeRegions> strokes;
+
+    const RegionSplitter& divided() const { return strokes ? strokes->regions() : closed ? *closed : *open; }
+    Shape& paint() const { return strokes ? strokes->paint() : *working; }
+    std::vector<int> faces() const { return strokes ? strokes->faces() : open->valid() ? divided().boundedFaces() : std::vector<int>(); }
 };
 
 class Filler
@@ -254,6 +553,13 @@ public:
             return false;
 
         std::vector<std::unique_ptr<Candidate>> candidates;
+        if (frame && !_line)
+        {
+            auto candidate = std::make_unique<Candidate>();
+            candidate->strokes.reset(new StrokeRegions(*frame, _settings.gap));
+            if (candidate->strokes->valid())
+                candidates.push_back(std::move(candidate));
+        }
         if (frame)
         {
             for (int i = static_cast<int>(frame->elements.size()) - 1; i >= 0; --i)
@@ -281,14 +587,17 @@ public:
             double best = 1.0e300;
             for (const auto& candidate : candidates)
             {
-                const RegionSplitter& divided = candidate->closed ? *candidate->closed : *candidate->open;
+                const RegionSplitter& divided = candidate->divided();
                 const int holding = divided.faceAt(follow->centroid.transformed(candidate->fromStage));
                 // Painted as the region was, or already in the new paint.
-                const int already = ensureFill(*candidate->working, *_settings.style);
-                for (const int each : divided.boundedFaces())
+                const int already = ensureFill(candidate->paint(), *_settings.style);
+                for (const int each : candidate->faces())
                 {
                     const int fill = divided.faceFill(each);
-                    if (fill != already && paintKey(*candidate->working, fill) != follow->paint)
+                    Point middle;
+                    if (candidate->cover && (fill <= 0 || !regionMiddle(divided, each, middle) || !candidate->cover->shows(middle)))
+                        continue;
+                    if (fill != already && paintKey(candidate->paint(), fill) != follow->paint)
                         continue;
                     const double score = matchScore(*follow, footprintOf(divided, each, candidate->toStage), each == holding);
                     if (score >= 0.0 && score < best)
@@ -306,13 +615,23 @@ public:
             for (const auto& candidate : candidates)
             {
                 const Point local = _settings.stagePoint.transformed(candidate->fromStage);
-                face = candidate->open->faceAt(local);
-                regions = candidate->open.get();
+                if (candidate->strokes)
+                {
+                    face = candidate->strokes->faceAt(local);
+                    regions = &candidate->strokes->regions();
+                }
+                else
+                {
+                    face = candidate->open->faceAt(local);
+                    regions = candidate->open.get();
+                }
                 if (face < 0 && candidate->closed)
                 {
                     face = candidate->closed->faceAt(local);
                     regions = candidate->closed.get();
                 }
+                if (face >= 0 && candidate->cover && (regions->faceFill(face) <= 0 || !candidate->cover->shows(local)))
+                    face = -1;
                 if (face >= 0)
                 {
                     chosen = candidate.get();
@@ -324,10 +643,10 @@ public:
             return false;
 
         found = footprintOf(*regions, face, chosen->toStage);
-        const int fill = ensureFill(*chosen->working, *_settings.style);
+        const int fill = ensureFill(chosen->paint(), *_settings.style);
         // Followed from here as what it was, or for a drawing painted
         // already, as what the first one was.
-        found.paint = follow && follow->valid ? follow->paint : paintKey(*chosen->working, regions->faceFill(face));
+        found.paint = follow && follow->valid ? follow->paint : paintKey(chosen->paint(), regions->faceFill(face));
         if (fill < 0)
             return false;
         if (regions->faceFill(face) == fill)
@@ -346,6 +665,8 @@ public:
         painted.frameIndex = index;
         painted.frame = exact ? frame : nullptr;
         painted.elementIndex = chosen->elementIndex;
+        if (chosen->strokes)
+            painted.insertAt = chosen->strokes->indexUnder({face});
         painted.target = exact ? chosen->shape : nullptr;
         painted.after = std::move(after);
         result.fills.push_back(std::move(painted));
@@ -358,6 +679,8 @@ private:
         auto candidate = std::make_unique<Candidate>();
         candidate->shape = shape;
         candidate->elementIndex = elementIndex;
+        if (shape && !_line && isTextured(*shape))
+            candidate->cover.reset(new PaintCover(*shape));
         candidate->toStage = shape ? shape->transform : Transform();
         if (!inverse(candidate->toStage, candidate->fromStage))
             return nullptr;

@@ -124,6 +124,10 @@ public:
     /// then each hole, for drawing it. Empty for no such face.
     std::vector<std::vector<Point>> faceOutline(int face) const;
 
+    /// Which curves border a face, holes included, each once: the shape's own
+    /// in shapeCurves order, then the cutters in the order given.
+    std::vector<int> borderCurves(int face) const;
+
     /// The area a bounded face covers, its holes left out, and the middle of
     /// that area, worked out from its outline: how a region is recognized
     /// on the next drawing after it has moved.

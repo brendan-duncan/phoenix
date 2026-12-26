@@ -614,8 +614,20 @@ to the nearest other loose end within the gap, else to the nearest point on
 another piece. The shape is re-arranged with those joins as cutters, so they
 become fill boundaries without strokes. Gap sizes are 3, 8 or 20 screen pixels
 divided by the zoom (`gapFor`). Fill All Regions repaints, one at a time, every
-other region that had the clicked region's old fill. Scribble, lasso and Fill
-Across Frames live in [region_fill.cpp](../src/edit/region_fill.cpp)
+other region that had the clicked region's old fill.
+
+A textured brush stroke is a drawing object whose texture covers every fill in
+its shape, so paint added to it would only show through the grain. Empty regions
+next to one are found by `regionfill::StrokeRegions` instead: it arranges the
+outlines of the frame's textured strokes and merge artwork together, as cutters
+on an empty shape, so several strokes can close an outline between them. A
+stroke that keeps its brush's path (`material::Profile`) is a boundary along
+that path, not its outline, so the paint runs under it; ends of paths are
+joined where the strokes round them touch, or are within the gap size. The
+paint becomes a new shape under everything that borders it. A region already
+painted, or one in a plain drawing object, is filled the usual way.
+
+Scribble, lasso and Fill Across Frames live in [region_fill.cpp](../src/edit/region_fill.cpp)
 (`facesAlong`, `facesInside`, region footprints matched by centroid and area).
 
 ### 3.10 Trace Bitmap
