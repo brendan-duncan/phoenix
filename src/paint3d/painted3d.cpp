@@ -2002,6 +2002,9 @@ Color blend(const Color& a, const Color& b, double t)
         static_cast<float>(a.b + (b.b - a.b) * t)};
 }
 
+/// The least part of its size that a dab is cut off at before the camera.
+constexpr double kCutShare = 0.02;
+
 /// Draws one stroke for one camera.
 class StrokeProjector
 {
@@ -2093,19 +2096,25 @@ private:
         }
         dab.width *= static_cast<float>(_settings.thickness);
         dab.height *= static_cast<float>(_settings.thickness);
-        // The cheap test first: most strokes are out of the picture.
+        // The cheap test first: most strokes are out of the picture. A dab is
+        // when it and those next to it are all past one side, so that nothing
+        // swept between them shows either.
         const Vec3 rough = _lens.seen(ground + _model.normal(dab.triangle) * dab.lift);
         const double reach = std::max(dab.width, dab.height);
-        if (rough.z - reach < _camera.nearest)
-            return false;
-        // With room to spare, so that a sweep runs on past the picture's edge.
-        const double most = 2.5 * reach * _lens.focal / (rough.z - reach) + 2.0;
-        const double roughX = _lens.cx + rough.x * _lens.focal / rough.z;
-        const double roughY = _lens.cy + rough.y * _lens.focal / rough.z;
-        if (roughX + most < 0.0 || roughX - most > _camera.width || roughY + most < 0.0 || roughY - most > _camera.height)
+        // What is nearer is cut off, which for a big dab is a little sooner.
+        const double cut = std::max(_camera.nearest, reach * kCutShare);
+        const bool more = which + 1 < stroke.dabs.size() && static_cast<double>(which) + 1.0 < last + 1.0;
+        Vec3 before;
+        Vec3 after;
+        if (const int past = pastSides(rough, reach, cut); past || rough.z < cut)
         {
-            beside = true;
-            return false;
+            before = which > 0 ? _lens.seen(_model.at(stroke.dabs[which - 1])) : rough;
+            after = more ? _lens.seen(_model.at(stroke.dabs[which + 1])) : rough;
+            if ((past & pastSides(before, reach, cut)) && (past & pastSides(after, reach, cut)))
+            {
+                beside = true;
+                return false;
+            }
         }
 
         Vec3 along;
@@ -2122,11 +2131,24 @@ private:
             dab.width *= grown;
             dab.height *= grown;
         }
-        const Vec3 at = ground + normal * dab.lift;
-        const Vec3 seen = _lens.seen(at);
-        depth = seen.z;
-        // Dabs go gradually as the camera comes up to them, never all at once.
-        double show = smoothstep(0.0, 0.6 * reach, rough.z - reach - _camera.nearest);
+        Vec3 at = ground + normal * dab.lift;
+        Vec3 seen = _lens.seen(at);
+        if (seen.z < cut)
+        {
+            // Where the stroke comes out from behind the camera it is cut off.
+            const Vec3& front = before.z > cut ? before : after;
+            if (front.z > cut)
+            {
+                const Vec3 to = mix(seen, front, (cut - seen.z) / (front.z - seen.z));
+                const Vec3 step = to - seen;
+                const Vec3 by = _lens.right * step.x + _lens.down * step.y + _lens.forward * step.z;
+                at = at + by;
+                ground = ground + by;
+                seen = to;
+            }
+        }
+        // One the camera goes right through goes gradually.
+        double show = smoothstep(cut, 1.5 * cut, length(seen));
         const double facing = dot(normal, normalized(_camera.eye - ground));
         if (!stroke.standing)
         {
@@ -2140,11 +2162,6 @@ private:
         }
         if (show <= 0.02)
             return false;
-        const double w = 1.0 / seen.z;
-        const double scale = _lens.focal * w;
-        const double x = _lens.cx + seen.x * scale;
-        const double y = _lens.cy + seen.y * scale;
-
         // The tip lies on the surface; seen from the camera it is an ellipse.
         const double cosine = std::cos(dab.angle);
         const double sine = std::sin(dab.angle);
@@ -2156,22 +2173,56 @@ private:
             beside = true;
             return false;
         }
-        const double m00 = (u.x - seen.x * w * u.z) * scale;
-        const double m10 = (u.y - seen.y * w * u.z) * scale;
-        const double m01 = (v.x - seen.x * w * v.z) * scale;
-        const double m11 = (v.y - seen.y * w * v.z) * scale;
+        // Turned so that only one half of it goes off into the picture, whose
+        // ends then are seen at the ends of the ellipse.
+        const double off = std::hypot(u.z, v.z);
+        Vec3 deep = u;
+        Vec3 level = v;
+        if (off > 1e-9)
+        {
+            deep = u * (u.z / off) + v * (v.z / off);
+            level = v * (u.z / off) - u * (v.z / off);
+        }
+        // Only what is far enough off of it.
+        Vec3 middle = seen;
+        double half = off;
+        if (seen.z + off <= cut * 1.0001)
+        {
+            beside = true;
+            return false;
+        }
+        if (seen.z - off < cut)
+        {
+            const double from = off > 1e-9 ? std::clamp((cut - seen.z) / off, -1.0, 1.0) : -1.0;
+            middle = seen + deep * ((1.0 + from) * 0.5);
+            deep = deep * ((1.0 - from) * 0.5);
+            half = off * (1.0 - from) * 0.5;
+        }
+        const Vec3 far = middle + deep;
+        const Vec3 near = middle - deep;
+        const double farScale = _lens.focal / std::max(middle.z + half, cut);
+        const double nearScale = _lens.focal / std::max(middle.z - half, cut);
+        const double levelScale = std::sqrt(farScale * nearScale);
+        const double x = _lens.cx + (far.x * farScale + near.x * nearScale) * 0.5;
+        const double y = _lens.cy + (far.y * farScale + near.y * nearScale) * 0.5;
+        const double scale = _lens.focal / middle.z;
+        depth = middle.z;
+        const double m00 = (far.x * farScale - near.x * nearScale) * 0.5;
+        const double m10 = (far.y * farScale - near.y * nearScale) * 0.5;
+        const double m01 = level.x * levelScale;
+        const double m11 = level.y * levelScale;
         const double e = (m00 + m11) * 0.5;
         const double f = (m00 - m11) * 0.5;
         const double g = (m10 + m01) * 0.5;
         const double h = (m10 - m01) * 0.5;
         const double q = std::hypot(e, h);
         const double r = std::hypot(f, g);
-        const double flatWidth = std::min(q + r, 0.75 * std::max(dab.width, dab.height) * scale);
+        const double flatWidth = q + r;
         const double flatHeight = std::max(std::fabs(q - r), stroke.facing * 0.5 * std::min(dab.width, dab.height) * scale);
 
         if (_settings.occlusion)
         {
-            const double open = visible(stroke, dab, ground, normal, at, x, y, std::max(flatHeight, 2.0));
+            const double open = visible(stroke, dab, ground, normal, middle.z, x, y, std::max(flatHeight, 2.0));
             // What is nearer is painted over it, so it keeps its width until
             // little of it is left: shrinking sooner would bare the edges.
             show *= smoothstep(0.0, 0.55, open);
@@ -2188,6 +2239,19 @@ private:
         return true;
     }
 
+    /// Which sides of what is seen a place is past by \a reach, a bit for each.
+    int pastSides(const Vec3& at, double reach, double cut) const
+    {
+        const double focal = _lens.focal;
+        const double right = _camera.width - _lens.cx;
+        const double down = _camera.height - _lens.cy;
+        return (at.z + reach < cut ? 1 : 0)
+            | (at.x * focal - right * at.z > reach * std::hypot(focal, right) ? 2 : 0)
+            | (-at.x * focal - _lens.cx * at.z > reach * std::hypot(focal, _lens.cx) ? 4 : 0)
+            | (at.y * focal - down * at.z > reach * std::hypot(focal, down) ? 8 : 0)
+            | (-at.y * focal - _lens.cy * at.z > reach * std::hypot(focal, _lens.cy) ? 16 : 0);
+    }
+
     /// A number from 0 to 1 that goes over slowly from one dab to the next.
     static double drift(uint32_t seed, size_t dab, uint32_t which)
     {
@@ -2200,10 +2264,9 @@ private:
     /// How much of the middle of a dab the model leaves in view, 0 to 1.
     /// Each point is held against the depth the dab's own plane has there, so
     /// a surface seen at a slant doesn't hide its own paint.
-    double visible(const SurfaceStroke& stroke, const SurfaceDab& dab, const Vec3& ground, const Vec3& normal, const Vec3& at,
+    double visible(const SurfaceStroke& stroke, const SurfaceDab& dab, const Vec3& ground, const Vec3& normal, double own,
         double x, double y, double radius) const
     {
-        const double own = _lens.seen(at).z;
         // How much of a bump the paint shows through.
         const double slack = 0.02 + 0.0015 * own + 0.12 * std::min(dab.width, dab.height);
         const double plane = dot(normal, ground - _camera.eye);

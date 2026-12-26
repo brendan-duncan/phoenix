@@ -1723,6 +1723,11 @@ size_t GpuPainter::megabytes() const
 std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vector<SurfaceStroke>& strokes, std::string& error,
     const On* on)
 {
+    if (const char* off = std::getenv("PHOENIX_GPU_DISABLE"); off && std::atoi(off))
+    {
+        error = "WebGPU is turned off (PHOENIX_GPU_DISABLE).";
+        return nullptr;
+    }
     std::unique_ptr<GpuPainter> painter(new GpuPainter());
     State& state = *painter->_state;
     state.model = &model;

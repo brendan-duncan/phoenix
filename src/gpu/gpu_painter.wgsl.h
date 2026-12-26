@@ -230,6 +230,21 @@ fn drift(seed: u32, dab: u32, which: u32) -> f32 {
     return mix(a, noise(seed, 4096u + (first + 1u) * 3u + which), smoothstep(0.0, 1.0, f32(dab) * 0.5 - f32(first)));
 }
 
+// Which sides of what is seen a place is past by reach, a bit for each.
+fn pastSides(at: vec3f, reach: f32, cut: f32) -> u32 {
+    let low = vec2f(frame.cx, frame.cy);
+    let high = vec2f(frame.width, frame.height) - low;
+    let over = at.xy * frame.focal - high * at.z > reach * sqrt(frame.focal * frame.focal + high * high);
+    let under = -at.xy * frame.focal - low * at.z > reach * sqrt(frame.focal * frame.focal + low * low);
+    return select(0u, 1u, at.z + reach < cut) | select(0u, 2u, over.x) | select(0u, 4u, under.x)
+        | select(0u, 8u, over.y) | select(0u, 16u, under.y);
+}
+// Where the camera sees a dab.
+fn seenAt(index: u32, on: Instance) -> vec3f {
+    let dab = lying(dabs[index], on);
+    return turned(dab.at + dab.normal * dab.lift - frame.eye.xyz);
+}
+
 fn projected(index: u32, on: Instance) -> Seen {
     var none: Seen;
     let kept = dabs[index];
@@ -239,11 +254,13 @@ fn projected(index: u32, on: Instance) -> Seen {
     let standing = (stroke.traits & 256u) != 0u;
     var dab = lying(kept, on);
     let which = index - stroke.first;
+    var more = which + 1u < stroke.count;
     if (frame.drawn < 1.0) {
         // Up to where it is drawn, which may be between two dabs.
         let share = (frame.drawn - f32(stroke.place) / frame.strokes * (1.0 - frame.each)) / frame.each;
         let last = min(share, 1.0) * f32(stroke.count - 1u);
         if (share <= 0.0 || f32(which) >= last + 1.0) { return none; }
+        more = more && f32(which) < last;
         if (f32(which) > last) {
             let before = lying(dabs[index - 1u], on);
             let t = last - (f32(which) - 1.0);
@@ -261,32 +278,45 @@ fn projected(index: u32, on: Instance) -> Seen {
         dab.size *= 1.0 + frame.wobble * 0.8 * (drift(seed, which, 2u) - 0.5);
     }
     let size = dab.size;
-    let ground = dab.at - frame.eye.xyz;
+    var ground = dab.at - frame.eye.xyz;
     let rough = turned(ground + dab.normal * dab.lift);
     let reach = max(size.x, size.y);
     // On something hidden.
     if (reach <= 0.0) { return none; }
-    if (rough.z - reach < frame.near) { return none; }
-    let most = 2.5 * reach * frame.focal / (rough.z - reach) + 2.0;
-    let middle = vec2f(frame.cx, frame.cy) + rough.xy * frame.focal / rough.z;
-    if (any(middle + most < vec2f(0.0)) || any(middle - most > vec2f(frame.width, frame.height))) {
-        none.show = -1.0;
-        return none;
+    // What is nearer is cut off, which for a big dab is a little sooner. One
+    // is out of the picture when it and those next to it are all past one
+    // side, so that nothing swept between them shows either.
+    let cut = max(frame.near, reach * 0.02);
+    let past = pastSides(rough, reach, cut);
+    var at = rough;
+    if (past != 0u || rough.z < cut) {
+        var before = rough;
+        var after = rough;
+        if (which > 0u) { before = seenAt(index - 1u, on); }
+        if (more) { after = seenAt(index + 1u, on); }
+        if ((past & pastSides(before, reach, cut)) != 0u && (past & pastSides(after, reach, cut)) != 0u) {
+            none.show = -1.0;
+            return none;
+        }
+        // Where the stroke comes out from behind the camera it is cut off.
+        let front = select(after, before, before.z > cut);
+        if (rough.z < cut && front.z > cut) {
+            at = mix(rough, front, (cut - rough.z) / (front.z - rough.z));
+            let step = at - rough;
+            ground += frame.right.xyz * step.x + frame.down.xyz * step.y + frame.forward.xyz * step.z;
+        }
     }
 
     let normal = dab.normal;
     let along = dab.along;
-    let at = rough;
-    var show = smoothstep(0.0, 0.6 * reach, rough.z - reach - frame.near);
+    // One the camera goes right through goes gradually.
+    var show = smoothstep(cut, 1.5 * cut, length(at));
     if (!standing) { show *= smoothstep(0.0, 0.14, dot(normal, -normalize(ground))); }
     if ((stroke.traits & 6144u) != 0u) {
         let lit = smoothstep(-0.1, 0.3, dot(normal, frame.light.xyz));
         show *= select(1.0 - lit, lit, (stroke.traits & 4096u) != 0u);
     }
     if (show <= 0.02) { return none; }
-    let w = 1.0 / at.z;
-    let scale = frame.focal * w;
-    let place = vec2f(frame.cx, frame.cy) + at.xy * scale;
 
     // The tip lies on the surface; seen from the camera it is an ellipse.
     let u = turned(along * (size.x * 0.5));
@@ -295,22 +325,50 @@ fn projected(index: u32, on: Instance) -> Seen {
         none.show = -1.0;
         return none;
     }
-    let m0 = (u.xy - at.xy * w * u.z) * scale;
-    let m1 = (v.xy - at.xy * w * v.z) * scale;
+    // Turned so that only one half of it goes off into the picture, whose ends
+    // then are seen at the ends of the ellipse.
+    let off = length(vec2f(u.z, v.z));
+    var deep = u;
+    var level = v;
+    if (off > 1e-9) {
+        deep = (u * u.z + v * v.z) / off;
+        level = (v * u.z - u * v.z) / off;
+    }
+    // Only what is far enough off of it.
+    var middle = at;
+    var depthHalf = off;
+    if (at.z + off <= cut * 1.0001) {
+        none.show = -1.0;
+        return none;
+    }
+    if (at.z - off < cut) {
+        let start = select(-1.0, clamp((cut - at.z) / max(off, 1e-9), -1.0, 1.0), off > 1e-9);
+        middle = at + deep * ((1.0 + start) * 0.5);
+        deep = deep * ((1.0 - start) * 0.5);
+        depthHalf = off * (1.0 - start) * 0.5;
+    }
+    let farScale = frame.focal / max(middle.z + depthHalf, cut);
+    let nearScale = frame.focal / max(middle.z - depthHalf, cut);
+    let farEnd = (middle.xy + deep.xy) * farScale;
+    let nearEnd = (middle.xy - deep.xy) * nearScale;
+    let place = vec2f(frame.cx, frame.cy) + (farEnd + nearEnd) * 0.5;
+    let scale = frame.focal / middle.z;
+    let m0 = (farEnd - nearEnd) * 0.5;
+    let m1 = level.xy * sqrt(farScale * nearScale);
     let e = (m0.x + m1.y) * 0.5;
     let f = (m0.x - m1.y) * 0.5;
     let g = (m0.y + m1.x) * 0.5;
     let h = (m0.y - m1.x) * 0.5;
     let q = length(vec2f(e, h));
     let r = length(vec2f(f, g));
-    let half = vec2f(min(q + r, 0.75 * max(size.x, size.y) * scale),
+    let half = vec2f(q + r,
         max(abs(q - r), stroke.facing * 0.5 * min(size.x, size.y) * scale));
     if (frame.occlusion != 0u) {
         show *= smoothstep(0.0, 0.55,
-            visible(standing, size, dot(normal, ground), normal, at.z, place, max(half.y, 2.0)));
+            visible(standing, size, dot(normal, ground), normal, middle.z, place, max(half.y, 2.0)));
         if (show <= 0.02) { return none; }
     }
-    return Seen(place, max(2.0 * half * show, vec2f(0.05)), (turn(h, e) + turn(g, f)) * 0.5, show, 0u, at.z);
+    return Seen(place, max(2.0 * half * show, vec2f(0.05)), (turn(h, e) + turn(g, f)) * 0.5, show, 0u, middle.z);
 }
 
 @compute @workgroup_size(256) fn project(@builtin(global_invocation_id) id: vec3u) {
@@ -377,7 +435,11 @@ fn finish(on: u32, stroke: Stroke, begin: u32, end: u32) {
         if (widest > 5.0) { addWide(piece); } else { addThin(piece); }
         if (streaks > 0.0) {
             for (var k = 0u; k < bristles; k++) {
-                if (inBristle(stroke, k, i) && inBristle(stroke, k, next)) { addThin(vec2u(i, (on << 4u) | (k + 1u))); }
+                if (inBristle(stroke, k, i) && inBristle(stroke, k, next)) {
+                    // Up close a bristle is big enough to show its corners.
+                    let line = vec2u(i, (on << 4u) | (k + 1u));
+                    if (widest > 60.0) { addWide(line); } else { addThin(line); }
+                }
             }
         }
     }

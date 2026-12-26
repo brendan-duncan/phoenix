@@ -1507,3 +1507,28 @@ TEST(painted3d_refuses_a_gltf_that_is_damaged_or_points_elsewhere)
     CHECK(fails("//server/share/model.bin"));
     CHECK(fails("/model.bin"));
 }
+
+TEST(painted3d_strokes_go_on_past_the_camera)
+{
+    // Close up, a stroke wider than the camera is far off fills the picture.
+    const Model model = walls({{0.0, 3.0}});
+    const std::vector<SurfaceStroke> strokes = paintedOn(model, cameraFrom({0, 0, 5}), 0);
+    const float wide = strokes.at(0).dabs.front().width;
+    Camera close = cameraFrom({0.0, 0.0, wide * 0.4});
+    close.nearest = 0.002;
+    CHECK(alphaAt(rasterize(render(model, strokes, close, RenderSettings()), 320, 180), 160, 90) == 255);
+
+    // One of two dabs far apart, both of them out of the picture.
+    std::vector<SurfaceStroke> sparse = {strokes[0]};
+    sparse[0].dabs = std::vector<SurfaceDab>{strokes[0].dabs.front(), strokes[0].dabs.back()};
+    close = cameraFrom({0.0, 0.0, 0.35});
+    CHECK(alphaAt(rasterize(render(model, sparse, close, RenderSettings()), 320, 180), 160, 90) == 255);
+
+    // Along the wall, looking the way the stroke goes, from half way along
+    // it: the half ahead is there and what is behind the camera is cut off.
+    Camera along = cameraFrom({0.0, 0.0, 0.3});
+    along.target = {1.0, 0.0, 0.0};
+    const Picture picture = rasterize(render(model, strokes, along, RenderSettings()), 320, 180);
+    CHECK(alphaAt(picture, 5, 90) == 255 || alphaAt(picture, 314, 90) == 255);
+    CHECK(alphaAt(picture, 5, 90) == 0 || alphaAt(picture, 314, 90) == 0);
+}

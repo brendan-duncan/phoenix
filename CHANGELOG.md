@@ -2,6 +2,11 @@
 
 What changed in each release of Phoenix, newest first.
 
+## Unreleased
+
+- Strokes in 3D scenes stay whole when the camera is close to them or they run past it. Before, they shrank or disappeared
+- Bristles in 3D strokes have round ends when seen from close up
+
 ## 0.37.0
 
 - The [Paint window](https://phoenixanimate.com/painted-3d.html#paint-window) for 3D scenes has icons and a clearer layout: tools down the left side, a row of commands that stays the same, and under it the settings of the tool you are using. Delete works on picked strokes as well as models, and List of Models and Camera's Path are now in the Show menu
