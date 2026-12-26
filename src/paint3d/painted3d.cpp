@@ -910,6 +910,14 @@ std::string plain(const std::string& uri)
     return out;
 }
 
+/// The file a model's \a uri names. It is beside the model: an address that
+/// leads elsewhere (another drive, another computer) names nothing.
+bool readBeside(const std::filesystem::path& folder, const std::string& uri, std::vector<uint8_t>& out)
+{
+    const std::filesystem::path name = std::filesystem::u8path(plain(uri));
+    return !name.has_root_path() && readFile(folder / name, out);
+}
+
 class GltfReader
 {
 public:
@@ -980,7 +988,7 @@ public:
                 if (uri.compare(0, 5, "data:") == 0 && comma != std::string::npos)
                     file = fromBase64(uri, comma + 7);
                 else if (!uri.empty())
-                    readFile(_folder / std::filesystem::u8path(plain(uri)), file);
+                    readBeside(_folder, uri, file);
                 else if (indexIn(from["bufferView"], _root["bufferViews"].toArray().size(), view))
                 {
                     const double size = _root["bufferViews"][view]["byteLength"].toNumber(0);
@@ -1468,9 +1476,7 @@ private:
     std::vector<int> _skinOf;
 };
 
-} // namespace
-
-bool loadGltf(const std::string& path, Model& model, std::string& error)
+bool loadGltfUnguarded(const std::string& path, Model& model, std::string& error)
 {
     model = Model();
     std::vector<uint8_t> file;
@@ -1524,7 +1530,7 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
             bytes = embedded;
         else if (uri.compare(0, 5, "data:") == 0 && comma != std::string::npos)
             bytes = fromBase64(uri, comma + 7);
-        else if (!readFile(std::filesystem::u8path(path).parent_path() / std::filesystem::u8path(plain(uri)), bytes))
+        else if (!readBeside(std::filesystem::u8path(path).parent_path(), uri, bytes))
         {
             error = "The model's data can't be opened: " + uri;
             return false;
@@ -1559,6 +1565,25 @@ bool loadGltf(const std::string& path, Model& model, std::string& error)
     reader.finish(std::filesystem::u8path(path).stem().u8string());
     model.prepare();
     return true;
+}
+
+} // namespace
+
+bool loadGltf(const std::string& path, Model& model, std::string& error)
+{
+    // A damaged file can hold a name that is not text or ask for more memory
+    // than there is.
+    try
+    {
+        if (loadGltfUnguarded(path, model, error))
+            return true;
+    }
+    catch (const std::exception&)
+    {
+        error = "The model is damaged and can't be read.";
+    }
+    model = Model();
+    return false;
 }
 
 // The camera ---------------------------------------------------------------
@@ -2761,7 +2786,7 @@ std::string toSvg(const std::vector<PaintedShape>& shapes, int width, int height
 bool savePng(const Picture& picture, const std::string& path)
 {
     const std::vector<uint8_t> bytes = png::encodeRgba(picture.width, picture.height, picture.rgba);
-    std::ofstream out(path, std::ios::binary);
+    std::ofstream out(std::filesystem::u8path(path), std::ios::binary);
     out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     return !bytes.empty() && out.good();
 }

@@ -486,6 +486,9 @@ std::vector<Subpath> parsePathData(const std::string& data)
                 subpaths.back().closed = true;
                 current = start;
             }
+            // Z takes no numbers, so one after it is an error, not Z again:
+            // that would read nothing and never end.
+            command = 0;
             break;
         default:
             ok = false;
@@ -2811,11 +2814,13 @@ void runContent(const std::string& content, PdfRun& run, const std::string& reso
                     py1 = std::max(py1, q.y);
                 }
                 const double xs = std::fabs(tiling.xStep), ys = std::fabs(tiling.yStep);
-                const long i0 = static_cast<long>(std::floor((px0 - tiling.box[2]) / xs));
-                const long i1 = static_cast<long>(std::ceil((px1 - tiling.box[0]) / xs));
-                const long j0 = static_cast<long>(std::floor((py0 - tiling.box[3]) / ys));
-                const long j1 = static_cast<long>(std::ceil((py1 - tiling.box[1]) / ys));
-                const long count = (i1 - i0 + 1) * (j1 - j0 + 1);
+                // Kept where the count of tiles cannot overflow.
+                const auto tileIndex = [](double at) { return static_cast<int64_t>(std::clamp(at, -1e9, 1e9)); };
+                const int64_t i0 = tileIndex(std::floor((px0 - tiling.box[2]) / xs));
+                const int64_t i1 = tileIndex(std::ceil((px1 - tiling.box[0]) / xs));
+                const int64_t j0 = tileIndex(std::floor((py0 - tiling.box[3]) / ys));
+                const int64_t j1 = tileIndex(std::ceil((py1 - tiling.box[1]) / ys));
+                const int64_t count = (i1 - i0 + 1) * (j1 - j0 + 1);
                 if (count > 0 && count <= 2500 && run.tiles + static_cast<size_t>(count) <= 20000 && depth < 8)
                 {
                     run.tiles += static_cast<size_t>(count);
@@ -2823,8 +2828,8 @@ void runContent(const std::string& content, PdfRun& run, const std::string& reso
                     for (const std::vector<Subpath>& clip : stack.back().clips)
                         run.outerClips.push_back(clip);
                     run.outerClips.push_back(area);
-                    for (long i = i0; i <= i1; ++i)
-                        for (long j = j0; j <= j1; ++j)
+                    for (int64_t i = i0; i <= i1; ++i)
+                        for (int64_t j = j0; j <= j1; ++j)
                             runContent(tiling.content, run, tiling.resources,
                                 tiling.toPage.after(Affine{1, 0, 0, 1, i * xs, j * ys}), depth + 1);
                     run.outerClips = saved;
@@ -2985,6 +2990,12 @@ void runContent(const std::string& content, PdfRun& run, const std::string& reso
         size_t end = i;
         while (end < n && !std::isspace(static_cast<unsigned char>(content[end])) && std::strchr("/[]()<>{}%", content[end]) == nullptr)
             ++end;
+        // A stray ")" is neither an operator nor the end of anything.
+        if (end == i)
+        {
+            ++i;
+            continue;
+        }
         const std::string op = content.substr(i, end - i);
         i = end;
         const auto has = [&operands](size_t count) { return operands.size() >= count; };

@@ -1489,3 +1489,21 @@ TEST(painted3d_paint_goes_over_to_an_edited_model)
     const Model away = walls({{40.0, 3.0}});
     CHECK(repainted(wall, away, strokes, &lost).empty() && lost == strokes.size());
 }
+
+TEST(painted3d_refuses_a_gltf_that_is_damaged_or_points_elsewhere)
+{
+    const auto fails = [](const std::string& uri) {
+        const std::string path = temporary("bad.gltf");
+        std::ofstream(path, std::ios::binary) << "{\"asset\":{\"version\":\"2.0\"},\"buffers\":[{\"byteLength\":36,\"uri\":\""
+                                              << uri << "\"}]}";
+        Model model;
+        std::string error;
+        const bool read = loadGltf(path, model, error);
+        std::filesystem::remove(path);
+        return !read && !error.empty();
+    };
+    // Bytes that are not text, and files on another computer.
+    CHECK(fails("%ff%fe.bin"));
+    CHECK(fails("//server/share/model.bin"));
+    CHECK(fails("/model.bin"));
+}

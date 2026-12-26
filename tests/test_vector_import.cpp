@@ -402,3 +402,13 @@ TEST(pdf_standard_fonts_without_widths_use_their_own)
     CHECK(fla::vectors::standardGlyphWidth("Times-Roman", 0xE9) == 444.0);
     CHECK(fla::vectors::standardGlyphWidth("Courier-Bold", 'W') == 600.0);
 }
+
+TEST(svg_path_with_a_number_after_a_close_ends)
+{
+    const fla::vectors::Artwork art = fla::vectors::readSvg(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><path d=\"M0 0L5 5L5 0z1 2L9 9\"/></svg>");
+    // What came before the mistake is drawn.
+    CHECK(art.paths.size() == 1);
+    if (!art.paths.empty())
+        CHECK(art.paths[0].subpaths.size() == 1 && art.paths[0].subpaths[0].closed);
+}

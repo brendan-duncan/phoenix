@@ -828,3 +828,14 @@ TEST(postscript_fonts_the_file_carries_give_their_widths)
     // The program runs on past the font.
     CHECK(art.paths.size() == 1);
 }
+
+TEST(pdf_content_with_a_stray_parenthesis_is_read_past_it)
+{
+    const std::vector<uint8_t> file = pdfOf({
+        "<</Pages 2 0 R/Type/Catalog>>",
+        "<</Count 1/Kids[3 0 R]/Type/Pages/MediaBox[0 0 100 100]>>",
+        "<</Parent 2 0 R/Resources<<>>/Contents 4 0 R/Type/Page>>",
+        stream("/Filter/FlateDecode", deflate("1 0 0 rg ) 10 10 m 90 10 l 90 90 l h f")),
+    });
+    CHECK(fla::vectors::readPdf(file).paths.size() == 1);
+}
