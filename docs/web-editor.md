@@ -246,6 +246,30 @@ shows CPU. The same holds on the desktop. View > Stage Renderer switches
 between GPU and CPU, `?renderer=` does for one visit, and
 `PHOENIX_GPU_DISABLE=1` turns WebGPU off as if there were none.
 
+### Painted 3D scenes on WebGPU
+
+The paint on 3D models is drawn on the graphics card too
+(`src/gpu/gpu_painter.cpp`, the desktop's code), on an adapter and device of
+its own. Its pictures are wanted as Qt images while a widget paints, and a
+buffer can't be read back without waiting, so in a browser the painter draws
+to a hidden WebGPU canvas and copies that through a 2D canvas, which the
+browser reads at once. Until the device has answered, a scene is left out of
+the stage and the Paint window, and both are drawn again when it is there
+(`GpuPainter::whenChanged`). An export can't leave it out, so it is drawn on
+the processor if it comes that early. With no adapter or device, or when
+the device fails, the processor draws scenes for good, and the console says
+why. `PHOENIX_GPU_DISABLE=1` turns this off along with the stage's.
+
+### Threads
+
+A thread is a web worker, and the page makes 16 when it loads
+(`QT_WASM_PTHREAD_POOL_SIZE`). One more than that is only made once the
+page's own thread returns to the browser, and a finished one is only free
+again then too, so code that starts threads and waits for them can wait
+forever. Share work out with `fla::parallelFor` (`src/util/parallel.h`),
+which keeps a few threads of its own, never with `std::async` or new
+threads.
+
 ### Panels
 
 Qt's main window leaves the tab bars of panel groups up in a page after the

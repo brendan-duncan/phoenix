@@ -4,10 +4,14 @@
 #include "../util/parallel.h"
 
 #include <webgpu/webgpu_cpp.h>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/val.h>
+#endif
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
 
 namespace painted3d {
@@ -140,6 +144,221 @@ double since(std::chrono::steady_clock::time_point start)
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
 }
 
+/// A painting is larger than the buffers every WebGPU device promises.
+wgpu::Limits roomyLimits(const wgpu::Adapter& adapter)
+{
+    wgpu::Limits most;
+    adapter.GetLimits(&most);
+    wgpu::Limits wanted;
+    wanted.maxBufferSize = most.maxBufferSize;
+    wanted.maxStorageBufferBindingSize = most.maxStorageBufferBindingSize;
+    wanted.maxTextureDimension2D = most.maxTextureDimension2D;
+    return wanted;
+}
+
+#ifdef __EMSCRIPTEN__
+void tellBrowser();
+#endif
+
+/// Says in \a failure what goes wrong on a device from now on.
+void listen(wgpu::DeviceDescriptor& descriptor, std::string* failure)
+{
+    descriptor.SetUncapturedErrorCallback(
+        [](const wgpu::Device&, wgpu::ErrorType, wgpu::StringView message, std::string* failure) {
+            if (failure->empty())
+                *failure = std::string(std::string_view(message));
+#ifdef __EMSCRIPTEN__
+            tellBrowser();
+#endif
+        },
+        failure);
+    descriptor.SetDeviceLostCallback(wgpu::CallbackMode::AllowSpontaneous,
+        [](const wgpu::Device&, wgpu::DeviceLostReason reason, wgpu::StringView message, std::string* failure) {
+            if (reason == wgpu::DeviceLostReason::Destroyed || reason == wgpu::DeviceLostReason::CallbackCancelled)
+                return;
+            if (failure->empty())
+                *failure = "The graphics card was lost: " + std::string(std::string_view(message));
+#ifdef __EMSCRIPTEN__
+            tellBrowser();
+#endif
+        },
+        failure);
+}
+
+#ifdef __EMSCRIPTEN__
+/// The device all paintings share in a browser, which hands it over some
+/// time after it is asked. What goes wrong is said then as well, so a frame
+/// that fails is only known to have once the next is drawn. The stage has a
+/// device of its own, which goes on when this one fails.
+struct Browser
+{
+    wgpu::Instance instance;
+    wgpu::Adapter adapter;
+    wgpu::Device device;
+    std::string failure;
+    bool asked = false;
+    bool settled = false;
+    std::function<void()> changed;
+
+    static Browser& get()
+    {
+        // Never taken down: the page may still call back as it closes.
+        static Browser* const one = new Browser;
+        return *one;
+    }
+    void settle(const std::string& why)
+    {
+        settled = true;
+        failure = why;
+        tellBrowser();
+    }
+    void ask()
+    {
+        if (asked)
+            return;
+        asked = true;
+        const char* off = std::getenv("PHOENIX_GPU_DISABLE");
+        if (off && std::atoi(off))
+        {
+            settled = true;
+            failure = "No graphics card: WebGPU is turned off (PHOENIX_GPU_DISABLE).";
+            return;
+        }
+        instance = wgpu::CreateInstance(nullptr);
+        if (!instance)
+        {
+            settled = true;
+            failure = "No WebGPU here.";
+            return;
+        }
+        wgpu::RequestAdapterOptions options;
+        options.powerPreference = wgpu::PowerPreference::HighPerformance;
+        instance.RequestAdapter(&options, wgpu::CallbackMode::AllowSpontaneous,
+            [](wgpu::RequestAdapterStatus status, wgpu::Adapter found, wgpu::StringView message) {
+                Browser& self = get();
+                if (status != wgpu::RequestAdapterStatus::Success || !found)
+                {
+                    self.settle("No graphics card: " + std::string(std::string_view(message)));
+                    return;
+                }
+                self.adapter = std::move(found);
+                const wgpu::Limits wanted = roomyLimits(self.adapter);
+                wgpu::DeviceDescriptor descriptor;
+                descriptor.requiredLimits = &wanted;
+                listen(descriptor, &self.failure);
+                self.adapter.RequestDevice(&descriptor, wgpu::CallbackMode::AllowSpontaneous,
+                    [](wgpu::RequestDeviceStatus status, wgpu::Device made, wgpu::StringView message) {
+                        Browser& self = get();
+                        if (status == wgpu::RequestDeviceStatus::Success)
+                            self.device = std::move(made);
+                        self.settle(self.device ? std::string()
+                                                : "The graphics card can't be used: " + std::string(std::string_view(message)));
+                    });
+            });
+    }
+};
+
+void tellBrowser()
+{
+    if (Browser::get().changed)
+        Browser::get().changed();
+}
+
+/// Where a frame is drawn in a browser, and how it comes back at once: a
+/// canvas that is not in the page, whose picture is put on a second one that
+/// can be read from without waiting for a promise.
+class BrowserPicture
+{
+public:
+    BrowserPicture()
+    {
+        static int count = 0;
+        _name = "!phoenixpaint" + std::to_string(++count);
+    }
+    ~BrowserPicture()
+    {
+        if (!_canvas.isUndefined())
+            emscripten::val::module_property("specialHTMLTargets").delete_(_name);
+    }
+    BrowserPicture(const BrowserPicture&) = delete;
+    BrowserPicture& operator=(const BrowserPicture&) = delete;
+
+    bool size(const wgpu::Instance& instance, const wgpu::Device& device, uint32_t width, uint32_t height)
+    {
+        using emscripten::val;
+        if (_canvas.isUndefined())
+        {
+            _canvas = val::global("document").call<val>("createElement", std::string("canvas"));
+            _reading = val::global("document").call<val>("createElement", std::string("canvas"));
+            val options = val::object();
+            options.set("willReadFrequently", true);
+            _context = _reading.call<val>("getContext", std::string("2d"), options);
+            val::module_property("specialHTMLTargets").set(_name, _canvas);
+            wgpu::EmscriptenSurfaceSourceCanvasHTMLSelector source;
+            source.selector = std::string_view(_name);
+            wgpu::SurfaceDescriptor descriptor;
+            descriptor.nextInChain = &source;
+            _surface = instance.CreateSurface(&descriptor);
+        }
+        if (!_surface || _context.isNull())
+            return false;
+        _canvas.set("width", width);
+        _canvas.set("height", height);
+        wgpu::SurfaceConfiguration configuration;
+        configuration.device = device;
+        configuration.format = kColorFormat;
+        configuration.usage = wgpu::TextureUsage::RenderAttachment;
+        configuration.width = width;
+        configuration.height = height;
+        configuration.alphaMode = wgpu::CompositeAlphaMode::Premultiplied;
+        configuration.presentMode = wgpu::PresentMode::Fifo;
+        _surface.Configure(&configuration);
+        return true;
+    }
+    /// What this frame is to be drawn into.
+    wgpu::Texture texture() const
+    {
+        wgpu::SurfaceTexture current;
+        _surface.GetCurrentTexture(&current);
+        return current.texture;
+    }
+    /// The frame just drawn, made \a width by \a height, its colors
+    /// multiplied by their alpha.
+    void read(int width, int height, std::vector<uint8_t>& rgba)
+    {
+        using emscripten::val;
+        if (_reading["width"].as<int>() != width || _reading["height"].as<int>() != height)
+        {
+            _reading.set("width", width);
+            _reading.set("height", height);
+        }
+        // In place of the last one, not over it. Half as large, a pixel is
+        // the mean of the four it is made of.
+        _context.set("globalCompositeOperation", std::string("copy"));
+        _context.set("imageSmoothingEnabled", true);
+        _context.set("imageSmoothingQuality", std::string("low"));
+        _context.call<void>("drawImage", _canvas, 0, 0, width, height);
+        const val data = _context.call<val>("getImageData", 0, 0, width, height)["data"];
+        rgba.resize(static_cast<size_t>(width) * height * 4);
+        val(emscripten::typed_memory_view(rgba.size(), rgba.data())).call<void>("set", data);
+        fla::parallelRows(height, width, [&](int y) {
+            uint8_t* at = rgba.data() + static_cast<size_t>(y) * width * 4;
+            for (int x = 0; x < width; ++x, at += 4)
+                if (at[3] != 255)
+                    for (int c = 0; c < 3; ++c)
+                        at[c] = static_cast<uint8_t>((at[c] * at[3] + 127) / 255);
+        });
+    }
+
+private:
+    std::string _name;
+    emscripten::val _canvas = emscripten::val::undefined();
+    emscripten::val _reading = emscripten::val::undefined();
+    emscripten::val _context = emscripten::val::null();
+    wgpu::Surface _surface;
+};
+#endif
+
 } // namespace
 
 struct GpuPainter::State
@@ -150,7 +369,12 @@ struct GpuPainter::State
     wgpu::Device device;
     wgpu::Queue queue;
     std::string name;
-    std::string failure;
+    /// What went wrong on the device, when something did.
+    std::string ownFailure;
+    std::string* failure = &ownFailure;
+#ifdef __EMSCRIPTEN__
+    BrowserPicture browser;
+#endif
 
     uint32_t dabCount = 0;
     uint32_t cornerCount = 0;
@@ -307,7 +531,9 @@ struct GpuPainter::State
         descriptor.entries = entries.data();
         return device.CreateBindGroup(&descriptor);
     }
+#ifndef __EMSCRIPTEN__
     bool wait(const wgpu::Future& future) { return instance.WaitAny(future, UINT64_MAX) == wgpu::WaitStatus::Success; }
+#endif
 
     bool open(std::string& error);
     void load();
@@ -327,6 +553,20 @@ struct GpuPainter::State
 
 bool GpuPainter::State::open(std::string& error)
 {
+#ifdef __EMSCRIPTEN__
+    Browser& shared = Browser::get();
+    shared.ask();
+    if (!shared.device || !shared.failure.empty())
+    {
+        error = shared.settled ? shared.failure : "The browser is still starting WebGPU.";
+        return false;
+    }
+    instance = shared.instance;
+    adapter = shared.adapter;
+    device = shared.device;
+    failure = &shared.failure;
+    name = "WebGPU";
+#else
     const wgpu::InstanceFeatureName features[] = {wgpu::InstanceFeatureName::TimedWaitAny};
     wgpu::InstanceDescriptor instanceDescriptor;
     instanceDescriptor.requiredFeatureCount = 1;
@@ -352,27 +592,10 @@ bool GpuPainter::State::open(std::string& error)
     adapter.GetInfo(&info);
     name = std::string(std::string_view(info.device));
 
-    // A painting is larger than the buffers every WebGPU device promises.
-    wgpu::Limits most;
-    adapter.GetLimits(&most);
-    wgpu::Limits wanted;
-    wanted.maxBufferSize = most.maxBufferSize;
-    wanted.maxStorageBufferBindingSize = most.maxStorageBufferBindingSize;
-    wanted.maxTextureDimension2D = most.maxTextureDimension2D;
+    const wgpu::Limits wanted = roomyLimits(adapter);
     wgpu::DeviceDescriptor descriptor;
     descriptor.requiredLimits = &wanted;
-    descriptor.SetUncapturedErrorCallback(
-        [](const wgpu::Device&, wgpu::ErrorType, wgpu::StringView message, std::string* failure) {
-            if (failure->empty())
-                *failure = std::string(std::string_view(message));
-        },
-        &failure);
-    descriptor.SetDeviceLostCallback(wgpu::CallbackMode::AllowSpontaneous,
-        [](const wgpu::Device&, wgpu::DeviceLostReason reason, wgpu::StringView message, std::string* failure) {
-            if (reason != wgpu::DeviceLostReason::Destroyed && reason != wgpu::DeviceLostReason::CallbackCancelled && failure->empty())
-                *failure = "The graphics card was lost: " + std::string(std::string_view(message));
-        },
-        &failure);
+    listen(descriptor, failure);
     wait(adapter.RequestDevice(&descriptor, wgpu::CallbackMode::WaitAnyOnly,
         [&](wgpu::RequestDeviceStatus status, wgpu::Device made, wgpu::StringView message) {
             if (status == wgpu::RequestDeviceStatus::Success)
@@ -382,6 +605,7 @@ bool GpuPainter::State::open(std::string& error)
         }));
     if (!device)
         return false;
+#endif
     queue = device.GetQueue();
     return true;
 }
@@ -916,8 +1140,10 @@ void GpuPainter::State::makeRoom(const std::vector<Shown>& shown)
         rooms.resize(rounds.size());
         roundsNew = true;
     }
+#ifndef __EMSCRIPTEN__
     if (!drawsBack || drawsBack.GetSize() < rounds.size() * sizeof(Draws))
         drawsBack = buffer(rounds.size() * sizeof(Draws), Usage::MapRead);
+#endif
     for (size_t r = 0; r < rounds.size(); ++r)
     {
         const Round& round = rounds[r];
@@ -1024,7 +1250,7 @@ void GpuPainter::State::makePipelines()
     nearer.depthWriteEnabled = true;
     nearer.depthCompare = wgpu::CompareFunction::Greater;
     {
-        wgpu::VertexAttribute attribute;
+        wgpu::VertexAttribute attribute{};
         attribute.format = wgpu::VertexFormat::Float32x3;
         wgpu::VertexBufferLayout layout;
         layout.arrayStride = 12;
@@ -1168,9 +1394,9 @@ void GpuPainter::State::makeLook()
     moduleDescriptor.nextInChain = &source;
     const wgpu::ShaderModule module = device.CreateShaderModule(&moduleDescriptor);
 
-    wgpu::VertexAttribute place;
+    wgpu::VertexAttribute place{};
     place.format = wgpu::VertexFormat::Float32x3;
-    wgpu::VertexAttribute rest[3];
+    wgpu::VertexAttribute rest[3]{};
     rest[0].format = wgpu::VertexFormat::Snorm8x4;
     rest[1].format = wgpu::VertexFormat::Float32x2;
     rest[2].format = wgpu::VertexFormat::Unorm8x4;
@@ -1319,13 +1545,18 @@ void GpuPainter::State::size(int w, int h, bool twice)
     const uint32_t high = static_cast<uint32_t>(h) * scale;
     modelDepth = texture(static_cast<uint32_t>(w) * kDepthScale, static_cast<uint32_t>(h) * kDepthScale, kDepthFormat,
         Usage::RenderAttachment | Usage::TextureBinding, 1);
-    picture = texture(wide_, high, kColorFormat, Usage::RenderAttachment | Usage::CopySrc, 1);
     samples = texture(wide_, high, kColorFormat, Usage::RenderAttachment, 4);
     samplesDepth = texture(wide_, high, kDepthFormat, Usage::RenderAttachment, 4);
+#ifdef __EMSCRIPTEN__
+    if (!browser.size(instance, device, wide_, high) && failure->empty())
+        *failure = "The page can't be drawn into.";
+#else
+    picture = texture(wide_, high, kColorFormat, Usage::RenderAttachment | Usage::CopySrc, 1);
     wgpu::BufferDescriptor back;
     back.size = static_cast<uint64_t>((wide_ * 4 + 255) / 256 * 256) * high;
     back.usage = wgpu::BufferUsage::CopyDst | wgpu::BufferUsage::MapRead;
     pictureBack = device.CreateBuffer(&back);
+#endif
     guideGroup = group(guide.GetBindGroupLayout(0), {{0, frame}}, modelDepth.CreateView());
     for (Room& room : rooms)
         room.project = nullptr;
@@ -1369,12 +1600,14 @@ std::unique_ptr<GpuPainter> GpuPainter::make(const Model& model, const std::vect
     state.load();
     if (!state.change(strokes, 0, error))
         return nullptr;
+#ifndef __EMSCRIPTEN__
     // Errors in the shaders and buffers come once the work so far is done.
     state.wait(state.queue.OnSubmittedWorkDone(
         wgpu::CallbackMode::WaitAnyOnly, [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {}));
-    if (!state.failure.empty())
+#endif
+    if (!state.failure->empty())
     {
-        error = state.failure;
+        error = *state.failure;
         return nullptr;
     }
     return painter;
@@ -1425,7 +1658,18 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         error = "The picture is too large for the graphics card.";
         return {};
     }
-    s.size(camera.width, camera.height, fine);
+    if (s.failure->empty())
+        s.size(camera.width, camera.height, fine);
+#ifdef __EMSCRIPTEN__
+    // From some frame before, which is when it is heard of.
+    if (s.failure->empty())
+        s.picture = s.browser.texture();
+    if (!s.failure->empty() || !s.picture)
+    {
+        error = s.failure->empty() ? "The page can't be drawn into." : *s.failure;
+        return {};
+    }
+#endif
     const bool materials = view.guide == Guide::Materials;
     if (materials)
     {
@@ -1603,11 +1847,26 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         }
         pass.End();
         color.loadOp = wgpu::LoadOp::Load;
+#ifndef __EMSCRIPTEN__
         encoder.CopyBufferToBuffer(s.draws, 0, s.drawsBack, r * sizeof(Draws), sizeof(Draws));
+#endif
     }
     wgpu::CommandBuffer commands = encoder.Finish();
     s.queue.Submit(1, &commands);
     const double prepareMs = since(started);
+#ifdef __EMSCRIPTEN__
+    // Reading waits for the drawing. How many pieces there were would only
+    // be known later.
+    const auto reading = std::chrono::steady_clock::now();
+    Picture picture;
+    picture.width = camera.width;
+    picture.height = camera.height;
+    s.browser.read(camera.width, camera.height, picture.rgba);
+    s.picture = nullptr;
+    if (stats)
+        *stats = {prepareMs, 0.0, since(reading), 0, 0, 0};
+    return picture;
+#else
     const auto drawing = std::chrono::steady_clock::now();
     s.wait(s.queue.OnSubmittedWorkDone(wgpu::CallbackMode::WaitAnyOnly, [](wgpu::QueueWorkDoneStatus, wgpu::StringView) {}));
     const double drawMs = since(drawing);
@@ -1638,9 +1897,9 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     };
     map(s.pictureBack);
     map(s.drawsBack);
-    if (!s.failure.empty() || !mapped)
+    if (!s.failure->empty() || !mapped)
     {
-        error = s.failure.empty() ? "The picture could not be read back." : s.failure;
+        error = s.failure->empty() ? "The picture could not be read back." : *s.failure;
         return {};
     }
     Picture picture;
@@ -1680,6 +1939,20 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
         }
     }
     return picture;
+#endif
 }
+
+#ifdef __EMSCRIPTEN__
+bool GpuPainter::pending()
+{
+    Browser::get().ask();
+    return !Browser::get().settled;
+}
+
+void GpuPainter::whenChanged(std::function<void()> changed)
+{
+    Browser::get().changed = std::move(changed);
+}
+#endif
 
 } // namespace painted3d

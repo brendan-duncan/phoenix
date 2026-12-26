@@ -1,13 +1,43 @@
 #include "scene3d_picture.h"
 
-#if defined(PHOENIX_GPU) && !defined(__EMSCRIPTEN__)
-#define PHOENIX_PAINT_ON_GPU
+#ifdef PHOENIX_GPU
 #include "../gpu/gpu_painter.h"
 #endif
 
-#include <QtGlobal>
+#include <QApplication>
+#include <QWidget>
 
 namespace scene3d_picture {
+
+namespace {
+
+int epochs = 0;
+
+/// Whether there may yet be a graphics card to draw with.
+bool waiting()
+{
+#if defined(PHOENIX_GPU) && defined(__EMSCRIPTEN__)
+    static const bool listening = [] {
+        painted3d::GpuPainter::whenChanged([] {
+            ++epochs;
+            for (QWidget* widget : QApplication::allWidgets())
+                widget->update();
+        });
+        return true;
+    }();
+    Q_UNUSED(listening);
+    return painted3d::GpuPainter::pending();
+#else
+    return false;
+#endif
+}
+
+} // namespace
+
+int epoch()
+{
+    return epochs;
+}
 
 void readImages()
 {
@@ -29,13 +59,17 @@ painted3d::Painter& painter(fla::scene3d::Scene& scene)
 {
     const std::vector<painted3d::SurfaceStroke>& strokes = scene.painting.strokes();
     std::string error;
+    const bool wait = waiting();
+    if (scene.standIn && !wait)
+        scene.painter.reset();
+    scene.standIn = wait;
     if (scene.painter && scene.unseen < SIZE_MAX && !scene.painter->change(strokes, scene.unseen, error))
     {
         qWarning("3D scene: %s", error.c_str());
         scene.painter = painted3d::makeCpuPainter(*scene.model, strokes);
     }
-#ifdef PHOENIX_PAINT_ON_GPU
-    if (!scene.painter)
+#ifdef PHOENIX_GPU
+    if (!scene.painter && !wait)
     {
         scene.painter = painted3d::GpuPainter::make(*scene.model, strokes, error);
         if (!scene.painter)
@@ -52,6 +86,10 @@ painted3d::Painter& painter(fla::scene3d::Scene& scene)
 QImage draw(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
     const painted3d::PictureOptions& options, const painted3d::Color* paper, painted3d::PictureStats* stats)
 {
+    // Soon there in a browser, and drawn again then; the processor could take
+    // longer than that. What is exported can't wait.
+    if (!options.fine && waiting())
+        return QImage();
     std::string error;
     scene.model->pose(pose);
     auto picture = std::make_unique<painted3d::Picture>(painter(scene).render(camera, air, paper, options, error, stats));

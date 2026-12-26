@@ -3,6 +3,7 @@
 #include "../paint3d/painter.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,6 +22,14 @@ public:
     /// can't hold the painting. \a model and \a strokes are only read here.
     static std::unique_ptr<GpuPainter> make(const Model& model, const std::vector<SurfaceStroke>& strokes, std::string& error);
     ~GpuPainter() override;
+#ifdef __EMSCRIPTEN__
+    /// Whether the browser has yet to say if there is a graphics card. It is
+    /// asked the first time, and until it answers there is nothing to make.
+    static bool pending();
+    /// Has \a changed called when it has, and when the card fails later on:
+    /// what was drawn since the last picture may then be missing.
+    static void whenChanged(std::function<void()> changed);
+#endif
 
     bool change(const std::vector<SurfaceStroke>& strokes, size_t first, std::string& error) override;
     void posed(const std::vector<SurfaceStroke>& strokes) override;

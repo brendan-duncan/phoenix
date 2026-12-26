@@ -104,6 +104,5 @@ Painted 3D scenes are for `.phx` documents only. FLA and SWF do not support them
 ## Open questions
 
 - What should draw a painted scene where there is no WebGPU? The processor takes 2 to 5 seconds a frame on one thread, which is too slow for playback.
-- Can the web editor handle a useful number of strokes? The WebGPU drawing should carry over, but browsers may allow less memory: the village needs about 115 MB in one buffer.
 - How should memory be cut for larger scenes? Leaving out parts that are out of view, and lighter paint far away, are the first things to try.
 - Is a third the right least width for a slanted dab, and should the artist set it for each brush?

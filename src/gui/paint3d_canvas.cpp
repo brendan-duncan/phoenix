@@ -1065,7 +1065,7 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     QImage image = scene3d_picture::draw(*_scene, _pose, view(), _air, how, &paper, &stats);
     image.setDevicePixelRatio(devicePixelRatioF());
     painter.drawImage(QPointF(0, 0), image);
-    if (say)
+    if (say && !image.isNull())
         say(QString("Strokes: %1, %2 ms a frame").arg(_scene->painting.strokes().size())
                 .arg(stats.prepareMs + stats.drawMs + stats.readMs, 0, 'f', 1));
     if (_tool == Tool::Place)

@@ -270,6 +270,8 @@ public:
 
     /// What draws it, and the first stroke that has not been handed to it.
     std::unique_ptr<painted3d::Painter> painter;
+    /// It is only there until a graphics card is.
+    bool standIn = false;
     size_t unseen = 0;
 
 private:
