@@ -471,18 +471,40 @@ bool install(const std::string& path, const std::string& configFolder, const std
         error = "This package's name is only dots, which Phoenix cannot make a folder of.";
         return false;
     }
+    // Written beside what is there first, so an update that cannot be written
+    // leaves the one installed.
+    const fs::path folder = fs::u8path(extensionsFolder) / folderName(package.id);
+    const fs::path fresh = fs::u8path(extensionsFolder) / (".new-" + folderName(package.id));
+    std::error_code ec;
+    fs::remove_all(fresh, ec);
+    for (const Package::File& file : package.files)
+    {
+        const std::string inside = safePath(file.source);
+        if (inside.empty() || lower(inside).rfind("meta-inf/", 0) == 0)
+            continue;
+        if (!writeFile(fresh / "package" / fs::u8path(inside), source.read(file.source)))
+        {
+            error = "Could not write " + inside + " into the extension's folder.";
+            fs::remove_all(fresh, ec);
+            return false;
+        }
+    }
     // One of the same id is replaced.
     for (const Installed& old : list(extensionsFolder))
     {
         if (old.package.id == package.id && !remove(old, configFolder, error))
+        {
+            fs::remove_all(fresh, ec);
             return false;
+        }
     }
     installed = Installed();
     installed.package = package;
-    const fs::path folder = fs::u8path(extensionsFolder) / folderName(package.id);
     installed.folder = folder.u8string();
-    std::error_code ec;
-    fs::create_directories(folder, ec);
+    ec.clear();
+    fs::remove_all(folder, ec);
+    fs::create_directories(fresh, ec);
+    fs::rename(fresh, folder, ec);
     if (ec)
     {
         error = "The extension's folder could not be made: " + ec.message();
@@ -497,13 +519,7 @@ bool install(const std::string& path, const std::string& configFolder, const std
         const std::string inside = safePath(file.source);
         if (inside.empty() || lower(inside).rfind("meta-inf/", 0) == 0)
             continue;
-        const std::vector<uint8_t> bytes = source.read(file.source);
         // Every file is kept with the extension, as the package has it.
-        if (!writeFile(folder / "package" / fs::u8path(inside), bytes))
-        {
-            error = "Could not write " + inside + " into the extension's folder.";
-            return false;
-        }
         if (package.kind != Package::Kind::Files)
             continue;
         if (!file.placed)
@@ -513,6 +529,7 @@ bool install(const std::string& path, const std::string& configFolder, const std
         }
         const std::string leaf = inside.substr(inside.rfind('/') == std::string::npos ? 0 : inside.rfind('/') + 1);
         const std::string placed = file.destination.empty() ? leaf : file.destination + "/" + leaf;
+        const std::vector<uint8_t> bytes = source.read(file.source);
         if (!writeFile(fs::u8path(configFolder) / fs::u8path(placed), bytes))
         {
             error = "Could not write " + placed + " into the Configuration folder.";

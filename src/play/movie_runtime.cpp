@@ -2010,17 +2010,34 @@ std::string MovieRuntime::sharedObjectFile(const std::string& name, const std::s
         movie = movie.substr(slash + 1);
     if (movie.empty())
         movie = "movie";
-    std::string where = localPath;
-    for (char& c : where)
-        if (c == ':' || c == '\\')
-            c = '_';
-    while (!where.empty() && where[0] == '/')
-        where.erase(0, 1);
+    // Whatever a movie calls it, it stays in the movie's own folder.
+    const auto within = [](const std::string& text) {
+        std::string out;
+        std::string part;
+        const auto add = [&]() {
+            if (part == "." || part == "..")
+                part = "_";
+            if (!part.empty())
+                out += (out.empty() ? "" : "/") + part;
+            part.clear();
+        };
+        for (const char c : text)
+        {
+            if (c == '/')
+                add();
+            else
+                part += c == ':' || c == '\\' || c == '\0' ? '_' : c;
+        }
+        add();
+        return out;
+    };
+    movie = within(movie);
+    const std::string where = within(localPath);
     namespace fs = std::filesystem;
     fs::path path = fs::u8path(sharedObjectFolder) / fs::u8path(movie);
     if (!where.empty())
         path /= fs::u8path(where);
-    return (path / fs::u8path(name + ".sol")).u8string();
+    return (path / fs::u8path(within(name + ".sol"))).u8string();
 }
 
 void MovieRuntime::tell(const std::string& message, const DOMElement* source, int line)

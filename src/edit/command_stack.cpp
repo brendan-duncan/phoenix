@@ -2,6 +2,27 @@
 
 namespace fla {
 
+namespace {
+
+/// Counts a command as running until it is done, whichever way it ends.
+class Executing
+{
+public:
+    explicit Executing(int& count)
+        : _count(count)
+    {
+        ++_count;
+    }
+    ~Executing() { --_count; }
+    Executing(const Executing&) = delete;
+    Executing& operator=(const Executing&) = delete;
+
+private:
+    int& _count;
+};
+
+} // namespace
+
 CompoundCommand* CommandStack::currentMacro() const
 {
     if (_macroStack.empty())
@@ -17,9 +38,10 @@ void CommandStack::push(CommandPtr command)
     // The stack owns execution, so callers construct a command rather than
     // performing the edit and telling us about it afterwards. This runs whether
     // or not the command ends up merged, so it happens exactly once either way.
-    ++_executing;
-    command->redo();
-    --_executing;
+    {
+        const Executing now(_executing);
+        command->redo();
+    }
 
     if (CompoundCommand* macro = currentMacro())
     {
@@ -131,9 +153,10 @@ void CommandStack::undo()
         return;
 
     --_index;
-    ++_executing;
-    _commands[_index]->undo();
-    --_executing;
+    {
+        const Executing now(_executing);
+        _commands[_index]->undo();
+    }
 
     // A later edit must not fold into a command that is no longer adjacent to
     // the cursor.
@@ -149,9 +172,10 @@ bool CommandStack::discardLast()
         return false;
 
     --_index;
-    ++_executing;
-    _commands[_index]->undo();
-    --_executing;
+    {
+        const Executing now(_executing);
+        _commands[_index]->undo();
+    }
     _commands.erase(_commands.begin() + static_cast<std::ptrdiff_t>(_index));
 
     // A saved position past the cut can no longer be reached.
@@ -163,14 +187,37 @@ bool CommandStack::discardLast()
     return true;
 }
 
+bool CommandStack::joinLast(const Command* first)
+{
+    if (!first || _index < 2 || canRedo() || !_macroStack.empty() || _commands[_index - 2].get() != first)
+        return false;
+
+    std::unique_ptr<CompoundCommand> joined(new CompoundCommand(first->name()));
+    joined->addCommand(std::move(_commands[_index - 2]));
+    joined->addCommand(std::move(_commands[_index - 1]));
+    _commands.pop_back();
+    _commands.back() = CommandPtr(joined.release());
+    --_index;
+
+    // Saved between the two, or after them, the document is not at a
+    // position that can be named any more.
+    if (_cleanIndex >= static_cast<int>(_index))
+        _cleanIndex = _cleanIndex == static_cast<int>(_index) + 1 ? static_cast<int>(_index) : -1;
+
+    _mergeAllowed = false;
+    notifyChanged();
+    return true;
+}
+
 void CommandStack::redo()
 {
     if (!canRedo())
         return;
 
-    ++_executing;
-    _commands[_index]->redo();
-    --_executing;
+    {
+        const Executing now(_executing);
+        _commands[_index]->redo();
+    }
     ++_index;
 
     _mergeAllowed = false;

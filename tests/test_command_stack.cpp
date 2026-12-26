@@ -617,3 +617,47 @@ TEST(the_history_keeps_to_its_memory_budget)
     stack.setByteBudget(1);
     CHECK(stack.count() == 3);
 }
+
+TEST(stack_with_work_in_an_open_macro_is_not_clean)
+{
+    std::string text;
+    CommandStack stack;
+    stack.beginMacro("Edit");
+    CHECK(stack.isClean());
+    stack.push(CommandPtr(new AppendCommand(&text, 'a')));
+    CHECK(!stack.isClean());
+    stack.endMacro();
+    CHECK(!stack.isClean());
+    stack.undo();
+    CHECK(stack.isClean());
+}
+
+TEST(stack_joins_the_last_two_steps)
+{
+    std::string text;
+    CommandStack stack;
+    const auto append = [&](char what) {
+        stack.push(CommandPtr(new AppendCommand(&text, what)));
+        stack.breakMergeChain();
+        return stack.topCommand();
+    };
+    append('a');
+    const Command* first = append('b');
+    append('c');
+    CHECK(!stack.joinLast(nullptr));
+    CHECK(stack.joinLast(first));
+    CHECK(stack.count() == 2 && stack.index() == 2 && text == "abc");
+    stack.undo();
+    CHECK(text == "a");
+    stack.redo();
+    CHECK(text == "abc");
+    CHECK(!stack.joinLast(first));
+
+    // Saved after both, it is still saved; saved between them, it is not.
+    stack.setClean();
+    const Command* last = append('d');
+    append('e');
+    CHECK(stack.joinLast(last) && !stack.isClean());
+    stack.undo();
+    CHECK(stack.isClean() && text == "abc");
+}

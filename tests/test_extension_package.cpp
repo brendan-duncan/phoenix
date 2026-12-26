@@ -198,3 +198,30 @@ TEST(extension_packages_keep_to_their_folder_and_record)
     if (all.size() == 1 && all[0].package.panels.size() == 1)
         CHECK(all[0].package.panels[0].scriptPath == "host.jsfl");
 }
+
+TEST(extension_update_that_cannot_be_written_keeps_the_one_installed)
+{
+    TempFolder temp;
+    const fs::path package = temp.path / "package";
+    const fs::path config = temp.path / "Configuration";
+    const fs::path installedAt = temp.path / "Extensions";
+    put(package / "One.mxi",
+        "<?xml version=\"1.0\"?>\n<macromedia-extension name=\"One\" version=\"1\" type=\"Command\"><files>\n"
+        "<file source=\"One.jsfl\" destination=\"$flash/Commands\" /></files></macromedia-extension>\n");
+    put(package / "One.jsfl", "first");
+    extensions::Installed installed;
+    std::vector<std::string> notes;
+    std::string error;
+    CHECK(extensions::install(package.string(), config.string(), installedAt.string(), installed, notes, error));
+
+    // A file where the update's folder would go: nothing can be written.
+    put(package / "One.jsfl", "second");
+    const std::string folder = fs::path(installed.folder).filename().string();
+    put(installedAt / (".new-" + folder) / "package" / "One.jsfl" / "in the way", "");
+    CHECK(extensions::install(package.string(), config.string(), installedAt.string(), installed, notes, error));
+    CHECK(get(config / "Commands" / "One.jsfl") == "second");
+    CHECK(extensions::list(installedAt.string()).size() == 1);
+    // Nothing half written is left beside it.
+    for (const auto& entry : fs::directory_iterator(installedAt))
+        CHECK(entry.path().filename().string() == folder);
+}

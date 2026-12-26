@@ -69,6 +69,11 @@ public:
     /// and when anything is undone (redoable steps would follow it).
     bool discardLast();
 
+    /// Makes one step, named as the first, of \a first and the one after it,
+    /// when those are the last two: a gesture that had to make its changes in
+    /// two goes. False, changing nothing, when they are not.
+    bool joinLast(const Command* first);
+
     /// Drops the entire history and any open macros. Does not change the
     /// document, but does reset the clean state, so the current document counts
     /// as saved -- which is what loading a file wants.
@@ -117,10 +122,17 @@ public:
     bool isExecuting() const { return _executing > 0; }
 
     /// Marks the current position as saved. isClean() reports true whenever the
-    /// stack returns here, including by undoing back to it.
+    /// stack returns here, including by undoing back to it. A macro still open
+    /// that has changed something is unsaved work too.
     void setClean();
 
-    bool isClean() const { return _cleanIndex >= 0 && static_cast<size_t>(_cleanIndex) == _index; }
+    bool isClean() const
+    {
+        for (const CommandPtr& macro : _macroStack)
+            if (!static_cast<const CompoundCommand*>(macro.get())->isEmpty())
+                return false;
+        return _cleanIndex >= 0 && static_cast<size_t>(_cleanIndex) == _index;
+    }
 
     /// Marks the document as unsaved wherever the history stands, as a
     /// document recovered after a crash is until it is saved.

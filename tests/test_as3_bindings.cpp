@@ -876,3 +876,46 @@ TEST(as3_compiled_scripts_run_from_a_published_movie)
     if (played.output() != expected)
         std::printf("%s", played.output().c_str());
 }
+
+TEST(as3_shared_objects_stay_in_the_movies_folder)
+{
+    namespace fs = std::filesystem;
+    Movie movie;
+    movie.script(0, "stop();\n");
+    Played played(movie);
+    const fs::path folder = fs::temp_directory_path() / "phoenix-shared-folder";
+    played.runtime.sharedObjectFolder = folder.u8string();
+    for (const auto& [name, path] : std::vector<std::pair<std::string, std::string>>{{"../../../evil", ""}, {"a", "../../.."},
+             {"/evil", "/"}, {"C:\\evil", ""}, {"..\\..\\evil", "..\\.."}, {"levels/one", "/game/"}})
+    {
+        const fs::path file = fs::u8path(played.runtime.sharedObjectFile(name, path)).lexically_normal();
+        const std::string within = file.lexically_relative(folder.lexically_normal()).generic_u8string();
+        CHECK(!within.empty() && within.compare(0, 2, "..") != 0 && !fs::u8path(within).is_absolute());
+        CHECK(std::count(within.begin(), within.end(), '/') >= 1);
+    }
+}
+
+TEST(as3_amf_too_deep_is_an_error_a_script_can_catch)
+{
+    Movie movie;
+    movie.script(0, "import flash.utils.*;\n"
+                    "stop();\n"
+                    "var deep:Object = {};\n"
+                    "for (var i:int = 0; i < 5000; i++) deep = {a: deep};\n"
+                    "var out:ByteArray = new ByteArray();\n"
+                    "try { out.writeObject(deep); trace('written'); } catch (e:Error) { trace('caught ' + e.errorID); }\n"
+                    "var bytes:ByteArray = new ByteArray();\n"
+                    "for (i = 0; i < 100000; i++) { bytes.writeByte(9); bytes.writeByte(3); bytes.writeByte(1); }\n"
+                    "bytes.position = 0;\n"
+                    "try { bytes.readObject(); trace('read'); } catch (e:Error) { trace('caught ' + e.errorID); }\n"
+                    "var few:Object = {};\n"
+                    "for (i = 0; i < 200; i++) few = {a: few};\n"
+                    "out = new ByteArray(); out.writeObject(few); out.position = 0;\n"
+                    "few = out.readObject(); var n:int = 0; while (few.a) { few = few.a; n++; } trace(n);\n");
+    Played played(movie);
+    played.runtime.start();
+    played.showErrors();
+    CHECK(played.output() == "caught 1023\ncaught 1023\n200\n");
+    if (played.output() != "caught 1023\ncaught 1023\n200\n")
+        std::printf("%s", played.output().c_str());
+}

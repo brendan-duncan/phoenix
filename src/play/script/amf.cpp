@@ -133,6 +133,28 @@ Val classValueOf(AmfContext& b, const std::string& name)
     return cls ? b.vm.classValue(cls.get()) : Val();
 }
 
+/// How deep values may lie within each other: past it the thread's stack
+/// would run out, which no script can catch.
+constexpr int kDeepest = 1000;
+
+class Deeper
+{
+public:
+    Deeper(VM& vm, int& depth)
+        : _depth(depth)
+    {
+        if (_depth >= kDeepest)
+            vm.throwError("Error", "Error #1023: Stack overflow occurred.", 1023);
+        ++_depth;
+    }
+    ~Deeper() { --_depth; }
+    Deeper(const Deeper&) = delete;
+    Deeper& operator=(const Deeper&) = delete;
+
+private:
+    int& _depth;
+};
+
 class Writer
 {
 public:
@@ -212,6 +234,7 @@ public:
 
     void value3(const Val& value)
     {
+        const Deeper deeper(vm, depth);
         if (value.isUndefined())
             out.push_back(Undefined3);
         else if (value.isNull())
@@ -417,6 +440,7 @@ public:
 
     void value0(const Val& value)
     {
+        const Deeper deeper(vm, depth);
         if (value.isUndefined() || value.isFunction() || isClass(value, "Function") ||
             (b.actionScript2() && b.isMovieClip(value)))
             out.push_back(Undefined0);
@@ -613,6 +637,7 @@ private:
     std::map<const as3::Value*, int> objects;
     std::map<std::string, int> traits;
     std::map<const as3::Value*, int> objects0;
+    int depth = 0;
 };
 
 class Reader
@@ -703,6 +728,7 @@ public:
 
     Val value3()
     {
+        const Deeper deeper(vm, depth);
         const uint8_t marker = byte();
         switch (marker)
         {
@@ -927,6 +953,7 @@ public:
 
     Val value0()
     {
+        const Deeper deeper(vm, depth);
         const uint8_t marker = byte();
         switch (marker)
         {
@@ -1025,6 +1052,7 @@ private:
     std::vector<Val> objects;
     std::vector<Traits> traits;
     std::vector<Val> objects0;
+    int depth = 0;
 };
 
 } // namespace
