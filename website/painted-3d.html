@@ -44,7 +44,7 @@
   <li>Move the playhead and drag on the stage with the <strong>Camera</strong> tool (<kbd>C</kbd>) to move the layer's 3D camera. Each frame you move it on becomes a keyframe, tweened from the one before.</li>
 </ol>
 
-<h2 id="painted-3d-samples">Two scenes to open</h2>
+<h2 id="painted-3d-samples">Three scenes to open</h2>
 
 <figure>
   <video controls loop muted playsinline preload="none" poster="assets/samples/3d/fjord-morning.webp" width="960" height="540" aria-label="A camera flies in over a fjord, past a ship and into a painted village, by people warming their hands at a fire, and up over the roofs">
@@ -65,6 +65,15 @@
 <p>Lighthouse is small enough to paint yourself. It has one model, about 600 broad strokes and two camera keyframes. <a href="tutorial-painted-lighthouse.html">Paint a lighthouse in 3D</a> takes you through it step by step.</p>
 
 <p>The sky, the sea and the beam of light are 2D. The camera circles the middle of the tower, so the lamp stays in one place on the stage and the beam needs no following. One layer of light is above the scene and one below, which makes the beam pass in front of the tower and then behind it.</p>
+
+<figure>
+  <video controls loop muted playsinline preload="none" poster="assets/samples/3d/forest.webp" width="960" height="540" aria-label="A camera circles a small patch of grass with seventeen painted fir trees on it">
+    <source src="assets/samples/3d/forest.mp4" type="video/mp4">
+  </video>
+  <figcaption>Forest. One painted tree and sixteen copies of it. <a href="assets/samples/3d/forest.phx" download>Download Forest (.phx, 42 KB)</a>.</figcaption>
+</figure>
+
+<p>Forest was laid out by hand in the Paint window, with no model from another program: the ground is a plane, and the tree is a cylinder and a cone joined into one. All the trees <a href="#share-paint">share one painting</a>, so paint on any of them and the whole forest changes. The ground is locked, so you can drag trees about without moving it. <a href="#copies">From one tree to a forest</a> has the steps to make one like it.</p>
 
 <h2 id="paint-window">The Paint window</h2>
 
@@ -192,7 +201,7 @@
 
 <figure>
   <img src="assets/shots/paint3d-forest.webp" alt="The Paint window with a small wood of painted fir trees; one tree is picked, with a box around it and red, green and blue arrows at its foot, and a list of the models on the right" width="1400" height="800" loading="lazy">
-  <figcaption>One tree made of a cylinder and a cone, painted once and stamped across the ground.</figcaption>
+  <figcaption>One tree made of a cylinder and a cone, painted once and stamped across the ground. <a href="assets/samples/3d/forest.phx" download>Download a finished one (.phx)</a>.</figcaption>
 </figure>
 
 <h3 id="shapes">Shapes to paint on</h3>

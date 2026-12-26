@@ -1,15 +1,19 @@
-"""Builds the two 3D samples on the website: a painted village with people
-and drawn fire, smoke and gulls in it, and a small lighthouse to paint.
+"""Builds the 3D samples on the website: a painted village with people and
+drawn fire, smoke and gulls in it, a small lighthouse to paint, and a forest
+of one tree and its copies.
 
     cmake --build build --config Release --target Phoenix painted3d_samples
-    python tools/build_3d_samples.py [village] [lighthouse] [lighthouse-start] [film]
+    python tools/build_3d_samples.py [village] [lighthouse] [lighthouse-start] [forest] [film]
 
 What is painted on models and filmed is made by painted3d_samples
 (prototypes/painted3d/samples.cpp). The 2D art is drawn here, as an XFL
 folder that Phoenix turns into a .phx for the scene to be put in. Drawings
 that belong to a place in the 3D scene are on layers painted3d_samples pins
 there; the gulls, whose places move, are keyed to where those are on the stage. The documents go to website/assets/samples/3d,
-and with "film", or nothing named, movies and pictures of the two do too.
+and with "film", or nothing named, movies and pictures of those named, or
+of all, do too. "film" alone only films. The
+forest was made by hand in the Paint window: prototypes/painted3d/models/forest.phx
+is as it was left there, and only gets a camera that goes round it.
 """
 
 import json
@@ -398,6 +402,11 @@ def run(*command):
 
 
 def build(name):
+    if name == "forest":
+        file = OUT / "forest.phx"
+        run(EXE / "painted3d_samples", name, VILLAGE, MODELS, "--art", MODELS / "forest.phx", "--out", file)
+        print("%s: %d KB" % (file.relative_to(ROOT), file.stat().st_size / 1000))
+        return
     folder = WORK / name
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
@@ -429,10 +438,11 @@ def film(name, width, quality, still):
 
 
 if __name__ == "__main__":
-    asked = sys.argv[1:]
-    for which in [name for name in asked if name != "film"] or ("village", "lighthouse", "lighthouse-start"):
+    asked = [name for name in sys.argv[1:] if name != "film"]
+    for which in asked or ([] if sys.argv[1:] else ("village", "lighthouse", "lighthouse-start", "forest")):
         build(which)
-    if "film" in asked or not asked:
+    if "film" in sys.argv or not asked:
+        films = {"village": ("fjord-morning", 960, 27, 60), "lighthouse": ("lighthouse", 960, 23, 30), "forest": ("forest", 960, 25, 1)}
         with ThreadPoolExecutor() as pool:
-            for job in [pool.submit(film, "fjord-morning", 960, 27, 60), pool.submit(film, "lighthouse", 960, 23, 30)]:
+            for job in [pool.submit(film, *films[which]) for which in asked or films if which in films]:
                 job.result()

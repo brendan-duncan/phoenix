@@ -21,7 +21,7 @@
 /// Paints, poses and films the two 3D samples on the website. Run by
 /// tools/build_3d_samples.py, which draws what is 2D in them:
 ///
-///     painted3d_samples <village|lighthouse|lighthouse-start> <village.glb>
+///     painted3d_samples <village|lighthouse|lighthouse-start|forest> <village.glb>
 ///         <models folder> [--where file.json] [--art in.phx --out out.phx]
 ///
 /// --where says where some places in the scene are on the stage on every
@@ -562,6 +562,32 @@ fla::Layer* put(fla::Document& document, const Sample& sample, std::string& erro
     return layer;
 }
 
+/// The forest, which was painted and laid out by hand in the Paint window, as
+/// \a document has it: all it lacks is the camera's way once round it.
+fla::Layer* circle(fla::Document& document, std::string& error)
+{
+    constexpr int kFrames = 240;
+    // A pale sky: the paint is all there is over it.
+    const uint8_t sky[4] = {214, 230, 234, 255};
+    std::copy(std::begin(sky), std::end(sky), document.backgroundColor);
+    for (fla::Layer* layer : document.timelines[0]->layers)
+        if (layer && scene3d::isScene(*layer))
+        {
+            layer->frames[0]->duration = kFrames;
+            layer->frames[0]->tweenType = fla::TweenType::Motion;
+            scene3d::Shot shot = scene3d::shotAt(*layer, 0);
+            shot.rise = 24.0;
+            shot.distance *= 0.74;
+            scene3d::setShot(layer->frames[0]->extraAttributes, shot);
+            fla::Frame* last = fla::timeline::insertKeyframe(*layer, kFrames - 1, false);
+            shot.turn += 360.0 * (kFrames - 1) / kFrames;
+            scene3d::setShot(last->extraAttributes, shot);
+            return layer;
+        }
+    error = "There is no 3D scene in it.";
+    return nullptr;
+}
+
 bool sayWhere(const Sample& sample, const fla::Layer& layer, const Model& made, const std::string& path)
 {
     std::ofstream out(path);
@@ -612,12 +638,13 @@ int main(int argc, char** argv)
     }
     if (named.size() != 3 || (where.empty() && (art.empty() || to.empty())))
     {
-        std::printf("painted3d_samples <village|lighthouse|lighthouse-start> <village.glb> <models folder> [--where file.json] [--art in.phx --out out.phx]\n");
+        std::printf("painted3d_samples <village|lighthouse|lighthouse-start|forest> <village.glb> <models folder> [--where file.json] [--art in.phx --out out.phx]\n");
         return 1;
     }
     Sample sample;
     const bool paint = !to.empty() && named[0] != "lighthouse-start";
-    if (!(named[0] == "village" ? village(named[1], named[2], paint, sample) : lighthouse(named[2], paint, sample)))
+    const bool byHand = named[0] == "forest";
+    if (!byHand && !(named[0] == "village" ? village(named[1], named[2], paint, sample) : lighthouse(named[2], paint, sample)))
         return 1;
     std::string error;
     std::string warning;
@@ -640,7 +667,7 @@ int main(int argc, char** argv)
         timeline->layers.push_back(layer);
         document->timelines.push_back(timeline);
     }
-    fla::Layer* layer = document ? put(*document, sample, error) : nullptr;
+    fla::Layer* layer = !document ? nullptr : byHand ? circle(*document, error) : put(*document, sample, error);
     if (!layer)
     {
         std::printf("%s\n", error.c_str());
