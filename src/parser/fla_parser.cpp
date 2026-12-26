@@ -10,6 +10,7 @@
 #include "../edit/reference_board.h"
 #include <algorithm>
 #include <set>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <new>
@@ -77,7 +78,7 @@ fla::FLADocument* FLAParser::parseUnguarded(const std::string& filePath, const s
     }
     else
     {
-        std::ifstream file(filePath, std::ios::binary);
+        std::ifstream file(std::filesystem::u8path(filePath), std::ios::binary);
         unsigned char magic[8] = {};
         const unsigned char compound[8] = {0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1};
         const bool read = static_cast<bool>(file.read(reinterpret_cast<char*>(magic), sizeof(magic)));

@@ -34,6 +34,13 @@ public:
     /// The entry of that name, or null; found by index, not by a scan.
     const ZipFileEntry* find(const std::string& filename) const;
 
+    /// An entry holding bytes of this checksum and size, or null.
+    const ZipFileEntry* findContent(uint32_t crc32, uint64_t size) const;
+
+    /// Whether the disk gives what the archive stores for an entry, however
+    /// damaged that is: false when the file cannot be opened or read.
+    bool reachable(const ZipFileEntry& entry) const;
+
 private:
     class Impl;
     Impl* pImpl;

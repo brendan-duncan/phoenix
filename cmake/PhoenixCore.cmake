@@ -212,6 +212,7 @@ set(PHOENIX_CORE_FILE_SOURCES
     util/lzma.cpp
     util/swf_sound.cpp
     edit/swf_event_sounds.cpp
+    util/safe_file.cpp
     util/zip_writer.cpp
     util/png_writer.cpp
     writer/fla_writer.cpp

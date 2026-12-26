@@ -35,6 +35,7 @@
 #include "../data/video_instance.h"
 #include "../data/symbol_list.h"
 #include "../data/timeline.h"
+#include "../util/safe_file.h"
 
 #include <ctime>
 #include <filesystem>
@@ -793,7 +794,7 @@ public:
     /// have; 0 for none.
     uint32_t add(const fla::LazyBytes& bytes, uint32_t kind, const std::string& packagePath = std::string())
     {
-        if (bytes.empty())
+        if (bytes.empty() && !bytes.failed())
             return 0;
         const std::shared_ptr<fla::ByteLocation>& location = bytes.location();
         if (location)
@@ -823,6 +824,13 @@ public:
             }
         }
         // Bytes in memory: by content.
+        // Media that could not be read would be lost: the save stops instead.
+        if (!bytes.readable())
+        {
+            throw std::runtime_error("some of the document's media could not be read" +
+                (location ? " from " + location->path + " (was it moved or changed?)" : std::string()) +
+                ". Nothing was saved");
+        }
         const std::vector<uint8_t>& data = bytes.get();
         if (data.empty())
             return 0;
@@ -1279,6 +1287,16 @@ bool writeUnguarded(const SaveSnapshot& snapshot, const std::string& path, std::
 bool saveUnguarded(const fla::Document& document, const std::string& path, const SaveOptions& options, std::string& error)
 {
     const std::shared_ptr<SaveSnapshot> snapshot = snapshotUnguarded(document, options);
+    // Bytes in the file about to go that the new one will not have, such as a
+    // deleted bitmap's that undo may bring back, are read first.
+    if (options.relocateMedia)
+    {
+        std::set<const fla::ByteLocation*> copied;
+        for (const MediaJob& job : snapshot->jobs)
+            copied.insert(job.copyFrom.get());
+        fla::LazyBytes::keepFrom(fla::samePath(path),
+            [&copied](const fla::ByteLocation& at) { return copied.count(&at) != 0; });
+    }
     std::vector<ChunkInfo> written;
     if (!writeUnguarded(*snapshot, path, written, error))
         return false;
@@ -1288,11 +1306,7 @@ bool saveUnguarded(const fla::Document& document, const std::string& path, const
     if (options.relocateMedia)
     {
         const std::vector<MediaJob>& jobs = snapshot->jobs;
-        std::string absolute = path;
-        std::error_code ignored;
-        const std::filesystem::path full = std::filesystem::absolute(std::filesystem::u8path(path), ignored);
-        if (!ignored)
-            absolute = full.u8string();
+        const std::string absolute = fla::samePath(path);
         for (size_t j = 0; j < jobs.size(); ++j)
         {
             const MediaJob& job = jobs[j];

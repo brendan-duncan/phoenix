@@ -6,6 +6,7 @@
 #include "phx_schema.h"
 #include "wire.h"
 
+#include "../util/safe_file.h"
 #include "../data/action_script.h"
 #include "../data/bitmap.h"
 #include "../data/bitmap_fill.h"
@@ -1223,11 +1224,7 @@ class MediaStore
 public:
     void read(const ContainerReader& file, const std::string& path, std::string& warning)
     {
-        std::string absolute = path;
-        std::error_code ignored;
-        const std::filesystem::path full = std::filesystem::absolute(std::filesystem::u8path(path), ignored);
-        if (!ignored)
-            absolute = full.u8string();
+        const std::string absolute = fla::samePath(path);
         for (const ChunkInfo& chunk : file.chunks())
         {
             if (chunk.type != kMedia)

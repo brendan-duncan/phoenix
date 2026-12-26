@@ -214,7 +214,8 @@ bool ZipArchive::Impl::decompressData(const std::vector<uint8_t>& compressed,
 {
     // Grown as it inflates, never past what deflate can expand to (about
     // 1032 to 1), rather than sized up front from a header that may lie.
-    const uint64_t limit = static_cast<uint64_t>(compressed.size()) * 1032 + 1024;
+    // Nor past 2 GB, which no document's file reaches but a bomb would.
+    const uint64_t limit = std::min<uint64_t>(static_cast<uint64_t>(compressed.size()) * 1032 + 1024, uint64_t(1) << 31);
     decompressed.clear();
 
     z_stream stream;
@@ -348,7 +349,7 @@ ZipArchive::~ZipArchive()
 
 bool ZipArchive::open(const std::string& filepath)
 {
-    pImpl->file.open(filepath, std::ios::binary);
+    pImpl->file.open(fs::u8path(filepath), std::ios::binary);
     if (!pImpl->file.is_open())
     {
         return false;
@@ -412,6 +413,37 @@ const ZipFileEntry* ZipArchive::find(const std::string& filename) const
     return found == pImpl->byName.end() ? nullptr : &pImpl->entries[found->second];
 }
 
+const ZipFileEntry* ZipArchive::findContent(uint32_t crc32, uint64_t size) const
+{
+    for (const ZipFileEntry& entry : pImpl->entries)
+    {
+        if (entry.crc32 == crc32 && entry.uncompressed_size == size)
+            return &entry;
+    }
+    return nullptr;
+}
+
+bool ZipArchive::reachable(const ZipFileEntry& entry) const
+{
+    std::ifstream file(fs::u8path(pImpl->filepath), std::ios::binary);
+    if (!file)
+        return false;
+    if (entry.local_header_offset >= pImpl->file_size)
+        return true;
+    uint64_t left = std::min<uint64_t>(pImpl->file_size - entry.local_header_offset,
+        entry.compressed_size + sizeof(LocalFileHeader));
+    file.seekg(static_cast<std::streamoff>(entry.local_header_offset), std::ios::beg);
+    char buffer[65536];
+    while (left > 0)
+    {
+        const std::streamsize step = static_cast<std::streamsize>(std::min<uint64_t>(left, sizeof(buffer)));
+        if (!file.read(buffer, step))
+            return false;
+        left -= static_cast<uint64_t>(step);
+    }
+    return true;
+}
+
 void ZipArchive::close()
 {
     if (pImpl->file.is_open())
@@ -430,7 +462,7 @@ const std::vector<ZipFileEntry>& ZipArchive::getEntries() const
 bool ZipArchive::extractFile(const ZipFileEntry& entry, std::vector<uint8_t>& output)
 {
     std::ifstream file;
-    file.open(pImpl->filepath, std::ios::binary);
+    file.open(fs::u8path(pImpl->filepath), std::ios::binary);
     if (entry.local_header_offset >= pImpl->file_size)
     {
         return false;

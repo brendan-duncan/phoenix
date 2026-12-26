@@ -1,9 +1,11 @@
 #include "zip_reader.h"
+#include "../util/safe_file.h"
 #include "../util/zip_archive.h"
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <mutex>
 #include <cstring>
 
 namespace fs = std::filesystem;
@@ -23,7 +25,7 @@ bool ZipReader::open(const std::string& zipFilePath)
 {
     close();
 
-    fs::path filePath(zipFilePath);
+    fs::path filePath = fs::u8path(zipFilePath);
 
     // An XFL folder opened by one of its files: DOMDocument.xml, or the .xfl
     // marker file named after the document.
@@ -36,12 +38,12 @@ bool ZipReader::open(const std::string& zipFilePath)
         }
         // Use the directory containing the XML file as the path
         filePath = filePath.parent_path();
-        std::cout << "Opening XML file directly, using directory: " << filePath.string() << std::endl;
+        std::cout << "Opening XML file directly, using directory: " << filePath.u8string() << std::endl;
     }
 
     if (!fs::exists(filePath))
     {
-        _errorString = "Zip file does not exist: " + filePath.string();
+        _errorString = "Zip file does not exist: " + filePath.u8string();
         return false;
     }
 
@@ -52,11 +54,11 @@ bool ZipReader::open(const std::string& zipFilePath)
         fs::path domDocPath = filePath / "DOMDocument.xml";
         if (!fs::exists(domDocPath))
         {
-            _errorString = "Specified path is a directory but does not contain DOMDocument.xml: " + filePath.string();
+            _errorString = "Specified path is a directory but does not contain DOMDocument.xml: " + filePath.u8string();
             return false;
         }
 
-        _path = filePath.string();
+        _path = filePath.u8string();
         _isOpen = true;
         return true;
     }
@@ -64,14 +66,14 @@ bool ZipReader::open(const std::string& zipFilePath)
     // Open zip file using libzip
     int error = 0;
     _zipArchive = std::make_shared<ZipArchive>();
-    if (!_zipArchive->open(filePath.string()))
+    if (!_zipArchive->open(filePath.u8string()))
     {
-        _errorString = "Failed to open zip file: " + filePath.string();
+        _errorString = "Failed to open zip file: " + filePath.u8string();
         _zipArchive.reset();
         return false;
     }
 
-    _path = filePath.string();
+    _path = filePath.u8string();
     _isOpen = true;
 
     return true;
@@ -88,6 +90,7 @@ void ZipReader::openMemory(std::map<std::string, std::vector<uint8_t>> files)
 void ZipReader::close()
 {
     _zipArchive.reset();
+    _media.reset();
     _isOpen = false;
     _isDirectory = false;
     _isMemory = false;
@@ -120,11 +123,11 @@ std::vector<std::string> ZipReader::getFileList() const
         // If it's a directory, return the list of files in that directory
         try
         {
-            for (const auto& entry : fs::directory_iterator(_path))
+            for (const auto& entry : fs::directory_iterator(fs::u8path(_path)))
             {
                 if (fs::is_regular_file(entry))
                 {
-                    fileList.push_back(entry.path().filename().string());
+                    fileList.push_back(entry.path().filename().u8string());
                 }
             }
         }
@@ -167,7 +170,7 @@ std::vector<uint8_t> ZipReader::readFile(const std::string& fileName) const
         {
             return std::vector<uint8_t>();
         }
-        fs::path filePath = fs::path(_path) / fileName;
+        fs::path filePath = fs::u8path(_path) / fs::u8path(fileName);
 
         std::ifstream file(filePath, std::ios::binary | std::ios::ate);
         if (!file.is_open())
@@ -209,7 +212,7 @@ std::string ZipReader::readTextFile(const std::string& fileName) const
 bool ZipReader::withinFolder(const std::string& fileName)
 {
     // A name from the document (an href) may not climb out of its folder.
-    const fs::path name(fileName);
+    const fs::path name = fs::u8path(fileName);
     if (name.empty() || name.has_root_name() || name.has_root_directory())
         return false;
     for (const fs::path& part : name)
@@ -232,13 +235,91 @@ bool ZipReader::containsFile(const std::string& fileName) const
     {
         if (!withinFolder(fileName))
             return false;
-        fs::path filePath = fs::path(_path) / fileName;
+        fs::path filePath = fs::u8path(_path) / fs::u8path(fileName);
         std::error_code ignored;
         return fs::is_regular_file(filePath, ignored);
     }
 
     return _zipArchive->find(_root + fileName) != nullptr;
 }
+
+namespace {
+
+/// The archive a document's media are read from while it is open. The file may
+/// be replaced meanwhile, by saving the document over itself above all, so it
+/// is looked at again whenever it is not the one last read.
+class MediaSource
+{
+public:
+    MediaSource(std::shared_ptr<ZipArchive> archive, const std::string& path)
+        : _archive(std::move(archive))
+        , _path(fs::u8path(path))
+        , _stamp(stamp())
+        , _openedAs(_stamp)
+    {}
+
+    /// The entry called \a name when the document opened, by its checksum and
+    /// size once the file has changed: a save may have renamed it. False when
+    /// it is not there any more.
+    bool read(const std::string& name, uint32_t crc32, uint64_t size, std::vector<uint8_t>& out)
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        const Stamp now = stamp();
+        if (!now.exists)
+            return false;
+        if (now == _openedAs && now == _stamp)
+        {
+            if (_archive->extractFile(name, out))
+                return true;
+            // What a damaged document never could give is not there to lose:
+            // it is empty, and a save may leave it out. A disk that does not
+            // answer is another matter.
+            out.clear();
+            const ZipFileEntry* entry = _archive->find(name);
+            return !entry || _archive->reachable(*entry);
+        }
+        if (!(now == _stamp))
+        {
+            auto changed = std::make_shared<ZipArchive>();
+            if (!changed->open(_path.u8string()))
+                return false;
+            _archive = std::move(changed);
+            _stamp = now;
+        }
+        const ZipFileEntry* entry = _archive->findContent(crc32, size);
+        return entry && _archive->extractFile(*entry, out);
+    }
+
+private:
+    struct Stamp
+    {
+        bool exists = false;
+        uintmax_t size = 0;
+        fs::file_time_type time;
+        bool operator==(const Stamp& o) const { return exists == o.exists && size == o.size && time == o.time; }
+    };
+
+    Stamp stamp() const
+    {
+        std::error_code error;
+        Stamp result;
+        result.size = fs::file_size(_path, error);
+        if (error)
+            return Stamp();
+        result.time = fs::last_write_time(_path, error);
+        result.exists = !error;
+        return result;
+    }
+
+    std::mutex _mutex;
+    std::shared_ptr<ZipArchive> _archive;
+    const fs::path _path;
+    /// The file as _archive has it, and as the document opened it.
+    Stamp _stamp;
+    const Stamp _openedAs;
+};
+
+} // namespace
 
 fla::LazyBytes ZipReader::lazyFile(const std::string& fileName) const
 {
@@ -249,11 +330,14 @@ fla::LazyBytes ZipReader::lazyFile(const std::string& fileName) const
     if (!entry)
         return fla::LazyBytes();
     auto location = std::make_shared<fla::ByteLocation>();
-    location->path = _path;
+    location->path = fla::samePath(_path);
     location->size = entry->uncompressed_size;
-    std::shared_ptr<ZipArchive> archive = _zipArchive;
-    location->load = [archive, name](const fla::ByteLocation&, std::vector<uint8_t>& out) {
-        return archive->extractFile(name, out);
+    location->crc = entry->crc32;
+    if (!_media)
+        _media = std::make_shared<MediaSource>(_zipArchive, location->path);
+    const std::shared_ptr<MediaSource> media = std::static_pointer_cast<MediaSource>(_media);
+    location->load = [media, name](const fla::ByteLocation& at, std::vector<uint8_t>& out) {
+        return media->read(name, at.crc, at.size, out);
     };
     return fla::LazyBytes(location);
 }

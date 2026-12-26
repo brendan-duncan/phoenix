@@ -13,6 +13,7 @@
 #include "../src/util/zip_writer.h"
 #include "../src/writer/fla_writer.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -305,4 +306,98 @@ TEST(bitmap_history_shares_deferred_encoding_with_saves)
     CHECK(bitmap->datData.get() == saving.get());
     CHECK(encodes == 1 && snapshot.loaded());
     delete bitmap;
+}
+
+namespace {
+
+/// Bytes that do not repeat, so the archive holds them at their full size.
+std::vector<uint8_t> noise(size_t size, uint32_t seed)
+{
+    std::vector<uint8_t> bytes(size);
+    for (uint8_t& byte : bytes)
+    {
+        seed = seed * 1664525u + 1013904223u;
+        byte = static_cast<uint8_t>(seed >> 24);
+    }
+    return bytes;
+}
+
+fla::LazyBytes extraFile(const fla::Document& document, const std::string& name)
+{
+    for (const auto& [path, bytes] : document.extraFiles)
+        if (path == name)
+            return bytes;
+    return {};
+}
+
+} // namespace
+
+TEST(media_are_still_there_after_a_save_replaces_the_file_they_lie_in)
+{
+    // Non-ASCII, which Windows would write under another name if the path
+    // were taken for its own code page.
+    ScratchDirectory scratch("fla_save_over");
+    const std::string path = scratch.path().u8string() + "/\xc3\xa9t\xc3\xa9.fla";
+    const std::vector<uint8_t> kept = noise(5000, 1), dropped = noise(3000, 2);
+    {
+        std::unique_ptr<fla::FLADocument> made(fla::createEmptyDocument());
+        made->document->extraFiles.emplace_back("bin/gone.dat", dropped);
+        made->document->extraFiles.emplace_back("bin/kept.dat", kept);
+        fla::FLAWriter writer;
+        CHECK(writer.write(*made->document, path));
+    }
+    CHECK(fs::exists(fs::u8path(path)));
+
+    FLAParser parser;
+    std::unique_ptr<fla::FLADocument> opened(parser.parse(path));
+    CHECK(opened && opened->document);
+    if (!opened || !opened->document)
+        return;
+    fla::Document& document = *opened->document;
+    const fla::LazyBytes keptBytes = extraFile(document, "bin/kept.dat");
+    CHECK(!keptBytes.loaded());
+
+    // Deleted, but held as undo holds it; the save then moves what stays.
+    const fla::LazyBytes undone = extraFile(document, "bin/gone.dat");
+    std::vector<std::pair<std::string, fla::LazyBytes>>& files = document.extraFiles;
+    files.erase(std::remove_if(files.begin(), files.end(), [](const auto& file) { return file.first == "bin/gone.dat"; }), files.end());
+    fla::FLAWriter writer;
+    CHECK(writer.write(document, path));
+    CHECK(!fs::exists(fs::u8path(path + ".saving")));
+    CHECK(undone.get() == dropped);
+
+    // As when another tab is shown: let go of, to be read again.
+    fla::LazyBytes again = extraFile(document, "bin/kept.dat");
+    CHECK(again.get() == kept);
+    CHECK(writer.write(document, path));
+    ZipReader reader;
+    CHECK(reader.open(path));
+    CHECK(reader.readFile("bin/kept.dat") == kept);
+}
+
+TEST(a_save_stops_when_media_cannot_be_read)
+{
+    ScratchDirectory scratch("fla_lost_media");
+    const std::string path = scratch.file("a.fla"), other = scratch.file("b.fla");
+    {
+        std::unique_ptr<fla::FLADocument> made(fla::createEmptyDocument());
+        made->document->extraFiles.emplace_back("bin/one.dat", noise(4000, 3));
+        fla::FLAWriter writer;
+        CHECK(writer.write(*made->document, path));
+    }
+    FLAParser parser;
+    std::unique_ptr<fla::FLADocument> opened(parser.parse(path));
+    CHECK(opened && opened->document);
+    if (!opened || !opened->document)
+        return;
+    fs::rename(path, scratch.file("away.fla"));
+
+    fla::FLAWriter writer;
+    CHECK(!writer.write(*opened->document, other));
+    CHECK(writer.errorString().find("could not be read") != std::string::npos);
+    CHECK(!fs::exists(other));
+
+    // Put back, it can be saved.
+    fs::rename(scratch.file("away.fla"), path);
+    CHECK(writer.write(*opened->document, other));
 }

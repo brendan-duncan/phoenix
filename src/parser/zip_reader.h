@@ -61,6 +61,8 @@ private:
 
     /// Shared with the bytes read from it later (lazyFile).
     std::shared_ptr<ZipArchive> _zipArchive;
+    /// What the bytes of lazyFile read from, made with the first.
+    mutable std::shared_ptr<void> _media;
     std::string _path;
     std::string _errorString;
     bool _isOpen;

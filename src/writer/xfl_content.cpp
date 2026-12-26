@@ -36,6 +36,24 @@ bool XFLContent::isSafeRelativePath(const std::string& path)
     return true;
 }
 
+namespace {
+
+/// Whether bytes still lying in the file the document came from can be had.
+bool readable(const LazyBytes& bytes)
+{
+    return bytes.readable();
+}
+
+/// Media that could not be read would be lost: the save stops instead.
+std::string unreadable(const std::string& what, const LazyBytes& bytes)
+{
+    const std::shared_ptr<ByteLocation>& location = bytes.location();
+    return what + " could not be read" +
+        (location ? " from " + location->path + " (was it moved or changed?)" : std::string()) + ". Nothing was saved.";
+}
+
+} // namespace
+
 bool XFLContent::build(const Document& document, const std::string& projectName,
     std::vector<XFLEntry>& entries, std::vector<std::string>& unsupported,
     std::string& error)
@@ -132,6 +150,12 @@ bool XFLContent::buildUnguarded(const Document& document, const std::string& pro
             return false;
         }
 
+        if (!readable(bitmap->imageData) || !readable(bitmap->datData))
+        {
+            error = unreadable("The bitmap '" + bitmap->name + "'", bitmap->imageData.failed() ? bitmap->imageData : bitmap->datData);
+            return false;
+        }
+
         if (bitmap->imageData.empty() && bitmap->datData.empty())
         {
             // Writing an empty file would look like a valid but blank image, so
@@ -170,6 +194,11 @@ bool XFLContent::buildUnguarded(const Document& document, const std::string& pro
         // Only Phoenix documents (.phx) keep painted 3D scenes.
         if (scene3d::isSceneFile(file.first))
             continue;
+        if (!readable(file.second))
+        {
+            error = unreadable("'" + file.first + "'", file.second);
+            return false;
+        }
         XFLEntry entry;
         entry.path = file.first;
         entry.binary = &file.second.get();

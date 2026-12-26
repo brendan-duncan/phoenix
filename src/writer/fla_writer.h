@@ -21,7 +21,8 @@ public:
     FLAWriter(const FLAWriter&) = delete;
     FLAWriter& operator=(const FLAWriter&) = delete;
 
-    /// Writes \a document to \a filePath, replacing anything already there.
+    /// Writes \a document to \a filePath, replacing anything already there
+    /// once the new file is complete.
     ///
     /// Returns false and sets errorString() on failure. A true result with a
     /// non-empty unsupported() means the file was written but is not a faithful

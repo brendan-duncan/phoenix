@@ -2,8 +2,10 @@
 
 #include "zlib.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 
 namespace {
@@ -103,7 +105,7 @@ bool ZipWriter::open(const std::string& path)
     _entries.clear();
     _errorString.clear();
 
-    _stream.open(path, std::ios::binary | std::ios::trunc);
+    _stream.open(std::filesystem::u8path(path), std::ios::binary | std::ios::trunc);
     if (!_stream)
         return fail("Failed to open for writing: " + path);
 
@@ -121,6 +123,18 @@ bool ZipWriter::addFile(const std::string& name, const uint8_t* data, size_t siz
     if (size > std::numeric_limits<uint32_t>::max())
         return fail("Entry too large for a non-ZIP64 archive: " + name);
 
+    // This archive has no ZIP64 fields to say more in: past these, the file
+    // would be written damaged.
+    const std::streamoff at = _stream.tellp();
+    if (at < 0)
+        return fail("Failed to write entry: " + name);
+    if (static_cast<uint64_t>(at) + size + name.size() + 64 > std::numeric_limits<uint32_t>::max())
+        return fail("The document is over 4 GB, more than an FLA can hold. Save it as a Phoenix document (.phx)");
+    if (_entries.size() >= std::numeric_limits<uint16_t>::max() - 1u)
+        return fail("The document has more files than an FLA can hold. Save it as a Phoenix document (.phx)");
+    if (name.size() > std::numeric_limits<uint16_t>::max())
+        return fail("Entry name too long: " + name.substr(0, 80));
+
     Entry entry;
     entry.name = name;
     // Paths inside a ZIP are always forward-slashed, whatever the host uses.
@@ -133,7 +147,7 @@ bool ZipWriter::addFile(const std::string& name, const uint8_t* data, size_t siz
     entry.uncompressedSize = static_cast<uint32_t>(size);
     entry.crc32 = static_cast<uint32_t>(
         crc32(0, reinterpret_cast<const Bytef*>(data), static_cast<uInt>(size)));
-    entry.localHeaderOffset = static_cast<uint32_t>(_stream.tellp());
+    entry.localHeaderOffset = static_cast<uint32_t>(at);
 
     std::vector<uint8_t> compressed;
     const bool useDeflate = deflateBuffer(data, size, compressed);
@@ -183,7 +197,17 @@ bool ZipWriter::close()
     if (!_stream.is_open())
         return true;
 
-    const uint32_t centralDirectoryOffset = static_cast<uint32_t>(_stream.tellp());
+    const std::streamoff directoryAt = _stream.tellp();
+    uint64_t directoryEnd = static_cast<uint64_t>(std::max<std::streamoff>(directoryAt, 0));
+    for (const Entry& entry : _entries)
+        directoryEnd += 46 + entry.name.size();
+    if (directoryAt < 0 || directoryEnd > std::numeric_limits<uint32_t>::max())
+    {
+        _stream.close();
+        return fail(directoryAt < 0 ? "Failed to write the central directory"
+                                    : "The document is over 4 GB, more than an FLA can hold. Save it as a Phoenix document (.phx)");
+    }
+    const uint32_t centralDirectoryOffset = static_cast<uint32_t>(directoryAt);
 
     for (const Entry& entry : _entries)
     {
@@ -220,10 +244,10 @@ bool ZipWriter::close()
     writeUint32(centralDirectoryOffset);
     writeUint16(0);             // comment length
 
-    const bool ok = static_cast<bool>(_stream);
+    // Closing writes what is still buffered, so only then is it known that
+    // everything went out.
     _stream.close();
-
-    if (!ok)
+    if (!_stream)
         return fail("Failed to write the central directory");
 
     return true;

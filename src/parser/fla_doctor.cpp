@@ -151,13 +151,13 @@ void checkContainer(const std::string& path, Report& report)
 {
     // An XFL folder named by one of its files (the .xfl marker or
     // DOMDocument.xml) is a folder, not a container.
-    const std::string extension = std::filesystem::path(path).extension().string();
+    const std::string extension = std::filesystem::u8path(path).extension().u8string();
     if (extension == ".xfl" || extension == ".xml")
         return;
     // A Flash CS4 (or earlier) document is a compound file, not an
     // archive; reading it is the check.
     {
-        std::ifstream file(path, std::ios::binary);
+        std::ifstream file(std::filesystem::u8path(path), std::ios::binary);
         unsigned char magic[4] = {};
         if (file.read(reinterpret_cast<char*>(magic), 4) && magic[0] == 0xD0 && magic[1] == 0xCF && magic[2] == 0x11 &&
             magic[3] == 0xE0)
@@ -508,7 +508,7 @@ void checkDocument(Document& document, Report& report, bool repair)
 bool salvage(const std::string& path, const std::string& folder, std::vector<std::string>& recovered,
     std::vector<std::string>& notes, std::string& error)
 {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
     if (!in)
     {
         error = "Cannot read " + path;
