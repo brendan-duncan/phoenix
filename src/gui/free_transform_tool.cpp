@@ -9,6 +9,7 @@
 #include "../edit/command_stack.h"
 #include "../edit/drawing_style.h"
 #include "../edit/element_commands.h"
+#include "../edit/property_command.h"
 #include "../edit/selection.h"
 #include "../edit/shape_merge.h"
 #include "../edit/shape_transform.h"
@@ -259,7 +260,7 @@ void FreeTransformTool::applyEnvelope(PhoenixView& view)
         // Straight runs cannot bend, so they are cut into short cubics first.
         fla::prepareForWarp(*target.shape, 20.0);
 
-        const QTransform toDocument = toQTransform(target.shape->transform);
+        const QTransform toDocument = toQTransform(target.shape->transform) * view.layerPlacementOf(target.shape);
         bool invertible = false;
         const QTransform toShape = toDocument.inverted(&invertible);
         if (!invertible)
@@ -488,7 +489,7 @@ void FreeTransformTool::placePivot(PhoenixView& view)
     const fla::Point& point = element->transformationPoint;
     if (element->elementType() == fla::Element::Type::Shape && point.x == 0.0 && point.y == 0.0)
         return;
-    _pivot = toQTransform(view.shownTransformOf(element)).map(QPointF(point.x, point.y));
+    _pivot = view.elementToDocumentOf(element).map(QPointF(point.x, point.y));
 }
 
 void FreeTransformTool::storePivot(PhoenixView& view)
@@ -498,11 +499,27 @@ void FreeTransformTool::storePivot(PhoenixView& view)
         return;
     fla::Element* element = leaves.front();
     bool invertible = false;
-    const QTransform toLocal = toQTransform(view.shownTransformOf(element)).inverted(&invertible);
+    const QTransform toLocal = view.elementToDocumentOf(element).inverted(&invertible);
     if (!invertible)
         return;
     const QPointF local = toLocal.map(_pivot);
     element->transformationPoint = fla::Point(local.x(), local.y());
+}
+
+void FreeTransformTool::movePivot(PhoenixView& view)
+{
+    const std::vector<fla::Element*> leaves = transformLeaves(_selection);
+    if (leaves.size() != 1 || !leaves.front())
+        return;
+    fla::Point& point = leaves.front()->transformationPoint;
+    const fla::Point before = point;
+    storePivot(view);
+    const fla::Point after = point;
+    if (after.x == before.x && after.y == before.y)
+        return;
+    _commandStack.push(fla::CommandPtr(
+        new fla::SetPropertyCommand<fla::Point>(point, before, after, "Move Transformation Point")));
+    _commandStack.breakMergeChain();
 }
 
 QPointF FreeTransformTool::snapPivot(PhoenixView& view, const QPointF& documentPos) const
@@ -775,7 +792,11 @@ void FreeTransformTool::applyAdjust(PhoenixView& view, const QTransform& adjust)
         // Always recompute from the starting transform: accumulating each mouse
         // move's delta would drift over a long drag.
         const QTransform start = toQTransform(target.startTransform);
-        target.element->transform = view.storedTransformFor(target.element, fromQTransform(start * adjust));
+        // The change is one on the stage, made in the space of the layer.
+        const QTransform placed = view.layerPlacementOf(target.element);
+        const bool moved = !placed.isIdentity() && std::fabs(placed.determinant()) > 1.0e-12;
+        const QTransform change = moved ? placed * adjust * placed.inverted() : adjust;
+        target.element->transform = view.storedTransformFor(target.element, fromQTransform(start * change));
     }
 
     // Only where things sit has changed, so the path cache stays warm.
@@ -1140,7 +1161,7 @@ void FreeTransformTool::applyDistort(PhoenixView& view, const QPolygonF& box)
         // Straight runs cannot bend, so they are cut into short cubics first.
         fla::prepareForWarp(*target.shape, 20.0);
 
-        const QTransform toDocument = toQTransform(target.shape->transform);
+        const QTransform toDocument = toQTransform(target.shape->transform) * view.layerPlacementOf(target.shape);
         bool invertible = false;
         const QTransform toShape = toDocument.inverted(&invertible);
         if (!invertible)
@@ -1228,7 +1249,7 @@ bool FreeTransformTool::mouseRelease(PhoenixView& view, QMouseEvent* event, cons
     if (_grip == Grip::Pivot)
     {
         _pivot = snapPivot(view, documentPos);
-        storePivot(view);
+        movePivot(view);
         _grip = Grip::None;
         int index = -1;
         showCursorFor(view, gripAt(view, documentPos, index), index);
@@ -1244,10 +1265,26 @@ bool FreeTransformTool::mouseRelease(PhoenixView& view, QMouseEvent* event, cons
 
     if (_grip == Grip::Distort)
     {
-        const QPolygonF box = distortedBox(snapDragPoint(view, documentPos), event->modifiers());
-        applyDistort(view, box);
-        _box = box;
-        commitDistort(view);
+        // A press that went nowhere bends nothing.
+        const bool dragged = documentPos != _dragStart;
+        const QPolygonF box = dragged ? distortedBox(snapDragPoint(view, documentPos), event->modifiers()) : _boxAtDragStart;
+        if (dragged)
+        {
+            applyDistort(view, box);
+            _box = box;
+            commitDistort(view);
+        }
+        else
+        {
+            _box = _boxAtDragStart;
+            restoreDistortTargets();
+            clearDistortTargets();
+            _targets.clear();
+            _grip = Grip::None;
+            _gripIndex = -1;
+            view.clearCaches();
+            view.update();
+        }
         int index = -1;
         showCursorFor(view, gripAt(view, documentPos, index), index);
         return true;
@@ -1396,7 +1433,7 @@ bool FreeTransformTool::mouseDoubleClick(PhoenixView& view, QMouseEvent* event, 
         return false;
 
     _pivot = centerOf(_box);
-    storePivot(view);
+    movePivot(view);
     _grip = Grip::None;
     view.update();
     return true;

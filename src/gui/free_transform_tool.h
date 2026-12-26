@@ -235,6 +235,8 @@ private:
     /// Writes a moved pivot back to a single selected element, in its own
     /// space, so the file keeps it.
     void storePivot(PhoenixView& view);
+    /// The person moved the transformation point: storePivot, as a step to undo.
+    void movePivot(PhoenixView& view);
 
     /// The pivot drag snapped to the box's center or a handle within
     /// tolerance, else to the grid and neighbors.

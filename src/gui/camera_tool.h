@@ -13,6 +13,7 @@
 #include <vector>
 
 namespace fla {
+class Command;
 class CommandStack;
 class Frame;
 class Layer;
@@ -69,6 +70,10 @@ private:
     double _pace = 1.0;
 
     bool _dragging = false;
+    /// Whether the drag has gone anywhere: a click makes no key.
+    bool _moved = false;
+    /// The last command before the gesture.
+    const fla::Command* _lastBefore = nullptr;
     bool _madeKey = false;
     QPointF _grab;
     fla::camera::State _start;

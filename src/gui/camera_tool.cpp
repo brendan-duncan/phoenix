@@ -65,6 +65,8 @@ bool CameraTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPointF
     if (!document)
         return true;
     _madeKey = false;
+    _moved = false;
+    _lastBefore = _commands.topCommand();
     if (fla::Layer* layer = _scene3D ? _scene3D() : nullptr)
     {
         if (layer->isLocked())
@@ -128,6 +130,7 @@ bool CameraTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF&
     if (!document)
         return true;
     const QPointF delta = documentPos - _grab;
+    _moved = _moved || !delta.isNull();
     if (_in3D)
     {
         // By the stage's height, so that it feels the same on any stage.
@@ -195,7 +198,7 @@ bool CameraTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const QPoin
     if (event->button() != Qt::LeftButton || !_dragging)
         return false;
     mouseMove(view, event, documentPos);
-    finish(view, true);
+    finish(view, _moved);
     return true;
 }
 
@@ -233,8 +236,8 @@ void CameraTool::finish(PhoenixView& view, bool keep)
                 _frame->extraAttributes, _before, after, name)));
     }
     _commands.endMacro();
-    // A keyframe made for a gesture that was called off goes with it.
-    if (!keep && _madeKey && _commands.canUndo())
+    // A keyframe or camera made for a gesture that was called off goes with it.
+    if (!keep && _commands.topCommand() != _lastBefore && _commands.canUndo())
         _commands.discardLast();
     _commands.breakMergeChain();
     _frame = nullptr;

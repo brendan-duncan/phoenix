@@ -6,6 +6,8 @@
 #include "draw_placement.h"
 #include "phoenix_view.h"
 
+#include "../data/document.h"
+#include "../data/fla_document.h"
 #include "../data/frame.h"
 #include "../data/shape.h"
 #include "../data/solid_color.h"
@@ -326,7 +328,6 @@ void PenTool::beginResume(PhoenixView& view, const ResumePoint& point)
     _path = path;
     _resuming = true;
     _resumeShape = point.shape;
-    _resumeEdge = point.edge;
     _resumePathIndex = point.pathIndex;
     _active = true;
     _draggingHandle = false;
@@ -629,6 +630,34 @@ bool PenTool::keyPress(PhoenixView& view, QKeyEvent* event)
     return false;
 }
 
+fla::Edge* PenTool::resumedEdge(PhoenixView& view) const
+{
+    // The shape's edges are made anew whenever its style or outline changes,
+    // which can happen while the path waits, so the path is looked for.
+    const fla::Document* document = view.flaDocument() ? view.flaDocument()->document : nullptr;
+    if (!document || !_resumeShape || document->reachable().count(_resumeShape) == 0)
+        return nullptr;
+    const auto same = [](const fla::Point& a, const fla::Point& b) {
+        return std::abs(a.x - b.x) < 1e-6 && std::abs(a.y - b.y) < 1e-6;
+    };
+    for (fla::Edge* edge : _resumeShape->edges)
+    {
+        if (!edge || _resumePathIndex >= edge->paths.size() || !edge->paths[_resumePathIndex])
+            continue;
+        const fla::EditablePath path = fla::EditablePath::fromPath(*edge->paths[_resumePathIndex]);
+        bool found = path.closed == _resumeBefore.closed && path.anchors.size() == _resumeBefore.anchors.size();
+        for (size_t i = 0; found && i < path.anchors.size(); ++i)
+        {
+            const fla::Anchor& a = path.anchors[i];
+            const fla::Anchor& b = _resumeBefore.anchors[i];
+            found = same(a.position, b.position) && same(a.inHandle, b.inHandle) && same(a.outHandle, b.outHandle);
+        }
+        if (found)
+            return edge;
+    }
+    return nullptr;
+}
+
 void PenTool::finish(PhoenixView& view, bool close)
 {
     // One anchor is a click, not a path.
@@ -646,14 +675,14 @@ void PenTool::finish(PhoenixView& view, bool close)
         // own space, as one edit of that edge.
         bool invertible = false;
         const QTransform toShape = _resumeToDocument.inverted(&invertible);
-        if (invertible && _resumeEdge && _resumePathIndex < _resumeEdge->paths.size())
+        fla::Edge* edge = resumedEdge(view);
+        if (invertible && edge)
         {
             const fla::EditablePath after = mapped(_path, toShape);
             _commandStack.push(fla::CommandPtr(new fla::SetEdgeGeometryCommand(
-                _resumeEdge, _resumeBefore, after, "Pen", _resumePathIndex)));
+                edge, _resumeBefore, after, "Pen", _resumePathIndex)));
             _commandStack.breakMergeChain();
-            if (_resumeShape)
-                view.markShapeEdited(_resumeShape);
+            view.markShapeEdited(_resumeShape);
             view.clearCaches();
         }
         cancel(view);
@@ -698,7 +727,6 @@ void PenTool::cancel(PhoenixView& view)
     _overFirstAnchor = false;
     _resuming = false;
     _resumeShape = nullptr;
-    _resumeEdge = nullptr;
     _resumePathIndex = 0;
     _resumeBefore = fla::EditablePath();
     _hoverResume = ResumePoint();

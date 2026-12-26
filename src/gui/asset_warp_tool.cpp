@@ -36,7 +36,7 @@ int AssetWarpTool::pinAt(PhoenixView& view, const QPointF& documentPos) const
 {
     const std::vector<fla::WarpPin> pins = pinsOf();
     int best = -1;
-    double reach = 8.0 * view.pickTolerance();
+    double reach = 2.5 * view.pickTolerance();
     for (size_t i = 0; i < pins.size(); ++i)
     {
         const QPointF at = _toDocument.map(QPointF(pins[i].to.x, pins[i].to.y));
@@ -149,7 +149,11 @@ bool AssetWarpTool::mousePress(PhoenixView& view, QMouseEvent* event, const QPoi
         if (event->modifiers() & Qt::AltModifier)
         {
             std::vector<fla::WarpPin> pins = pinsOf();
+            // The bones to it go too.
+            const int id = pins[static_cast<size_t>(pin)].id;
             pins.erase(pins.begin() + pin);
+            for (fla::WarpPin& other : pins)
+                other.children.erase(std::remove(other.children.begin(), other.children.end(), id), other.children.end());
             apply(view, pins);
             commit(view, _before, "Remove Pin");
             _selected = -1;

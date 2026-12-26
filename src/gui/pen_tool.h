@@ -165,6 +165,8 @@ private:
     bool joinAt(PhoenixView& view, const ResumePoint& target);
 
     void beginResume(PhoenixView& view, const ResumePoint& point);
+    /// The edge the path being continued lies in now, or null when it went.
+    fla::Edge* resumedEdge(PhoenixView& view) const;
 
     ResumePoint _hoverResume;
 
@@ -173,7 +175,6 @@ private:
     /// document space.
     bool _resuming = false;
     fla::Shape* _resumeShape = nullptr;
-    fla::Edge* _resumeEdge = nullptr;
     size_t _resumePathIndex = 0;
     fla::EditablePath _resumeBefore;
     QTransform _resumeToDocument;

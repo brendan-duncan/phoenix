@@ -83,7 +83,7 @@ bool sameStyle(const fla::TextRun& a, const fla::TextRun& b)
     return a.face == b.face && a.size == b.size && a.alignment == b.alignment &&
         a.aliasText == b.aliasText && a.autoKern == b.autoKern &&
         a.letterSpacing == b.letterSpacing && a.lineHeight == b.lineHeight &&
-        a.bitmapSize == b.bitmapSize &&
+        a.bitmapSize == b.bitmapSize && a.extraAttributes == b.extraAttributes &&
         std::memcmp(a.fillColor, b.fillColor, sizeof(a.fillColor)) == 0;
 }
 
@@ -390,9 +390,14 @@ void TextTool::commit(PhoenixView& view)
             _text = text;
             measure();
             _text = nullptr;
-            text->parent = _frame;
+            // With the keyframe it creates on a plain frame of the span, as
+            // any drawing does.
+            _commandStack.beginMacro("Text");
+            fla::Frame* frame = view.keyframeForDrawing(_frame);
+            text->parent = frame;
             _commandStack.push(fla::CommandPtr(
-                new fla::AddElementCommand(_frame, text, "Text", &_selection)));
+                new fla::AddElementCommand(frame, text, "Text", &_selection)));
+            _commandStack.endMacro();
             _commandStack.breakMergeChain();
             _selection.select(text);
         }

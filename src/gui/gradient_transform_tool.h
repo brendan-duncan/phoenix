@@ -52,6 +52,8 @@ public:
     void deactivate(PhoenixView& view) override;
 
 private:
+    /// Ends the drag under way, if any, as one step.
+    bool finish(PhoenixView& view);
     enum class Handle
     {
         None,

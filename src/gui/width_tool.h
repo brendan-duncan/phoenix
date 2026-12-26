@@ -41,6 +41,8 @@ public:
     static double nearestAlong(const QPainterPath& path, const QPointF& point, double& distance);
 
 private:
+    /// Ends the drag under way, if any, as one step.
+    bool finish(PhoenixView& view);
     void refresh(PhoenixView& view);
 
     fla::CommandStack& _commands;

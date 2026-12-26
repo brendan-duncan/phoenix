@@ -319,6 +319,11 @@ bool GradientTransformTool::mouseRelease(PhoenixView& view, QMouseEvent* event, 
 {
     (void)event;
     (void)documentPos;
+    return finish(view);
+}
+
+bool GradientTransformTool::finish(PhoenixView& view)
+{
     if (_dragging == Handle::None)
         return false;
     _dragging = Handle::None;
@@ -444,9 +449,8 @@ void GradientTransformTool::paintOverlay(PhoenixView& view, QPainter& painter, d
 
 void GradientTransformTool::deactivate(PhoenixView& view)
 {
-    if (_dragging != Handle::None)
-        view.endInteraction();
-    _dragging = Handle::None;
+    // A drag cut short keeps what it did, as a step to undo.
+    finish(view);
     _shape = nullptr;
     _fillIndex = -1;
     view.update();

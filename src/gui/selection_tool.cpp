@@ -443,6 +443,17 @@ fla::behaviors::Applied* pathAnimator(std::vector<fla::behaviors::Applied>& list
     return nullptr;
 }
 
+/// A distance on the stage as it is in the space of \a element's layer, which
+/// a parent layer or the camera may have turned or scaled.
+QPointF inLayerOf(PhoenixView& view, const fla::Element* element, const QPointF& distance)
+{
+    const QTransform placed = view.layerPlacementOf(element);
+    if (placed.type() <= QTransform::TxTranslate || std::fabs(placed.determinant()) < 1e-12)
+        return distance;
+    const QTransform turn(placed.m11(), placed.m12(), placed.m21(), placed.m22(), 0.0, 0.0);
+    return turn.inverted().map(distance);
+}
+
 /// Taps of an arrow key on Text on a Path fold into one undo step.
 constexpr int kNudgeAlongPath = 7341;
 
@@ -486,8 +497,9 @@ void SelectionTool::nudge(PhoenixView& view, double dx, double dy)
         }
 
         fla::Transform after = element->transform;
-        after.tx += dx;
-        after.ty += dy;
+        const QPointF moved = inLayerOf(view, element, QPointF(dx, dy));
+        after.tx += moved.x();
+        after.ty += moved.y();
 
         commands.push_back(view.transformCommand(element, element->transform, after, "Move"));
 
@@ -524,6 +536,16 @@ void SelectionTool::cancelMove(PhoenixView& view)
         if (target.element && target.alongPath)
             target.element->extraAttributes = target.startAttributes;
     }
+    // Copies an Alt-drag made go with it, and what they were made of is
+    // selected again.
+    if (_duplicated && _commandStack.topCommand() == _duplicate && _commandStack.discardLast())
+    {
+        view.clearCaches();
+        _selection.select(_originals);
+    }
+    _duplicated = false;
+    _duplicate = nullptr;
+    _originals.clear();
     _targets.clear();
     _moveActive = false;
     _moveDragging = false;
@@ -667,6 +689,11 @@ void SelectionTool::duplicateTargets(PhoenixView& view)
     _commandStack.endMacro();
     _commandStack.breakMergeChain();
 
+    _duplicate = _commandStack.topCommand();
+    _originals.clear();
+    for (const Target& target : _targets)
+        _originals.push_back(target.element);
+
     std::vector<fla::DOMElement*> picked;
     for (const Target& copy : copies)
         picked.push_back(copy.element);
@@ -737,8 +764,9 @@ void SelectionTool::updateMove(PhoenixView& view, const QPointF& documentPos, Qt
         // Measured from the starting transform every time, so a long drag does
         // not accumulate rounding error.
         target.element->transform = target.startTransform;
-        target.element->transform.tx += delta.x();
-        target.element->transform.ty += delta.y();
+        const QPointF moved = inLayerOf(view, target.element, delta);
+        target.element->transform.tx += moved.x();
+        target.element->transform.ty += moved.y();
     }
 
     // Only positions changed, so the path cache stays warm.
@@ -789,6 +817,9 @@ void SelectionTool::commitMove(PhoenixView& view)
         if (needsMacro)
             _commandStack.endMacro();
 
+        // Copying and moving the copy were one drag: one step to undo.
+        if (_duplicated)
+            _commandStack.joinLast(_duplicate);
         _commandStack.breakMergeChain();
         // On a motion tween the command replaces the drag preview with a
         // property key. Re-evaluate that key before the next paint or hit test.
@@ -798,6 +829,8 @@ void SelectionTool::commitMove(PhoenixView& view)
     _moveActive = false;
     _moveDragging = false;
     _duplicated = false;
+    _duplicate = nullptr;
+    _originals.clear();
     _targets.clear();
     view.update();
 }

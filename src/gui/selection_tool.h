@@ -13,6 +13,8 @@
 #include <vector>
 
 namespace fla {
+class Command;
+class DOMElement;
 class CommandStack;
 class Element;
 class Selection;
@@ -126,6 +128,10 @@ private:
 
     /// Whether this drag has already swapped the originals for copies.
     bool _duplicated = false;
+    /// The step that made an Alt-drag's copies (only compared, never
+    /// followed), and what they are copies of.
+    const fla::Command* _duplicate = nullptr;
+    std::vector<fla::DOMElement*> _originals;
 
     bool _marqueeActive = false;
     QPointF _marqueeStart;

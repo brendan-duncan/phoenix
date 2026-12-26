@@ -201,9 +201,14 @@ bool WidthTool::mouseMove(PhoenixView& view, QMouseEvent* event, const QPointF& 
 
 bool WidthTool::mouseRelease(PhoenixView& view, QMouseEvent* event, const QPointF& documentPos)
 {
-    fla::StrokeStyle* const style = stroke();
     (void)event;
     (void)documentPos;
+    return finish(view);
+}
+
+bool WidthTool::finish(PhoenixView& view)
+{
+    fla::StrokeStyle* const style = stroke();
     if (!_dragging)
         return false;
     _dragging = false;
@@ -274,7 +279,8 @@ void WidthTool::paintOverlay(PhoenixView& view, QPainter& painter, double scale)
 
 void WidthTool::deactivate(PhoenixView& view)
 {
-    _dragging = false;
+    // A drag cut short keeps what it did, as a step to undo.
+    finish(view);
     _shape = nullptr;
     _haveStroke = false;
     _selected = -1;

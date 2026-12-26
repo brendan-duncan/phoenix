@@ -609,10 +609,13 @@ void SubselectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double
         return;
 
     painter.save();
-    painter.setTransform(shapeToDocument(view), true);
+    const QTransform toDocument = shapeToDocument(view);
+    painter.setTransform(toDocument, true);
 
-    const double anchorSize = 3.0 * scale;
-    const double handleSize = 2.5 * scale;
+    // The same size on screen however large the shape is made.
+    const double pixel = scale / std::max(std::sqrt(std::fabs(toDocument.determinant())), 1.0e-9);
+    const double anchorSize = 3.0 * pixel;
+    const double handleSize = 2.5 * pixel;
 
     for (const fla::Edge* edge : shape->edges)
     {
@@ -631,7 +634,7 @@ void SubselectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double
                 const fla::Anchor& anchor = path.anchors[i];
                 const QPointF position = toQPointF(anchor.position);
 
-                painter.setPen(QPen(QColor(120, 200, 255), 1.0 * scale));
+                painter.setPen(QPen(QColor(120, 200, 255), 1.0 * pixel));
                 if (anchor.hasInCurve())
                 {
                     painter.drawLine(position, toQPointF(anchor.inHandle));
@@ -649,7 +652,7 @@ void SubselectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double
                 // selected. Smooth and corner anchors look the same.
                 const bool picked = isSelected(AnchorRef{const_cast<fla::Edge*>(edge), pathIndex, i});
 
-                painter.setPen(QPen(QColor(0, 0, 0), 1.0 * scale));
+                painter.setPen(QPen(QColor(0, 0, 0), 1.0 * pixel));
                 painter.setBrush(picked ? QColor(0, 0, 0) : QColor(255, 255, 255));
                 painter.drawRect(QRectF(position.x() - anchorSize, position.y() - anchorSize,
                     anchorSize * 2.0, anchorSize * 2.0));
@@ -662,7 +665,7 @@ void SubselectionTool::paintOverlay(PhoenixView& view, QPainter& painter, double
     if (_grip == Grip::Marquee && _dragMoved)
     {
         painter.setBrush(QColor(0, 120, 255, 30));
-        painter.setPen(QPen(QColor(0, 120, 255), 1.0 * scale, Qt::DashLine));
+        painter.setPen(QPen(QColor(0, 120, 255), 1.0 * pixel, Qt::DashLine));
         painter.drawRect(QRectF(_marqueeStart, _marqueeEnd).normalized());
     }
 }
