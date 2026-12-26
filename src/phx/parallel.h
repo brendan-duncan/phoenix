@@ -1,38 +1,22 @@
 #pragma once
 
-#include <algorithm>
-#include <atomic>
+#include "../util/parallel.h"
+
 #include <cstddef>
-#include <thread>
-#include <vector>
 
 namespace phx {
 
-/// Runs \a work(i) for every i below \a count on a few threads, each taking
-/// the next index as it finishes one, and returns when all are done. Small
-/// jobs run on the calling thread.
+/// Runs \a work(i) for every i below \a count on Phoenix's kept threads, and
+/// returns when all are done. Never on threads of its own: in a browser those
+/// come from a few the page made, and waiting for one more than there are
+/// would wait forever.
 template <typename Work>
 void parallelFor(size_t count, Work work)
 {
-    const size_t threads = std::min<size_t>(count, std::max(1u, std::min(std::thread::hardware_concurrency(), 8u)));
-    if (threads <= 1)
-    {
-        for (size_t i = 0; i < count; ++i)
+    fla::parallelFor(count, 1, [&work](size_t from, size_t to) {
+        for (size_t i = from; i < to; ++i)
             work(i);
-        return;
-    }
-    std::atomic<size_t> next{0};
-    const auto run = [&]() {
-        for (size_t i = next++; i < count; i = next++)
-            work(i);
-    };
-    std::vector<std::thread> pool;
-    pool.reserve(threads - 1);
-    for (size_t t = 1; t < threads; ++t)
-        pool.emplace_back(run);
-    run();
-    for (std::thread& thread : pool)
-        thread.join();
+    });
 }
 
 } // namespace phx

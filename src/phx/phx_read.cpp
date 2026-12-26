@@ -48,13 +48,11 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <future>
 #include <map>
 #include <memory>
 #include <new>
 #include <set>
 #include <stdexcept>
-#include <thread>
 #include <cstdint>
 
 namespace phx {
@@ -1295,7 +1293,7 @@ fla::FLADocument* load(const std::string& path, std::string& error, std::string&
 {
     // A damaged or hostile file must never take Phoenix down: anything
     // thrown while reading (a size too big to allocate, a worker's failure
-    // rethrown by future.get()) ends the read with an error instead.
+    // rethrown here) ends the read with an error instead.
     try
     {
         return loadUnguarded(path, error, warning, readOnly);
@@ -1580,20 +1578,10 @@ fla::FLADocument* loadUnguarded(const std::string& path, std::string& error, std
                 results[i].symbol = readSymbol(Reader(content), list, results[i].context);
             }
         };
-        const size_t threads = std::max<size_t>(1, std::min<size_t>(std::thread::hardware_concurrency(), 8));
-        if (symbolChunks.size() < 8 || threads == 1)
-        {
+        if (symbolChunks.size() < 8)
             readRange(0, symbolChunks.size());
-        }
         else
-        {
-            std::vector<std::future<void>> work;
-            const size_t per = (symbolChunks.size() + threads - 1) / threads;
-            for (size_t first = 0; first < symbolChunks.size(); first += per)
-                work.push_back(std::async(std::launch::async, readRange, first, std::min(first + per, symbolChunks.size())));
-            for (std::future<void>& done : work)
-                done.get();
-        }
+            fla::parallelFor(symbolChunks.size(), 1, readRange);
 
         // In the library's order, then any the order does not name.
         std::map<std::string, fla::Symbol*> byName;

@@ -10,6 +10,7 @@ What changed in each release of Phoenix, newest first.
 - Two [sample 3D scenes](https://phoenixanimate.com/painted-3d.html#painted-3d-samples) to open: a village fly-through with people and 2D animation in it, and a small lighthouse to paint yourself, with a [step-by-step tutorial](https://phoenixanimate.com/tutorial-painted-lighthouse.html)
 - Drawing, painting, erasing, typing, pasting and dropping art on a layer moved by a peg, a parent layer or the camera puts it under the pointer. Snapping, selecting with a marquee and the highlight on selected fills follow the layer too, and so do [your own script tools](https://phoenixanimate.com/scripting.html#tools)
 - In Test Movie, a video in a button plays while the pointer is over it
+- Larger Phoenix documents (.phx) open in the web editor, where they could freeze the page
 
 ## 0.35.0
 
