@@ -4151,11 +4151,189 @@ void PropertiesPanel::addScene3DSections(QVBoxLayout* layout, fla::Layer* layer,
         emit documentEdited();
     });
     scene->addLong(1, "Models", look);
+    addStrokes3DSections(layout, layer, frame);
     auto* paint = new QPushButton("Paint...", this);
     paint->setObjectName("paint3DButton");
     paint->setToolTip("Turn the model and paint brush strokes on it");
     connect(paint, &QPushButton::clicked, this, &PropertiesPanel::paint3DRequested);
     scene->addWide(2, paint);
+}
+
+/// How the paint of a scene looks and moves by itself, and its lines.
+void PropertiesPanel::addStrokes3DSections(QVBoxLayout* layout, fla::Layer* layer, fla::Frame* frame)
+{
+    using fla::scene3d::Attributes;
+    using fla::scene3d::LineStyle;
+    using fla::scene3d::StrokeLook;
+    using fla::scene3d::StrokeMotion;
+    const auto redrawn = [this] {
+        if (_links.view)
+            _links.view->clearCaches();
+        emit documentEdited();
+    };
+    const auto changeLayer = [=, this](const std::function<void(Attributes&)>& change, const char* name) {
+        Attributes after = layer->extraAttributes;
+        change(after);
+        if (after == layer->extraAttributes)
+            return;
+        push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, layer->extraAttributes, after, name));
+        redrawn();
+        refresh();
+    };
+    auto before = std::make_shared<Attributes>();
+    PropertySection* strokes = addSection(layout, "3D Strokes");
+    const bool holds = fla::scene3d::strokesKeyed(*frame);
+    const StrokeLook shown = holds ? fla::scene3d::strokeLookOf(*frame) : fla::scene3d::strokeLookAt(*layer, frame->index);
+    const auto keep = [=, this](const StrokeLook& look) {
+        if (_links.editContext)
+            fla::scene3d::keyStrokes(_links.editContext->commandStack(), *layer, frame->index, look);
+        redrawn();
+    };
+    const auto field = [&](const char* name, double value, double minimum, double maximum, const QString& suffix, const QString& tip,
+                           std::function<void(StrokeLook&, double)> set) {
+        HotText* hot = makeHotText(minimum, maximum, 0, suffix);
+        hot->setObjectName(name);
+        hot->setToolTip(tip);
+        hot->setValue(value);
+        bindLive(hot,
+            [=]() { *before = frame->extraAttributes; },
+            [=](double to) {
+                StrokeLook look = fla::scene3d::strokesKeyed(*frame) ? fla::scene3d::strokeLookOf(*frame) : shown;
+                set(look, to);
+                fla::scene3d::setStrokeLook(frame->extraAttributes, look);
+                redrawn();
+            },
+            [=]() {
+                const StrokeLook look = fla::scene3d::strokeLookOf(*frame);
+                const bool changed = frame->extraAttributes != *before;
+                frame->extraAttributes = *before;
+                if (changed)
+                    keep(look);
+            });
+        return hot;
+    };
+    const QString degrees = QString::fromUtf8("\u00b0");
+    strokes->addField(0, 0, "Thickness", field("strokes3DThickness", shown.thickness * 100.0, 0.0, 2000.0, "%",
+        "How thick the strokes are, of what they were painted. Kept on the keyframe", [](StrokeLook& s, double v) { s.thickness = v / 100.0; }));
+    strokes->addField(0, 1, "Wobble", field("strokes3DWobble", shown.wobble * 100.0, 0.0, 1000.0, "%",
+        "How far the strokes stray from where they were painted. Kept on the keyframe", [](StrokeLook& s, double v) { s.wobble = v / 100.0; }));
+    strokes->addField(1, 0, "Drawn", field("strokes3DDrawn", shown.drawn * 100.0, 0.0, 100.0, "%",
+        "How much of the painting is there: from 0% on one keyframe to 100% on the next it paints itself", [](StrokeLook& s, double v) { s.drawn = v / 100.0; }));
+    const StrokeMotion motion = fla::scene3d::strokeMotionOf(*layer);
+    HotText* boil = makeHotText(0, 1000, 0);
+    boil->setObjectName("strokes3DBoil");
+    boil->setToolTip("Wobbling strokes stray another way every so many frames; 0 keeps them still");
+    boil->setValue(motion.boil);
+    bindLive(boil,
+        [=]() { *before = layer->extraAttributes; },
+        [=](double to) {
+            StrokeMotion now = fla::scene3d::strokeMotionOf(*layer);
+            now.boil = static_cast<int>(to);
+            fla::scene3d::setStrokeMotion(layer->extraAttributes, now);
+            redrawn();
+        },
+        [=, this]() {
+            const Attributes after = layer->extraAttributes;
+            layer->extraAttributes = *before;
+            push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, *before, after, "3D Boil"));
+        });
+    strokes->addField(1, 1, "Boil every", boil);
+    strokes->addField(2, 0, "Light turn", field("strokes3DLightTurn", shown.turn, -36000.0, 36000.0, degrees,
+        "Where the light comes from, for strokes that show only in shadow or in light. Kept on the keyframe", [](StrokeLook& s, double v) { s.turn = v; }));
+    strokes->addField(2, 1, "Rise", field("strokes3DLightRise", shown.rise, -90.0, 90.0, degrees,
+        "How high the light is", [](StrokeLook& s, double v) { s.rise = v; }));
+    auto* together = new QCheckBox("Draw all at once", this);
+    together->setObjectName("strokes3DTogether");
+    together->setToolTip("Strokes that paint themselves are all drawn at the same time, and not one after another");
+    together->setChecked(motion.together);
+    connect(together, &QCheckBox::clicked, this, [=](bool on) {
+        changeLayer([&](Attributes& held) {
+            StrokeMotion now = fla::scene3d::strokeMotionOf(*layer);
+            now.together = on;
+            fla::scene3d::setStrokeMotion(held, now);
+        }, "Draw 3D Strokes at Once");
+    });
+    strokes->addWide(3, together);
+    auto* moves = new QCheckBox("Go over to the next keyframe", this);
+    moves->setObjectName("strokes3DMoves");
+    moves->setToolTip("The strokes change bit by bit up to the next keyframe that has other settings, or stay as they are until then");
+    moves->setChecked(shown.moves);
+    connect(moves, &QCheckBox::clicked, this, [=](bool on) {
+        StrokeLook look = fla::scene3d::strokesKeyed(*frame) ? fla::scene3d::strokeLookOf(*frame) : shown;
+        look.moves = on;
+        keep(look);
+    });
+    strokes->addWide(4, moves);
+
+    PropertySection* lines = addSection(layout, "3D Lines");
+    const LineStyle style = fla::scene3d::lineStyleOf(*layer);
+    const auto changeLines = [=](const std::function<void(LineStyle&)>& set) {
+        changeLayer([&](Attributes& held) {
+            LineStyle now = fla::scene3d::lineStyleOf(*layer);
+            set(now);
+            fla::scene3d::setLineStyle(held, now);
+        }, "3D Lines");
+    };
+    auto* outlines = new QCheckBox("Outlines", this);
+    outlines->setObjectName("lines3DOutlines");
+    outlines->setToolTip("Draw a line round each of the scene's objects, as the camera sees them");
+    outlines->setChecked(style.outlines);
+    connect(outlines, &QCheckBox::clicked, this, [=](bool on) { changeLines([&](LineStyle& s) { s.outlines = on; }); });
+    lines->addField(0, 0, "", outlines);
+    auto* creases = new QCheckBox("Creases", this);
+    creases->setObjectName("lines3DCreases");
+    creases->setToolTip("Draw a line along the models' corners, where their surfaces meet at an angle");
+    creases->setChecked(style.creases);
+    connect(creases, &QCheckBox::clicked, this, [=](bool on) { changeLines([&](LineStyle& s) { s.creases = on; }); });
+    lines->addField(0, 1, "", creases);
+    const uint8_t ink[4] = {static_cast<uint8_t>(style.color.r * 255.0f + 0.5f), static_cast<uint8_t>(style.color.g * 255.0f + 0.5f),
+        static_cast<uint8_t>(style.color.b * 255.0f + 0.5f), 255};
+    QToolButton* swatch = makeSwatch(ink, "The color of the lines");
+    connect(swatch, &QToolButton::clicked, this, [=, this]() {
+        SwatchPopup::getColor(swatch, document(), QColor(ink[0], ink[1], ink[2]), "Line Color", false,
+            [=](const QColor& chosen) { changeLines([&](LineStyle& s) { s.color = {chosen.redF(), chosen.greenF(), chosen.blueF()}; }); });
+    });
+    lines->addField(1, 0, "Color", swatch);
+    HotText* width = makeHotText(0.1, 500.0, 1);
+    width->setObjectName("lines3DWidth");
+    width->setToolTip("How thick the lines are, in the stage's pixels");
+    width->setValue(style.width);
+    bindLive(width,
+        [=]() { *before = layer->extraAttributes; },
+        [=](double to) {
+            LineStyle now = fla::scene3d::lineStyleOf(*layer);
+            now.width = to;
+            fla::scene3d::setLineStyle(layer->extraAttributes, now);
+            redrawn();
+        },
+        [=, this]() {
+            const Attributes after = layer->extraAttributes;
+            layer->extraAttributes = *before;
+            push(std::make_unique<fla::SetPropertyCommand<Attributes>>(layer->extraAttributes, *before, after, "3D Lines"));
+        });
+    lines->addField(1, 1, "Width", width);
+    auto* brush = new QComboBox(this);
+    brush->setObjectName("lines3DBrush");
+    brush->setToolTip("What the lines are drawn with: a plain pen, or a brush of Phoenix's or of this document's");
+    brush->addItem("Plain pen", QString());
+    for (const fla::BrushLibraryEntry& entry : fla::phoenixBrushes())
+        brush->addItem(QString::fromStdString(entry.definition.name), QString::fromStdString(entry.definition.guid()));
+    if (const auto library = document() ? fla::paintBrushesOf(*document()) : nullptr)
+        for (const fla::PaintBrushDefinition& definition : library->definitions)
+            if (brush->findData(QString::fromStdString(definition.guid())) < 0)
+                brush->addItem(QString::fromStdString(definition.name), QString::fromStdString(definition.guid()));
+    int at = brush->findData(QString::fromStdString(style.brush));
+    if (at < 0)
+    {
+        at = brush->count();
+        brush->addItem("A brush that is not here", QString::fromStdString(style.brush));
+    }
+    brush->setCurrentIndex(at);
+    connect(brush, &QComboBox::activated, this, [=](int index) {
+        const std::string guid = brush->itemData(index).toString().toStdString();
+        changeLines([&](LineStyle& s) { s.brush = guid; });
+    });
+    lines->addLong(2, "Brush", brush);
 }
 
 void PropertiesPanel::addPin3DSection(QVBoxLayout* layout, fla::Layer* layer, int frame)
@@ -4317,6 +4495,21 @@ void PropertiesPanel::addModels3DSection(QVBoxLayout* layout, fla::Layer* layer)
     visible->setChecked(shown.shown);
     connect(visible, &QCheckBox::clicked, this, [=](bool on) { choose("Show 3D Model", [on](Placement& p) { p.shown = on; }); });
     section->addField(4, 1, "", visible);
+    if (fla::scene3d::lineStyleOf(*layer).any())
+    {
+        auto* lined = new QCheckBox("Lines", this);
+        lined->setObjectName("model3DLines");
+        lined->setToolTip("Draw the scene's lines along the edges of this model");
+        lined->setChecked(fla::scene3d::modelLined(*layer, item));
+        connect(lined, &QCheckBox::clicked, this, [=](bool on) {
+            step([&](fla::CommandStack& stack) {
+                fla::scene3d::Attributes after = layer->extraAttributes;
+                fla::scene3d::setModelLined(after, item, on);
+                stack.push(fla::CommandPtr(new fla::SetPropertyCommand<fla::scene3d::Attributes>(layer->extraAttributes, layer->extraAttributes, after, "3D Model Lines")));
+            });
+        });
+        section->addField(6, 1, "", lined);
+    }
     HotText* wide = field(shown.stretch.x * 100.0, 0.001, 1e7, 1, "%", [](Placement& p, double v) { p.stretch.x = v / 100.0; });
     HotText* tall = field(shown.stretch.y * 100.0, 0.001, 1e7, 1, "%", [](Placement& p, double v) { p.stretch.y = v / 100.0; });
     HotText* deep = field(shown.stretch.z * 100.0, 0.001, 1e7, 1, "%", [](Placement& p, double v) { p.stretch.z = v / 100.0; });

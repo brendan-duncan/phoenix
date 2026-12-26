@@ -144,6 +144,24 @@ QImage draw(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const paint
         [](void* kept) { delete static_cast<painted3d::Picture*>(kept); }, held);
 }
 
+int Shown::width() const
+{
+#ifdef PHOENIX_GPU
+    if (card)
+        return card->width;
+#endif
+    return image.width();
+}
+
+int Shown::height() const
+{
+#ifdef PHOENIX_GPU
+    if (card)
+        return card->height;
+#endif
+    return image.height();
+}
+
 bool onCard(const QPainter& painter, fla::scene3d::Scene& scene)
 {
 #ifdef PHOENIX_GPU
@@ -177,6 +195,31 @@ Shown show(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painte
     Q_UNUSED(card);
 #endif
     return {draw(scene, pose, camera, air, options), nullptr};
+}
+
+Lines linesOf(const fla::Document& document, fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera,
+    const fla::scene3d::LineStyle& style, const painted3d::RenderSettings& settings)
+{
+    if (!style.any())
+        return {};
+    scene.model->pose(pose);
+    Lines lines;
+    for (const fla::PaintBrushArt::Piece& piece : fla::scene3d::drawLines(document, scene, camera, style, settings))
+    {
+        QPainterPath path;
+        path.setFillRule(piece.evenOdd ? Qt::OddEvenFill : Qt::WindingFill);
+        for (const auto& ring : piece.rings)
+        {
+            QPolygonF outline;
+            outline.reserve(static_cast<qsizetype>(ring.size()));
+            for (const fla::PaintBrushArt::Point& p : ring)
+                outline << QPointF(p.x, p.y);
+            path.addPolygon(outline);
+            path.closeSubpath();
+        }
+        lines.emplace_back(path, QColor(piece.color[0], piece.color[1], piece.color[2], piece.color[3]));
+    }
+    return lines;
 }
 
 void put(QPainter& painter, const QRectF& rect, const Shown& shown)

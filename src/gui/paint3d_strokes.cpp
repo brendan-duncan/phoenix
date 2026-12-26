@@ -5,11 +5,15 @@
 
 #include "scene3d_picture.h"
 
+#include "../paint3d/fill.h"
+
 #include <QPainter>
 #include <QPainterPath>
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <map>
 
 using namespace painted3d;
 
@@ -36,7 +40,8 @@ const std::vector<Paint3DCanvas::Chosen>& Paint3DCanvas::chosen()
     // An undo may have taken some away.
     std::erase_if(_chosen, [&](const Chosen& one) {
         return !_scene || one.stroke >= _scene->painting.strokes().size() || _scene->painting.strokes()[one.stroke].hidden
-            || one.part >= _scene->model->parts.size();
+            || one.part >= _scene->model->parts.size()
+            || (_scene->painting.strokes()[one.stroke].drawing != 0 && _scene->painting.strokes()[one.stroke].drawing != _air.drawing);
     });
     return _chosen;
 }
@@ -53,7 +58,7 @@ void Paint3DCanvas::pickStroke(const QPointF& at, Qt::KeyboardModifiers held)
     _adding = held & Qt::ShiftModifier;
     const QPointF p = at * devicePixelRatioF();
     uint32_t part = 0;
-    const int found = strokeAt(*_scene->model, _scene->painting.strokes(), view(), p.x(), p.y(), &part);
+    const int found = strokeAt(*_scene->model, _scene->painting.strokes(), view(), p.x(), p.y(), &part, _air);
     if (found < 0 || isLocked(_scene->model->itemOf(part)))
     {
         _drag = Drag::Frame;
@@ -187,7 +192,7 @@ void Paint3DCanvas::frameStrokes(const QPointF& at, bool add)
     };
     for (size_t i = 0; i < strokes.size(); ++i)
     {
-        if (strokes[i].hidden || isLocked(model.itemOf(strokes[i].part)))
+        if (strokes[i].hidden || (strokes[i].drawing != 0 && strokes[i].drawing != _air.drawing) || isLocked(model.itemOf(strokes[i].part)))
             continue;
         look(i, strokes[i].part);
         for (const uint32_t copy : model.copies(strokes[i].part))
@@ -221,6 +226,45 @@ void Paint3DCanvas::thickenChosen(double by)
         }
     }
     replaceStrokes(std::move(with), "Resize 3D Strokes");
+}
+
+void Paint3DCanvas::lightChosen(SurfaceStroke::Light light)
+{
+    std::vector<std::pair<size_t, SurfaceStroke>> with;
+    for (const Chosen& one : chosen())
+    {
+        with.emplace_back(one.stroke, _scene->painting.strokes()[one.stroke]);
+        with.back().second.light = light;
+    }
+    replaceStrokes(std::move(with), "Light of 3D Strokes");
+}
+
+size_t Paint3DCanvas::fillLikeChosen()
+{
+    // Those on each object, the paint of a copy being on what it is one of.
+    std::map<uint32_t, std::vector<SurfaceStroke>> examples;
+    for (const Chosen& one : chosen())
+    {
+        const SurfaceStroke& stroke = _scene->painting.strokes()[one.stroke];
+        examples[stroke.part].push_back(stroke);
+    }
+    std::vector<SurfaceStroke> made;
+    for (const auto& [part, like] : examples)
+    {
+        FillOptions options;
+        options.seed = _chance();
+        options.modelColor = brush.modelColor;
+        std::vector<SurfaceStroke> more = filledLike(*_scene->model, like, part, options);
+        std::move(more.begin(), more.end(), std::back_inserter(made));
+    }
+    const size_t many = made.size();
+    if (many == 0)
+        return 0;
+    _scene->changed(_scene->painting.add(std::move(made)));
+    if (painted)
+        painted("Fill with 3D Strokes");
+    tell();
+    return many;
 }
 
 void Paint3DCanvas::eraseChosen()

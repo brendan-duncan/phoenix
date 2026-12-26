@@ -2057,3 +2057,106 @@ TEST(scene3d_locks_go_with_their_model)
     made.stack.undo();
     CHECK(scene3d::modelLocked(*made.layer, 1));
 }
+
+TEST(scene3d_stroke_looks_are_keyframed)
+{
+    Made made;
+    scene3d::StrokeLook look;
+    CHECK(scene3d::strokeLookAt(*made.layer, 5.0) == look);
+    look.drawn = 0.0;
+    look.thickness = 2.0;
+    scene3d::keyStrokes(made.stack, *made.layer, 0, look);
+    look.drawn = 1.0;
+    look.thickness = 1.0;
+    scene3d::keyStrokes(made.stack, *made.layer, 10, look);
+    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 5.0).drawn, 0.5, 1e-9);
+    CHECK_NEAR(scene3d::settingsAt(*made.layer, 5.0).thickness, 1.5, 1e-9);
+    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 20.0).drawn, 1.0, 1e-9);
+    // The camera's keyframe between leaves it going.
+    scene3d::Shot shot;
+    shot.distance = 7.0;
+    scene3d::key(made.stack, *made.layer, 5, shot);
+    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 5.0).drawn, 0.5, 1e-9);
+    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 7.0).drawn, 0.7, 1e-6);
+    // Or it stays until the next.
+    look = scene3d::strokeLookAt(*made.layer, 0.0);
+    look.moves = false;
+    scene3d::keyStrokes(made.stack, *made.layer, 0, look);
+    CHECK_NEAR(scene3d::strokeLookAt(*made.layer, 3.0).drawn, 0.0, 1e-9);
+    made.stack.undo();
+    made.stack.undo();
+    made.stack.undo();
+    made.stack.undo();
+    CHECK(scene3d::strokeLookAt(*made.layer, 5.0) == scene3d::StrokeLook());
+    CHECK(made.layer->frames.size() == 1u);
+}
+
+TEST(scene3d_strokes_boil_every_few_frames)
+{
+    Made made;
+    scene3d::StrokeLook look;
+    look.wobble = 0.5;
+    scene3d::keyStrokes(made.stack, *made.layer, 0, look);
+    CHECK(scene3d::settingsAt(*made.layer, 1.0) == scene3d::settingsAt(*made.layer, 9.0));
+    scene3d::StrokeMotion motion;
+    motion.boil = 3;
+    motion.together = true;
+    scene3d::setStrokeMotion(made.layer->extraAttributes, motion);
+    CHECK(scene3d::settingsAt(*made.layer, 0.0) == scene3d::settingsAt(*made.layer, 2.0));
+    CHECK(!(scene3d::settingsAt(*made.layer, 2.0) == scene3d::settingsAt(*made.layer, 3.0)));
+    CHECK_NEAR(scene3d::settingsAt(*made.layer, 0.0).each, 1.0, 1e-9);
+}
+
+TEST(scene3d_drawings_show_in_turn)
+{
+    Made made;
+    made.paint(90.0);
+    CHECK(scene3d::drawingAt(*made.layer, 0.0) == 0u);
+    const int first = scene3d::freshDrawing(*made.layer, made.scene->painting.strokes());
+    CHECK(first == 1);
+    scene3d::keyDrawing(made.stack, *made.layer, 4, first, "New 3D Drawing");
+    const int second = scene3d::freshDrawing(*made.layer, made.scene->painting.strokes());
+    CHECK(second == 2);
+    scene3d::keyDrawing(made.stack, *made.layer, 8, second, "New 3D Drawing");
+    scene3d::keyDrawing(made.stack, *made.layer, 12, 0, "No 3D Drawing");
+    CHECK(scene3d::drawingAt(*made.layer, 3.0) == 0u);
+    CHECK(scene3d::drawingAt(*made.layer, 7.0) == 1u);
+    CHECK(scene3d::drawingAt(*made.layer, 8.0) == 2u);
+    CHECK(scene3d::drawingAt(*made.layer, 15.0) == 0u);
+    CHECK(scene3d::drawingBefore(*made.layer, 9.0) == 1u);
+    CHECK(scene3d::drawingAfter(*made.layer, 5.0) == 2u);
+    CHECK(scene3d::drawingAfter(*made.layer, 9.0) == 0u);
+    CHECK(scene3d::settingsAt(*made.layer, 9.0).drawing == 2u);
+    // An ordinary keyframe put in between begins none.
+    CHECK(fla::timeline::insertKeyframe(*made.layer, 6, false) != nullptr);
+    CHECK(scene3d::drawingAt(*made.layer, 7.0) == 1u);
+}
+
+TEST(scene3d_line_styles_are_kept)
+{
+    Made made;
+    CHECK(!scene3d::lineStyleOf(*made.layer).any());
+    scene3d::LineStyle style;
+    style.outlines = true;
+    style.width = 4.5;
+    style.color = {1.0f, 0.0f, 0.2f};
+    style.brush = "C46C6478-314C-4182-8CDA-194E518FF857";
+    scene3d::setLineStyle(made.layer->extraAttributes, style);
+    CHECK(scene3d::lineStyleOf(*made.layer) == style);
+    const scene3d::Shot shot = scene3d::shotAt(*made.layer, 0);
+    const Camera view = shot.camera(320, 180);
+    const size_t brushed = scene3d::drawLines(*made.document, *made.scene, view, style, {}).size();
+    CHECK(brushed > 0);
+    style.brush.clear();
+    const std::vector<fla::PaintBrushArt::Piece> penned = scene3d::drawLines(*made.document, *made.scene, view, style, {});
+    CHECK(!penned.empty() && penned.front().color[0] == 255 && !penned.front().rings.empty());
+    // A model may have none.
+    for (size_t i = 0; i < made.scene->model->items.size(); ++i)
+        scene3d::setModelLined(made.layer->extraAttributes, i, false);
+    CHECK(!scene3d::modelLined(*made.layer, 0));
+    CHECK(scene3d::drawLines(*made.document, *made.scene, view, scene3d::lineStyleOf(*made.layer), {}).empty());
+    scene3d::setModelLined(made.layer->extraAttributes, 0, true);
+    CHECK(!scene3d::drawLines(*made.document, *made.scene, view, scene3d::lineStyleOf(*made.layer), {}).empty());
+    scene3d::setLineStyle(made.layer->extraAttributes, {});
+    CHECK(!scene3d::lineStyleOf(*made.layer).any());
+}

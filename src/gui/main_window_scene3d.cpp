@@ -431,13 +431,24 @@ void MainWindow::pose3DPainting()
     if (!document || !_paint3D || !_paint3DLayer || !_paint3D->canvas()->scene())
         return;
     const fla::scene3d::ScenePtr& scene = _paint3D->canvas()->scene();
+    const int frame = _phoenixView ? _phoenixView->playheadFrame() : 0;
     _paint3D->canvas()->setPose(fla::scene3d::poseAt(*_paint3DLayer, *scene->model,
-        _phoenixView ? _phoenixView->playheadFrame() : 0, document->frameRate, &scene->held));
+        frame, document->frameRate, &scene->held));
     std::vector<size_t> locked;
     for (size_t item = 0; item < scene->model->items.size(); ++item)
         if (fla::scene3d::modelLocked(*_paint3DLayer, item))
             locked.push_back(item);
     _paint3D->canvas()->setLocked(std::move(locked));
+    const painted3d::RenderSettings settings = paint3DSettings();
+    const bool turned = settings.drawing != _paint3D->canvas()->air().drawing;
+    _paint3D->canvas()->setAir(settings);
+    _paint3D->canvas()->skins.clear();
+    if (_paint3D->onionSkin())
+        for (const uint32_t other : {fla::scene3d::drawingBefore(*_paint3DLayer, frame), fla::scene3d::drawingAfter(*_paint3DLayer, frame)})
+            if (other != 0 && other != settings.drawing)
+                _paint3D->canvas()->skins.push_back(other);
+    if (turned)
+        _paint3D->refresh();
     std::vector<Paint3DCanvas::Way> ways;
     const auto follow = [](Paint3DCanvas::Way& way, const auto& at) {
         // Enough of them to look smooth, however long it is, and through
@@ -731,6 +742,7 @@ void MainWindow::paint3DScene()
                 _paint3D->statusBar()->showMessage(QString("The model is here on frame %1.").arg(at + 1), 3000);
         };
         window->canvas()->bending = [this](const Paint3DCanvas::Bend& bend, bool done) { bend3DWay(bend, done); };
+        window->drawings = [this](Paint3DWindow::Drawings what) { draw3DFrameByFrame(static_cast<int>(what)); };
         window->canvas()->findBare = [this] { return bare3DSpots(); };
         window->canvas()->goTo = [this](int frame) { _player->setCurrentFrame(frame); };
         window->canvas()->stamped = [this](const std::vector<fla::scene3d::Copy>& copies) { stamp3DModels(copies); };
@@ -769,7 +781,7 @@ void MainWindow::paint3DScene()
     Paint3DCanvas* canvas = _paint3D->canvas();
     canvas->aspect = static_cast<double>(std::max(1, document->width)) / std::max(1, document->height);
     canvas->show(scene, fla::scene3d::shotAt(fla::scene3d::cameraLayer(*layer), _phoenixView ? _phoenixView->playheadFrame() : 0).orbit(),
-        fla::scene3d::airOf(*layer));
+        paint3DSettings());
     pose3DPainting();
     if (another)
         _paint3D->fitStep();
@@ -777,6 +789,97 @@ void MainWindow::paint3DScene()
     _paint3D->show();
     _paint3D->raise();
     _paint3D->activateWindow();
+}
+
+/// How the paint looks in the window: as it was painted, on the playhead's
+/// frame.
+painted3d::RenderSettings MainWindow::paint3DSettings() const
+{
+    painted3d::RenderSettings settings = fla::scene3d::settingsAt(*_paint3DLayer, _phoenixView ? _phoenixView->playheadFrame() : 0);
+    settings.thickness = 1.0;
+    settings.wobble = 0.0;
+    settings.boil = 0;
+    settings.drawn = 1.0;
+    return settings;
+}
+
+/// The drawings that a scene's layer shows in turn.
+void MainWindow::draw3DFrameByFrame(int what)
+{
+    using Do = Paint3DWindow::Drawings;
+    const Do todo = static_cast<Do>(what);
+    fla::Document* document = _flaDocument ? _flaDocument->document : nullptr;
+    if (!document || !_paint3D || !_paint3DLayer || !_phoenixView)
+        return;
+    fla::Layer& layer = *_paint3DLayer;
+    const int at = _phoenixView->playheadFrame();
+    if (todo == Do::Before || todo == Do::After)
+    {
+        int to = -1;
+        for (const fla::Frame* each : layer.frames)
+            if (each && fla::scene3d::drawingOf(*each) >= 0 && (todo == Do::Before ? each->index < at && each->index > to : each->index > at && (to < 0 || each->index < to)))
+                to = each->index;
+        if (to < 0)
+            _paint3D->statusBar()->showMessage(todo == Do::Before ? "There is no drawing before this frame." : "There is no drawing after this frame.", 3000);
+        else
+            _player->setCurrentFrame(to);
+        return;
+    }
+    if (todo == Do::Skins)
+    {
+        pose3DPainting();
+        _paint3D->canvas()->update();
+        return;
+    }
+    if (layer.isLocked())
+    {
+        _paint3D->statusBar()->showMessage("The layer is locked.", 3000);
+        return;
+    }
+    const auto here = std::find_if(layer.frames.begin(), layer.frames.end(), [&](const fla::Frame* each) { return each && each->index == at; });
+    if (todo != Do::None && here != layer.frames.end() && fla::scene3d::drawingOf(**here) > 0)
+    {
+        _paint3D->statusBar()->showMessage("A drawing begins on this frame already. Go to another frame first.", 4000);
+        return;
+    }
+    const fla::scene3d::ScenePtr& scene = _paint3D->canvas()->scene();
+    const uint32_t now = fla::scene3d::drawingAt(layer, at);
+    if (todo == Do::Copy && now == 0)
+    {
+        _paint3D->statusBar()->showMessage("There is no drawing here to copy yet: New Drawing begins one.", 4000);
+        return;
+    }
+    const int number = todo == Do::None ? 0 : fla::scene3d::freshDrawing(layer, scene->painting.strokes());
+    const char* name = todo == Do::None ? "No 3D Drawing" : todo == Do::Copy ? "Duplicate 3D Drawing" : "New 3D Drawing";
+    fla::CommandStack& stack = _editContext.commandStack();
+    stack.beginMacro(name);
+    if (todo == Do::Copy)
+    {
+        std::vector<painted3d::SurfaceStroke> copies;
+        for (const painted3d::SurfaceStroke& stroke : scene->painting.strokes())
+            if (!stroke.hidden && stroke.drawing == now)
+            {
+                copies.push_back(stroke);
+                copies.back().drawing = static_cast<uint32_t>(number);
+            }
+        if (!copies.empty())
+        {
+            scene->changed(scene->painting.add(std::move(copies)));
+            stack.push(fla::CommandPtr(new fla::scene3d::PaintSceneCommand(document, scene, name)));
+        }
+    }
+    fla::scene3d::keyDrawing(stack, layer, at, number, name);
+    stack.endMacro();
+    stack.breakMergeChain();
+    if (_timelineView)
+        _timelineView->refresh();
+    _phoenixView->clearCaches();
+    _phoenixView->update();
+    if (_propertiesPanel)
+        _propertiesPanel->refresh();
+    sync3DPainting();
+    _paint3D->statusBar()->showMessage(todo == Do::None ? QString("No drawing shows from frame %1 on.").arg(at + 1)
+                                                        : QString("Drawing %1 begins on frame %2.").arg(number).arg(at + 1), 4000);
 }
 
 /// Looks for what is unpainted along the whole shot of the layer painted on.
@@ -799,7 +902,11 @@ std::vector<painted3d::SurfaceStroke> MainWindow::bare3DSpots()
     {
         const double frame = moments > 1 ? static_cast<double>(i) * (frames - 1) / (moments - 1) : 0.0;
         const painted3d::Camera camera = fla::scene3d::shotAt(filmed, frame).camera(width, height);
-        const QImage paint = scene3d_picture::draw(scene, fla::scene3d::poseAt(*_paint3DLayer, *scene.model, frame, document->frameRate), camera, {}, {true});
+        painted3d::RenderSettings settings = fla::scene3d::settingsAt(*_paint3DLayer, frame);
+        settings.hazeHalf = 0.0;
+        settings.wobble = 0.0;
+        settings.drawn = 1.0;
+        const QImage paint = scene3d_picture::draw(scene, fla::scene3d::poseAt(*_paint3DLayer, *scene.model, frame, document->frameRate), camera, settings, {true});
         if (paint.isNull())
             break;
         painted3d::Picture picture{paint.width(), paint.height(), {}};
@@ -945,7 +1052,6 @@ void MainWindow::sync3DPainting()
     if (_paint3D->canvas()->busy())
         return;
     pose3DPainting();
-    _paint3D->canvas()->setAir(fla::scene3d::airOf(*_paint3DLayer));
     _paint3D->refresh();
 }
 

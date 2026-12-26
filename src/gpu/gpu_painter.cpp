@@ -31,6 +31,8 @@ constexpr uint64_t kMostStrokes = (uint64_t(1) << 24) / (kMostBristles + 1) - 1;
 constexpr uint32_t kHidden = 512;
 /// Kept at rest, for the copies of a model.
 constexpr uint32_t kCopied = 1024;
+constexpr uint32_t kInShadow = 2048;
+constexpr uint32_t kLit = 4096;
 /// How many dabs are drawn at one time when there are more than that in view,
 /// which is what there is room for as they are seen.
 constexpr uint64_t kAtOnce = 1u << 20;
@@ -49,7 +51,13 @@ struct Frame
     float width, height, depthScale, hazeHalf;
     float haze[4];
     uint32_t bristleRanks, occlusion;
-    float pictureScale, pad;
+    float pictureScale, thickness;
+    float wobble;
+    uint32_t boil;
+    float drawn, each;
+    float light[4];
+    uint32_t drawing, alone;
+    float strokes, nearer;
 };
 struct GpuDab
 {
@@ -68,7 +76,8 @@ struct GpuStroke
     float grain, haze, facing;
     uint32_t traits;
     uint32_t rank;
-    uint32_t pad[3];
+    uint32_t place, drawing;
+    uint32_t pad;
 };
 struct GpuInstance
 {
@@ -82,7 +91,7 @@ struct Draws
     uint32_t thinVertices, thin, c, d;
     uint32_t dropped;
 };
-static_assert(sizeof(Frame) == 128 && sizeof(GpuDab) == 32 && sizeof(GpuStroke) == 64 && sizeof(Draws) == 36 && sizeof(GpuInstance) == 80);
+static_assert(sizeof(Frame) == 176 && sizeof(GpuDab) == 32 && sizeof(GpuStroke) == 64 && sizeof(Draws) == 36 && sizeof(GpuInstance) == 80);
 
 /// A corner of the model's as its own colors need it.
 struct LookCorner
@@ -604,7 +613,7 @@ struct GpuPainter::State
     bool change(const std::vector<SurfaceStroke>& painted, size_t first, std::string& error);
     void writeDabs(const std::vector<SurfaceStroke>& painted, size_t first, size_t last);
     void posed(const std::vector<SurfaceStroke>& painted);
-    std::vector<Shown> inView(const Camera& camera);
+    std::vector<Shown> inView(const Camera& camera, double thicker);
     void box();
     void plan(const std::vector<Shown>& shown, const std::vector<uint32_t>& places);
     void makeRoom(const std::vector<Shown>& shown);
@@ -769,7 +778,9 @@ bool GpuPainter::State::change(const std::vector<SurfaceStroke>& painted, size_t
         const uint32_t few = static_cast<uint32_t>(std::clamp<int>(from.bristles, 0, kMostBristles));
         fresh.push_back({{from.color.r, from.color.g, from.color.b}, from.opacity, static_cast<uint32_t>(total), static_cast<uint32_t>(dabsOn),
             part, from.seed, from.grain, from.haze, from.facing,
-            few | (from.standing ? 256u : 0u) | (from.hidden ? kHidden : 0u) | traits, 0, {}});
+            few | (from.standing ? 256u : 0u) | (from.hidden ? kHidden : 0u) | (from.light == SurfaceStroke::Light::Shadow ? kInShadow : 0u)
+                | (from.light == SurfaceStroke::Light::Lit ? kLit : 0u) | traits,
+            0, static_cast<uint32_t>(i), from.drawing, 0});
         freshOf.push_back(static_cast<uint32_t>(i));
         total += dabsOn;
     };
@@ -1039,7 +1050,7 @@ void GpuPainter::State::box()
 
 /// The runs to draw for \a camera: all that lies as it is, and those on the
 /// copies some of which may be in the picture.
-std::vector<GpuPainter::State::Shown> GpuPainter::State::inView(const Camera& camera)
+std::vector<GpuPainter::State::Shown> GpuPainter::State::inView(const Camera& camera, double thicker)
 {
     box();
     std::vector<Shown> shown;
@@ -1056,7 +1067,8 @@ std::vector<GpuPainter::State::Shown> GpuPainter::State::inView(const Camera& ca
     // How far the picture goes to each side of where the camera points.
     const double before[2] = {middleX(camera), middleY(camera)};
     const double after[2] = {camera.width - before[0], camera.height - before[1]};
-    const auto away = [&](const Bounds& bounds, const Matrix& whole, double reach) {
+    const auto away = [&](const Bounds& bounds, const Matrix& whole, double least) {
+        const double reach = least * thicker;
         // Whether all its corners are past one side of what is seen.
         int past[5] = {};
         for (int corner = 0; corner < 8; ++corner)
@@ -1879,10 +1891,20 @@ Picture GpuPainter::render(const Camera& camera, const RenderSettings& settings,
     frame.bristleRanks = kMostBristles + 1;
     frame.occlusion = settings.occlusion ? 1 : 0;
     frame.pictureScale = fine ? 2.0f : 1.0f;
+    frame.thickness = static_cast<float>(settings.thickness);
+    frame.wobble = static_cast<float>(settings.wobble);
+    frame.boil = settings.boil;
+    frame.drawn = static_cast<float>(settings.drawn);
+    frame.each = static_cast<float>(settings.each);
+    put(frame.light, normalized(settings.light));
+    frame.drawing = settings.drawing;
+    frame.alone = settings.alone;
+    frame.strokes = static_cast<float>(s.strokeCount);
+    frame.nearer = static_cast<float>(settings.nearer);
     s.queue.WriteBuffer(s.frame, 0, &frame, sizeof(frame));
 
     // A stroke's place is its part's plus its own among that part's.
-    const std::vector<State::Shown> shown = s.inView(camera);
+    const std::vector<State::Shown> shown = s.inView(camera, std::max(1.0, settings.thickness) * (1.0 + settings.wobble));
     std::vector<uint32_t> copyOf(s.countOf.size(), UINT32_MAX);
     for (const State::Shown& one : shown)
         if (one.partOn != 0)

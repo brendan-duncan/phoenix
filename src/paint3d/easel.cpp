@@ -15,6 +15,8 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr char kMark[8] = {'P', 'A', 'I', 'N', 'T', '3', 'D', '1'};
+/// As that one, and says in which light and drawing each stroke shows.
+constexpr char kLitMark = '2';
 constexpr char kModelMark[8] = {'M', 'O', 'D', 'E', 'L', '3', 'D', '3'};
 constexpr char kCopiesMark = '4';
 /// As that one, and says how solid a picture has to be to be there.
@@ -203,17 +205,19 @@ bool readAll(const std::string& path, std::string& bytes, std::string& error)
     return true;
 }
 
-bool readHead(Reader& reader, std::string& modelPath, std::string& error)
+bool readHead(Reader& reader, std::string& modelPath, std::string& error, bool* lit = nullptr)
 {
     char mark[8];
     for (char& c : mark)
         c = reader.take<char>();
     const uint32_t length = reader.take<uint32_t>();
-    if (!reader.good || std::memcmp(mark, kMark, sizeof(mark)) != 0 || length > reader.bytes.size() - reader.at)
+    if (!reader.good || std::memcmp(mark, kMark, sizeof(mark) - 1) != 0 || (mark[7] != kMark[7] && mark[7] != kLitMark) || length > reader.bytes.size() - reader.at)
     {
         error = "This is not a painting.";
         return false;
     }
+    if (lit)
+        *lit = mark[7] == kLitMark;
     modelPath = std::string(reader.bytes.substr(reader.at, length));
     reader.at += length;
     return true;
@@ -475,6 +479,8 @@ void Painting::repaint()
         stroke.dabs = thinned(*_model, stroke.dabs);
         stroke.color = _brush.color;
         stroke.opacity = _brush.opacity;
+        stroke.light = _brush.light;
+        stroke.drawing = _brush.drawing;
         // By its number, so that its streaks stay as it is drawn.
         stroke.seed = static_cast<uint32_t>(strokes.size()) * 2654435761u + 1u;
         if (_brush.kind == HandBrush::Kind::Bristle)
@@ -508,7 +514,7 @@ int Painting::erase(const Camera& view, double x, double y)
 {
     // Strokes rubbed out already still count here: what is under them was
     // not on top. They are marked once the rub is over.
-    const int found = strokeAt(*_model, *_strokes, view, x, y);
+    const int found = strokeAt(*_model, *_strokes, view, x, y, nullptr, seen);
     if (found < 0 || std::find(_rubbed.begin(), _rubbed.end(), static_cast<size_t>(found)) != _rubbed.end())
         return -1;
     _rubbed.push_back(static_cast<size_t>(found));
@@ -559,6 +565,20 @@ size_t Painting::replace(std::vector<std::pair<size_t, SurfaceStroke>> with)
     return first;
 }
 
+size_t Painting::add(std::vector<SurfaceStroke> added)
+{
+    finish();
+    const size_t first = _strokes->size();
+    if (added.empty())
+        return first;
+    Step step;
+    step.added = added.size();
+    std::vector<SurfaceStroke>& strokes = own();
+    std::move(added.begin(), added.end(), std::back_inserter(strokes));
+    did(std::move(step));
+    return first;
+}
+
 /// Has the strokes of a step change places with those there are, and gives
 /// the first of them.
 size_t Painting::swap(Step& step)
@@ -577,7 +597,7 @@ size_t Painting::swap(Step& step)
 
 bool Painting::colorAt(const Camera& view, double x, double y, Color& color) const
 {
-    const int stroke = strokeAt(*_model, *_strokes, view, x, y);
+    const int stroke = strokeAt(*_model, *_strokes, view, x, y, nullptr, seen);
     if (stroke >= 0)
     {
         color = (*_strokes)[stroke].color;
@@ -872,7 +892,12 @@ SurfaceStroke pulled(const Model& model, const Camera& view, const SurfaceStroke
 
 std::string encodePainting(const std::vector<SurfaceStroke>& strokes, size_t triangles, const std::string& modelPath)
 {
+    const bool lit = std::any_of(strokes.begin(), strokes.end(), [](const SurfaceStroke& stroke) {
+        return !stroke.hidden && (stroke.light != SurfaceStroke::Light::Any || stroke.drawing != 0);
+    });
     std::string out(kMark, sizeof(kMark));
+    if (lit)
+        out.back() = kLitMark;
     put(out, static_cast<uint32_t>(modelPath.size()));
     out += modelPath;
     put(out, static_cast<uint32_t>(triangles));
@@ -897,6 +922,11 @@ std::string encodePainting(const std::vector<SurfaceStroke>& strokes, size_t tri
         put(out, stroke.haze);
         put(out, stroke.facing);
         put(out, static_cast<uint32_t>(stroke.standing));
+        if (lit)
+        {
+            put(out, static_cast<uint32_t>(stroke.light));
+            put(out, stroke.drawing);
+        }
         put(out, static_cast<uint32_t>(stroke.dabs.size()));
         for (const SurfaceDab& dab : stroke.dabs)
             put(out, dab);
@@ -908,7 +938,8 @@ bool decodePainting(std::string_view bytes, const Model& model, std::vector<Surf
 {
     Reader reader{bytes};
     std::string modelPath;
-    if (!readHead(reader, modelPath, error))
+    bool lit = false;
+    if (!readHead(reader, modelPath, error, &lit))
         return false;
     if (reader.take<uint32_t>() != model.triangles.size())
     {
@@ -928,6 +959,9 @@ bool decodePainting(std::string_view bytes, const Model& model, std::vector<Surf
         stroke.haze = reader.take<float>();
         stroke.facing = reader.take<float>();
         stroke.standing = reader.take<uint32_t>() != 0;
+        const uint32_t light = lit ? reader.take<uint32_t>() : 0;
+        stroke.light = static_cast<SurfaceStroke::Light>(std::min(light, 2u));
+        stroke.drawing = lit ? reader.take<uint32_t>() : 0;
         const uint32_t dabs = reader.take<uint32_t>();
         std::vector<SurfaceDab> taken;
         bool sound = reader.good && dabs > 0 && dabs <= (bytes.size() - reader.at) / sizeof(SurfaceDab) && bristles <= 15;

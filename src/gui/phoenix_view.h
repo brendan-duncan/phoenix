@@ -2201,7 +2201,12 @@ private:
         /// The part of it that was drawn.
         QRect part;
         QString how;
+        painted3d::RenderSettings settings;
+        fla::scene3d::LineStyle style;
         scene3d_picture::Shown shown;
+        scene3d_picture::Lines lines;
+        /// The drawings before and after, while onion skins show.
+        std::vector<scene3d_picture::Shown> skins;
     };
     /// The last few drawn, newest first.
     std::vector<Scene3DPicture> _scene3DPictures;

@@ -270,6 +270,14 @@ struct Camera
     int left = 0;
     int top = 0;
 
+    /// The same picture so many times as large.
+    Camera times(int much) const
+    {
+        Camera one = *this;
+        for (int* each : {&one.width, &one.height, &one.wholeWidth, &one.wholeHeight, &one.left, &one.top})
+            *each *= much;
+        return one;
+    }
     /// That part of the picture, which is a whole one now.
     Camera part(int x, int y, int partWidth, int partHeight) const
     {
@@ -388,6 +396,19 @@ struct SurfaceStroke
     bool standing = false;
     /// Erased, but kept so that it can come back.
     bool hidden = false;
+    enum class Light : uint8_t
+    {
+        /// There in any light.
+        Any,
+        /// Only where its surface is turned away from the light, such as
+        /// hatching, or only where it is turned to it.
+        Shadow,
+        Lit
+    };
+    Light light = Light::Any;
+    /// The drawing it is part of, one of several that are shown in turn, or
+    /// 0 to be there all the time.
+    uint32_t drawing = 0;
 };
 
 /// The dabs of a stroke as they lie on a copy that shares its paint, \a part
@@ -465,6 +486,27 @@ struct RenderSettings
     double hazeHalf = 0.0;
     /// Hide strokes behind the model.
     bool occlusion = true;
+    /// How thick strokes are, of what they were painted.
+    double thickness = 1.0;
+    /// How far dabs stray from where they were painted, of their size, and
+    /// which way: another number is another way.
+    double wobble = 0.0;
+    uint32_t boil = 0;
+    /// How much of the painting is there, 0 to 1, as it would be painted
+    /// again, and the share of the whole that each stroke takes to be drawn:
+    /// with 1 they are all drawn at once.
+    double drawn = 1.0;
+    double each = 0.05;
+    /// Where the light comes from.
+    Vec3 light{0.45, 0.8, 0.4};
+    /// Which drawing shows besides the strokes in none, or with \a alone
+    /// without those.
+    uint32_t drawing = 0;
+    bool alone = false;
+    /// Only what is nearer than this to the camera, or with 0 all of it.
+    double nearer = 0.0;
+
+    bool operator==(const RenderSettings&) const = default;
 };
 
 struct RenderStats
@@ -498,7 +540,7 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
 /// The stroke on top at a point of the picture, or -1 where there is none,
 /// and the object it is seen on there.
 int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y,
-    uint32_t* part = nullptr);
+    uint32_t* part = nullptr, const RenderSettings& settings = {});
 
 /// An RGBA picture, with alpha 0 where nothing was painted.
 struct Picture

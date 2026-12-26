@@ -1,12 +1,14 @@
 #pragma once
 
 #include "command.h"
+#include "paint_brushes.h"
 
 #include "../data/lazy_bytes.h"
 #include "../data/point.h"
 #include "../data/transform.h"
 #include "../paint3d/arrange.h"
 #include "../paint3d/easel.h"
+#include "../paint3d/edges.h"
 #include "../paint3d/painter.h"
 
 #include <cstdint>
@@ -134,6 +136,89 @@ std::vector<const Layer*> followable(const Layer& layer);
 /// every so many units (0 for clear air).
 painted3d::RenderSettings airOf(const Layer& layer);
 void setAir(Attributes& attributes, const painted3d::RenderSettings& air);
+
+/// How the strokes on a layer look, apart from how they were painted. Its
+/// keyframes hold it, and it goes over from one to the next by itself,
+/// whatever the camera does there.
+struct StrokeLook
+{
+    /// How thick they are, of what they were painted, and how far they stray
+    /// from there, of their width.
+    double thickness = 1.0;
+    double wobble = 0.0;
+    /// How much of the painting is drawn, 0 to 1.
+    double drawn = 1.0;
+    /// Where the light comes from: round the scene and up over it, in degrees.
+    double turn = 48.0;
+    double rise = 53.0;
+    /// Goes over to the next keyframe's bit by bit, or stays until then.
+    bool moves = true;
+
+    bool operator==(const StrokeLook&) const = default;
+};
+bool strokesKeyed(const Frame& frame);
+StrokeLook strokeLookOf(const Frame& frame);
+/// The one everything starts with is not written.
+void setStrokeLook(Attributes& attributes, const StrokeLook& look);
+StrokeLook strokeLookAt(const Layer& layer, double frame);
+
+/// Has the keyframe on \a frame hold it, one made there when there is none.
+void keyStrokes(CommandStack& commands, Layer& layer, int frame, const StrokeLook& look);
+
+/// What goes on by itself on a whole layer.
+struct StrokeMotion
+{
+    /// Strokes stray another way every so many frames, or 0 to keep still.
+    int boil = 0;
+    /// Strokes are drawn all at once, and not one after another.
+    bool together = false;
+};
+StrokeMotion strokeMotionOf(const Layer& layer);
+void setStrokeMotion(Attributes& attributes, const StrokeMotion& motion);
+
+/// Drawings, one shown in place of another as on any layer: a keyframe says
+/// by its number which shows from there on, 0 for none, and strokes which one
+/// they are in. -1 when it says nothing.
+int drawingOf(const Frame& frame);
+void setDrawing(Attributes& attributes, int drawing);
+uint32_t drawingAt(const Layer& layer, double frame);
+/// The one shown last before that, and first after it, or 0.
+uint32_t drawingBefore(const Layer& layer, double frame);
+uint32_t drawingAfter(const Layer& layer, double frame);
+/// A number no drawing has yet, and showing one from \a frame on.
+int freshDrawing(const Layer& layer, const std::vector<painted3d::SurfaceStroke>& strokes);
+void keyDrawing(CommandStack& commands, Layer& layer, int frame, int drawing, const char* name);
+
+/// All of that, and the air, as the scene is drawn with on \a frame.
+painted3d::RenderSettings settingsAt(const Layer& layer, double frame);
+
+/// The lines drawn along the edges of a layer's models, over the paint.
+struct LineStyle
+{
+    /// Round their outlines, and where their faces meet at an angle.
+    bool outlines = false;
+    bool creases = false;
+    painted3d::Color color{0.13f, 0.10f, 0.09f};
+    /// In the stage's pixels.
+    double width = 3.0;
+    /// The brush's guid, one of Phoenix's own or the document's, or none for
+    /// a plain pen.
+    std::string brush;
+    /// The models that have none, which each is told by itself.
+    std::vector<size_t> without;
+
+    bool any() const { return outlines || creases; }
+    bool operator==(const LineStyle&) const = default;
+};
+LineStyle lineStyleOf(const Layer& layer);
+bool modelLined(const Layer& layer, size_t item);
+void setModelLined(Attributes& attributes, size_t item, bool on);
+void setLineStyle(Attributes& attributes, const LineStyle& style);
+/// Those lines as \a camera sees them, in its picture's pixels, the ones on
+/// top last. \a document has the brushes that aren't Phoenix's own. The
+/// scene's model has to stand as it does then.
+std::vector<PaintBrushArt::Piece> drawLines(const Document& document, class Scene& scene, const painted3d::Camera& camera,
+    const LineStyle& style, const painted3d::RenderSettings& settings);
 
 /// What shows of a layer's models themselves, apart from the paint.
 enum class ModelLook
@@ -312,6 +397,9 @@ public:
     uint64_t revision() const { return _revision; }
 
     HeldModel held;
+    /// The edges of the model's items, for its lines, and whose they are.
+    std::vector<painted3d::ModelEdges> edges;
+    std::shared_ptr<const painted3d::Model> edgesOf;
 
     /// What draws it, and the first stroke that has not been handed to it.
     std::unique_ptr<painted3d::Painter> painter;

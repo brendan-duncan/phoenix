@@ -56,6 +56,8 @@ void Paint3DCanvas::setOrbit(const Orbit& orbit)
 
 void Paint3DCanvas::setAir(const RenderSettings& air)
 {
+    if (air == _air)
+        return;
     _air = air;
     update();
 }
@@ -1473,6 +1475,17 @@ void Paint3DCanvas::paintEvent(QPaintEvent*)
     QImage image = scene3d_picture::draw(*_scene, _pose, view(), _air, how, &paper, &stats);
     image.setDevicePixelRatio(devicePixelRatioF());
     painter.drawImage(QPointF(0, 0), image);
+    for (const uint32_t skin : skins)
+    {
+        RenderSettings alone = _air;
+        alone.drawing = skin;
+        alone.alone = true;
+        QImage other = scene3d_picture::draw(*_scene, _pose, view(), alone, {});
+        other.setDevicePixelRatio(devicePixelRatioF());
+        painter.setOpacity(0.3);
+        painter.drawImage(QPointF(0, 0), other);
+        painter.setOpacity(1.0);
+    }
     // Of the model as it was when they were looked for.
     if (_bare && _bare->model != _scene->model)
         _bare.reset();
@@ -1612,6 +1625,8 @@ void Paint3DCanvas::press(const QPointF& at, Qt::MouseButton button, Qt::Keyboar
         return;
     _button = button;
     _scene->model->pose(_pose);
+    _scene->painting.seen = _air;
+    brush.drawing = onAllDrawings ? 0 : _air.drawing;
     const QPointF p = at * devicePixelRatioF();
     if (button == Qt::MiddleButton || (button == Qt::RightButton && held & Qt::ShiftModifier)
         || (button == Qt::LeftButton && held & Qt::AltModifier && held & Qt::ShiftModifier))

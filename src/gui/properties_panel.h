@@ -270,6 +270,7 @@ private:
     int _model3D = 0;
     /// The camera keyframe \a frame's sections: where it looks, its zoom
     /// and turn, and its color effect over the whole scene.
+    void addStrokes3DSections(QVBoxLayout* layout, fla::Layer* layer, fla::Frame* frame);
     void addScene3DSections(QVBoxLayout* layout, fla::Layer* layer, fla::Frame* frame);
     void addCameraSections(QVBoxLayout* layout, fla::Frame* frame);
     /// The Tool tab's camera sections, while the Camera tool is in use: the

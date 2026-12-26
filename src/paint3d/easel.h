@@ -69,6 +69,9 @@ struct HandBrush
     };
     On on = On::Surface;
     double height = 1.0;
+    /// What light its strokes show in, and the drawing they are part of.
+    SurfaceStroke::Light light = SurfaceStroke::Light::Any;
+    uint32_t drawing = 0;
 };
 
 /// The strokes painted on one model, and what was done to undo.
@@ -81,6 +84,8 @@ public:
     void take(const Model& model);
 
     const std::vector<SurfaceStroke>& strokes() const { return *_strokes; }
+    /// How it is seen where a stroke is looked for at a point.
+    RenderSettings seen;
     /// The strokes as they are now, which stay so whatever is painted after.
     /// They share their dabs with those, so that going on costs little.
     std::shared_ptr<const std::vector<SurfaceStroke>> snapshot() const { return _strokes; }
@@ -107,6 +112,8 @@ public:
     /// of them. They give the first that is different.
     size_t eraseAll(std::vector<size_t> strokes);
     size_t replace(std::vector<std::pair<size_t, SurfaceStroke>> strokes);
+    /// Another step: puts strokes after the rest.
+    size_t add(std::vector<SurfaceStroke> strokes);
 
     /// The color at a point: the paint's, or the model's own where it is bare.
     bool colorAt(const Camera& view, double x, double y, Color& color) const;

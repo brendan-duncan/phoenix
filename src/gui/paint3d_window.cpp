@@ -1,6 +1,7 @@
 #include "paint3d_window.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
 #include <QCheckBox>
 #include <QColorDialog>
@@ -66,13 +67,16 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     _bar->widgetForAction(recolor)->setObjectName("paint3DRecolor");
     QAction* remove = act("Delete", Qt::Key_Backspace, "Take the strokes picked away", [this] { _canvas->eraseChosen(); });
     _bar->widgetForAction(remove)->setObjectName("paint3DDeleteStrokes");
-    _forStrokes = {recolor, remove};
-    _modelColor = check("Model color", "Give each stroke the model's own color where it begins, from its material or texture (T)", false,
-        [this](bool on) {
-            _canvas->brush.modelColor = on;
-            _color->setEnabled(!on);
+    QAction* fill = act("Fill", QKeySequence(Qt::SHIFT | Qt::Key_F),
+        "Paint the whole object with strokes like those picked, along its curves as they are", [this] {
+            QApplication::setOverrideCursor(Qt::WaitCursor);
+            const size_t many = _canvas->fillLikeChosen();
+            QApplication::restoreOverrideCursor();
+            statusBar()->showMessage(many > 0 ? QString("Painted %1 more like them. Undo takes them away.").arg(many)
+                                              : "There is no room for more like them.", 6000);
         });
-    _modelColor->setObjectName("paint3DModelColor");
+    _bar->widgetForAction(fill)->setObjectName("paint3DFill");
+    _forStrokes = {recolor, remove, fill};
     _size = slider("Size", "The brush's width ([ and ])", 2, 200, 28, [this](int v) {
         _canvas->brush.size = v;
         _canvas->update();
@@ -96,8 +100,7 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
         [this](int v) { _canvas->brush.height = v / 100.0; });
     for (const qsizetype back : {2, 1})
         _heights.push_back(_bar->actions()[_bar->actions().size() - back]);
-    check("One object", "Keep each stroke to the object it begins on", true,
-        [this](bool on) { _canvas->brush.keepToObject = on; });
+    _alsoForStrokes.push_back(addOptions());
     for (qsizetype i = brushesFrom; i < _bar->actions().size(); ++i)
         _brushes.push_back(_bar->actions()[i]);
     _show = new QToolButton;
@@ -148,6 +151,7 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     _spin = view("paint3DSpin", "Turn Round", Qt::Key_Space, "Keep turning the view round the model", false, [this](bool on) { _canvas->setSpinning(on); });
     _show->setMenu(shown);
     _bar->addWidget(_show);
+    addDrawings();
 
     const auto key = [&](const QKeySequence& sequence, const std::function<void()>& run) {
         auto* action = new QAction(this);
@@ -164,7 +168,6 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     key(Qt::Key_BracketLeft, [resize] { resize(1.0 / 1.2); });
     key(Qt::Key_BracketRight, [resize] { resize(1.2); });
     key(Qt::Key_A, [on] { on->setCurrentIndex((on->currentIndex() + 1) % on->count()); });
-    key(Qt::Key_T, [this] { _modelColor->toggle(); });
     key(Qt::Key_F, [this] {
         if (_canvas->tool() == Paint3DCanvas::Tool::Place && !_canvas->picked().empty())
             _canvas->focusOnPicked();
@@ -182,6 +185,101 @@ Paint3DWindow::Paint3DWindow(QWidget* parent)
     _canvas->changed = [this] { refresh(); };
     refresh();
     _canvas->setFocus();
+}
+
+/// A menu's button on the bar.
+static QToolButton* menuButton(const char* name, const QString& text, const QString& tip)
+{
+    auto* made = new QToolButton;
+    made->setObjectName(name);
+    made->setText(text);
+    made->setToolTip(tip);
+    made->setPopupMode(QToolButton::InstantPopup);
+    made->setFocusPolicy(Qt::NoFocus);
+    auto* menu = new QMenu(made);
+    menu->setToolTipsVisible(true);
+    made->setMenu(menu);
+    return made;
+}
+
+QAction* Paint3DWindow::menuItem(QMenu* menu, const char* name, const QString& text, const QKeySequence& key, const QString& tip,
+    const std::function<void()>& run)
+{
+    QAction* action = menu->addAction(text);
+    action->setObjectName(name);
+    action->setShortcut(key);
+    action->setToolTip(tip);
+    connect(action, &QAction::triggered, this, run);
+    // On the window as well, or the key only works with the menu open.
+    addAction(action);
+    return action;
+}
+
+QAction* Paint3DWindow::addOptions()
+{
+    QToolButton* button = menuButton("paint3DOptions", "Options", "More about how strokes are painted");
+    QMenu* menu = button->menu();
+    _modelColor = menuItem(menu, "paint3DModelColor", "Model Color", Qt::Key_T,
+        "Give each stroke the model's own color where it begins, from its material or texture", [] {});
+    _modelColor->setCheckable(true);
+    connect(_modelColor, &QAction::toggled, this, [this](bool on) {
+        _canvas->brush.modelColor = on;
+        _color->setEnabled(!on);
+    });
+    QAction* one = menuItem(menu, "paint3DOneObject", "Keep to One Object", {}, "Keep each stroke to the object it begins on", [] {});
+    one->setCheckable(true);
+    one->setChecked(true);
+    connect(one, &QAction::toggled, this, [this](bool on) { _canvas->brush.keepToObject = on; });
+    menu->addSeparator();
+    auto* lights = new QActionGroup(this);
+    const char* const names[] = {"paint3DAnyLight", "paint3DInShadow", "paint3DInLight"};
+    const char* const texts[] = {"In Any Light", "Only in Shadow", "Only in Light"};
+    const char* const tips[] = {"Strokes always show", "Strokes show where the surface is turned away from the light, such as hatching",
+        "Strokes show where the surface is turned to the light, such as highlights"};
+    for (int i = 0; i < 3; ++i)
+    {
+        QAction* light = menuItem(menu, names[i], texts[i], {}, tips[i], [this, i] {
+            _canvas->brush.light = static_cast<painted3d::SurfaceStroke::Light>(i);
+            if (_canvas->tool() == Paint3DCanvas::Tool::Strokes)
+                _canvas->lightChosen(_canvas->brush.light);
+        });
+        light->setCheckable(true);
+        light->setChecked(i == 0);
+        lights->addAction(light);
+    }
+    return _bar->addWidget(button);
+}
+
+void Paint3DWindow::addDrawings()
+{
+    _drawing = menuButton("paint3DDrawing", "Drawing", "Drawings that show in turn, painted frame by frame");
+    QMenu* menu = _drawing->menu();
+    using Do = Drawings;
+    const auto item = [&](const char* name, const QString& text, const QKeySequence& key, const QString& tip, Do what) {
+        _drawingItems.push_back(menuItem(menu, name, text, key, tip, [this, what] {
+            _canvas->end();
+            if (drawings)
+                drawings(what);
+        }));
+    };
+    item("paint3DNewDrawing", "New Drawing", QKeySequence(Qt::SHIFT | Qt::Key_N), "Begin an empty drawing on this frame, shown until the next one", Do::Fresh);
+    item("paint3DDuplicateDrawing", "Duplicate Drawing", QKeySequence(Qt::SHIFT | Qt::Key_D), "Begin a drawing on this frame as a copy of the one before it",
+        Do::Copy);
+    item("paint3DNoDrawing", "No Drawing from Here", {}, "Show only what is painted on all frames from here on", Do::None);
+    menu->addSeparator();
+    item("paint3DDrawingBefore", "Previous Drawing", Qt::Key_Comma, "Go to where the drawing before begins", Do::Before);
+    item("paint3DDrawingAfter", "Next Drawing", Qt::Key_Period, "Go to where the next drawing begins", Do::After);
+    menu->addSeparator();
+    _onion = menuItem(menu, "paint3DOnionSkin", "Onion Skin", QKeySequence(Qt::SHIFT | Qt::Key_O), "Show the drawings before and after faintly", [] {});
+    _onion->setCheckable(true);
+    connect(_onion, &QAction::toggled, this, [this] {
+        if (drawings)
+            drawings(Do::Skins);
+    });
+    QAction* all = menuItem(menu, "paint3DAllDrawings", "Paint on All Frames", {}, "New strokes are there all the time, whichever drawing shows", [] {});
+    all->setCheckable(true);
+    connect(all, &QAction::toggled, this, [this](bool on) { _canvas->onAllDrawings = on; });
+    _bar->addWidget(_drawing);
 }
 
 QAction* Paint3DWindow::act(const QString& text, const QKeySequence& key, const QString& tip, const std::function<void()>& run,
@@ -534,6 +632,13 @@ void Paint3DWindow::refresh()
     _color->setIcon(swatch);
     _color->setIconSize(swatch.size());
     _bare->setVisible(static_cast<bool>(_canvas->findBare));
+    const bool held = static_cast<bool>(drawings);
+    for (QAction* action : _bar->actions())
+        if (_bar->widgetForAction(action) == _drawing)
+            action->setVisible(held && !placing);
+    for (QAction* action : _drawingItems)
+        action->setEnabled(held && !placing);
+    _drawing->setText(_canvas->air().drawing != 0 ? QString("Drawing %1").arg(_canvas->air().drawing) : "Drawing");
     refreshModels();
     if (refreshed)
         refreshed();

@@ -1978,18 +1978,30 @@ Color blend(const Color& a, const Color& b, double t)
 class StrokeProjector
 {
 public:
-    StrokeProjector(const Model& model, const Camera& camera, const RenderSettings& settings, const std::vector<float>& depths)
+    StrokeProjector(const Model& model, const Camera& camera, const RenderSettings& settings, const std::vector<float>& depths, size_t count)
         : _model(model)
         , _camera(camera)
         , _lens(camera)
         , _settings(settings)
         , _depths(depths)
+        , _count(count)
+        , _light(normalized(settings.light))
     {}
 
     void draw(const SurfaceStroke& stroke, uint32_t index, std::vector<PaintedShape>& out) const
     {
-        if (stroke.hidden)
+        if (stroke.hidden || (stroke.drawing != 0 || _settings.alone ? stroke.drawing != _settings.drawing : false))
             return;
+        // Up to which dab it is drawn.
+        double last = static_cast<double>(stroke.dabs.size());
+        if (_settings.drawn < 1.0)
+        {
+            const double begins = static_cast<double>(index) / _count * (1.0 - _settings.each);
+            const double share = (_settings.drawn - begins) / _settings.each;
+            if (share <= 0.0)
+                return;
+            last = std::min(share, 1.0) * (stroke.dabs.size() - 1);
+        }
         std::vector<fla::BrushDab> run;
         size_t first = 0;
         double depth = 0.0;
@@ -1998,11 +2010,10 @@ public:
         bool goesOn = false;
         for (size_t i = 0; i < stroke.dabs.size(); ++i)
         {
-            const SurfaceDab& dab = stroke.dabs[i];
             fla::BrushDab flat;
             double z = 0.0;
             bool beside = false;
-            if (!project(stroke, dab, flat, z, beside))
+            if (!project(stroke, i, last, flat, z, beside))
             {
                 finish(stroke, index, run, first, counted ? depth / counted : 0.0, goesOn || beside, out);
                 goesOn = beside;
@@ -2025,9 +2036,11 @@ public:
 
 private:
     /// \a beside says whether it is only not there for being out of the picture.
-    bool project(const SurfaceStroke& stroke, const SurfaceDab& kept, fla::BrushDab& flat, double& depth, bool& beside) const
+    bool project(const SurfaceStroke& stroke, size_t which, double last, fla::BrushDab& flat, double& depth, bool& beside) const
     {
-        SurfaceDab dab = kept;
+        if (static_cast<double>(which) >= last + 1.0)
+            return false;
+        SurfaceDab dab = stroke.dabs[which];
         const float stretch = static_cast<float>(_model.stretch(dab.triangle));
         if (!(stretch > 0.0f))
             return false;
@@ -2038,7 +2051,20 @@ private:
         const Vec3& a = _model.positions[t.a];
         const Vec3& b = _model.positions[t.b];
         const Vec3& c = _model.positions[t.c];
-        const Vec3 ground = a + (b - a) * dab.u + (c - a) * dab.v;
+        Vec3 ground = a + (b - a) * dab.u + (c - a) * dab.v;
+        if (static_cast<double>(which) > last)
+        {
+            // The end of it as far as it is drawn, between two dabs.
+            const SurfaceDab& before = stroke.dabs[which - 1];
+            const float t = static_cast<float>(last - (static_cast<double>(which) - 1.0));
+            const float had = static_cast<float>(_model.stretch(before.triangle));
+            const Vec3 from = _model.at(before);
+            ground = from + (ground + _model.normal(dab.triangle) * dab.lift - from) * t - _model.normal(dab.triangle) * dab.lift;
+            dab.width = before.width * had + (dab.width - before.width * had) * t;
+            dab.height = before.height * had + (dab.height - before.height * had) * t;
+        }
+        dab.width *= static_cast<float>(_settings.thickness);
+        dab.height *= static_cast<float>(_settings.thickness);
         // The cheap test first: most strokes are out of the picture.
         const Vec3 rough = _lens.seen(ground + _model.normal(dab.triangle) * dab.lift);
         const double reach = std::max(dab.width, dab.height);
@@ -2058,6 +2084,16 @@ private:
         Vec3 across;
         Vec3 normal;
         surfaceAxes(a, b, c, along, across, normal);
+        if (_settings.wobble > 0.0)
+        {
+            const uint32_t seed = stroke.seed + _settings.boil * 0x9E37u;
+            const double stray = _settings.wobble * std::min(dab.width, dab.height);
+            const Vec3 tip = along * std::cos(dab.angle) + across * std::sin(dab.angle);
+            ground = ground + tip * ((drift(seed, which, 0) - 0.5) * stray) + cross(normal, tip) * ((drift(seed, which, 1) - 0.5) * stray);
+            const float grown = static_cast<float>(1.0 + _settings.wobble * 0.8 * (drift(seed, which, 2) - 0.5));
+            dab.width *= grown;
+            dab.height *= grown;
+        }
         const Vec3 at = ground + normal * dab.lift;
         const Vec3 seen = _lens.seen(at);
         depth = seen.z;
@@ -2068,6 +2104,11 @@ private:
         {
             // Strokes thin out as their surface turns edge on.
             show *= smoothstep(0.0, 0.14, facing);
+        }
+        if (stroke.light != SurfaceStroke::Light::Any)
+        {
+            const double lit = smoothstep(-0.1, 0.3, dot(normal, _light));
+            show *= stroke.light == SurfaceStroke::Light::Lit ? lit : 1.0 - lit;
         }
         if (show <= 0.02)
             return false;
@@ -2081,6 +2122,12 @@ private:
         const double sine = std::sin(dab.angle);
         const Vec3 u = _lens.turned((along * cosine + across * sine) * (dab.width * 0.5));
         const Vec3 v = _lens.turned((across * cosine - along * sine) * (dab.height * 0.5));
+        // With all of it nearer than what it is to be in front of.
+        if (_settings.nearer > 0.0 && seen.z + std::hypot(u.z, v.z) > _settings.nearer)
+        {
+            beside = true;
+            return false;
+        }
         const double m00 = (u.x - seen.x * w * u.z) * scale;
         const double m10 = (u.y - seen.y * w * u.z) * scale;
         const double m01 = (v.x - seen.x * w * v.z) * scale;
@@ -2111,6 +2158,15 @@ private:
         flat.opacity = show;
         flat.angle = (std::atan2(h, e) + std::atan2(g, f)) * 0.5;
         return true;
+    }
+
+    /// A number from 0 to 1 that goes over slowly from one dab to the next.
+    static double drift(uint32_t seed, size_t dab, uint32_t which)
+    {
+        const double x = dab * 0.5;
+        const uint32_t from = static_cast<uint32_t>(x);
+        const double a = noise(seed, 4096 + from * 3 + which);
+        return a + (noise(seed, 4096 + (from + 1) * 3 + which) - a) * smoothstep(0.0, 1.0, x - from);
     }
 
     /// How much of the middle of a dab the model leaves in view, 0 to 1.
@@ -2235,6 +2291,9 @@ private:
     const Lens _lens;
     const RenderSettings& _settings;
     const std::vector<float>& _depths;
+    /// How many strokes the painting has.
+    const size_t _count;
+    const Vec3 _light;
 };
 
 } // namespace
@@ -2323,9 +2382,7 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
 {
     const auto started = std::chrono::steady_clock::now();
     // Finer than the picture, so edges pass over the strokes in small steps.
-    Camera fine = camera;
-    for (int* each : {&fine.width, &fine.height, &fine.wholeWidth, &fine.wholeHeight, &fine.left, &fine.top})
-        *each *= kDepthScale;
+    const Camera fine = camera.times(kDepthScale);
     const std::vector<float> depths = settings.occlusion ? depthBuffer(model, fine) : std::vector<float>();
     const double depthMs = milliseconds(started);
     const auto drawing = std::chrono::steady_clock::now();
@@ -2347,7 +2404,7 @@ std::vector<PaintedShape> render(const Model& model, const std::vector<SurfaceSt
     }
     std::stable_sort(order.begin(), order.end(), [&](const auto& a, const auto& b) { return place[a.second] < place[b.second]; });
 
-    const StrokeProjector projector(model, camera, settings, depths);
+    const StrokeProjector projector(model, camera, settings, depths, strokes.size());
     constexpr size_t kChunk = 256;
     std::vector<std::vector<PaintedShape>> chunks((order.size() + kChunk - 1) / kChunk);
     fla::parallelFor(chunks.size(), 1, [&](size_t from, size_t to) {
@@ -2550,7 +2607,7 @@ Picture rasterize(const std::vector<PaintedShape>& shapes, int width, int height
 }
 
 int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& camera, double x, double y,
-    uint32_t* part)
+    uint32_t* part, const RenderSettings& settings)
 {
     // A small picture from the same eye, looking straight at the point, so
     // that only what is near it is worked out.
@@ -2561,7 +2618,7 @@ int strokeAt(const Model& model, const std::vector<SurfaceStroke>& strokes, cons
     close.width = close.height = 16;
     close.wholeWidth = close.wholeHeight = close.left = close.top = 0;
     close.fov = 2.0 * std::atan(close.height * 0.5 / (lens.focal * length(ray))) * 180.0 / kPi;
-    const std::vector<PaintedShape> shapes = render(model, strokes, close, RenderSettings());
+    const std::vector<PaintedShape> shapes = render(model, strokes, close, settings);
     for (size_t k = shapes.size(); k-- > 0;)
     {
         const PaintedShape& shape = shapes[k];
@@ -2601,7 +2658,7 @@ Picture guidePicture(const Model& model, const Camera& camera, Guide look, const
         for (int x = 0; x < camera.width; ++x)
         {
             const size_t i = static_cast<size_t>(y) * camera.width + x;
-            if (!faces[i])
+            if (!faces[i] || (air.nearer > 0.0 && 1.0 / depths[i] > air.nearer))
                 continue;
             const uint32_t face = faces[i] - 1;
             // How much of an edge is on the pixel, as wireFragment() has it.

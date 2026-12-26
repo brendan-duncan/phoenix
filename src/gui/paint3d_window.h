@@ -59,6 +59,21 @@ public:
     /// Goes to placing models.
     void startPlacing() { setTool(Paint3DCanvas::Tool::Place); }
 
+    /// What to do with the drawings shown in turn: begin one on this frame,
+    /// empty or as a copy, or none, or go to another; or whether those
+    /// before and after show has changed.
+    enum class Drawings
+    {
+        Fresh,
+        Copy,
+        None,
+        Before,
+        After,
+        Skins
+    };
+    std::function<void(Drawings what)> drawings;
+    bool onionSkin() const { return _onion->isChecked(); }
+
     Paint3DCanvas* canvas() const { return _canvas; }
     QToolBar* toolBar() const { return _bar; }
     /// A button on the bar, before \a before or at its end.
@@ -80,6 +95,11 @@ public:
 private:
     QSlider* slider(const QString& name, const QString& tip, int least, int most, int value, const std::function<void(int)>& run);
     QCheckBox* check(const QString& text, const QString& tip, bool on, const std::function<void(bool)>& run);
+    /// The menu of the brush's options, and that of the drawings.
+    QAction* addOptions();
+    void addDrawings();
+    QAction* menuItem(class QMenu* menu, const char* name, const QString& text, const QKeySequence& key, const QString& tip,
+        const std::function<void()>& run);
     void setTool(Paint3DCanvas::Tool tool);
     void setHandles(Paint3DCanvas::Handles handles);
     /// Has a key work only while models are placed.
@@ -129,5 +149,9 @@ private:
     QAction* _materials = nullptr;
     QAction* _bare = nullptr;
     QAction* _spin = nullptr;
-    QCheckBox* _modelColor = nullptr;
+    QAction* _modelColor = nullptr;
+    /// Drawings shown in turn.
+    QToolButton* _drawing = nullptr;
+    std::vector<QAction*> _drawingItems;
+    QAction* _onion = nullptr;
 };

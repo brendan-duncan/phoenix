@@ -35,6 +35,10 @@ const char* const kAir = "phoenixScene3DAir";
 const char* const kCamera = "phoenixScene3DCamera";
 const char* const kFollow = "phoenixScene3DFollow";
 const char* const kLook = "phoenixScene3DLook";
+const char* const kStrokes = "phoenixScene3DStrokes";
+const char* const kMotion = "phoenixScene3DMotion";
+const char* const kDrawing = "phoenixScene3DDrawing";
+const char* const kLines = "phoenixScene3DLines";
 const char* const kItems = "phoenixScene3DItems";
 const char* const kPin = "phoenixScene3DPin";
 const char* const kPinAt = "phoenixScene3DPinAt";
@@ -416,7 +420,8 @@ void edit(CommandStack& commands, Layer& layer, int frame, const char* name, con
         if (moving && span && span->index < frame && (!filmed || !keyed(*span)))
             span->tweenType = TweenType::Motion;
         Attributes& held = key->extraAttributes;
-        held.erase(std::remove_if(held.begin(), held.end(), [](const auto& entry) { return entry.first == kCamera; }), held.end());
+        held.erase(std::remove_if(held.begin(), held.end(),
+                       [](const auto& entry) { return entry.first == kCamera || entry.first == kStrokes || entry.first == kDrawing; }), held.end());
         change(held);
     })));
 }
@@ -944,6 +949,231 @@ void setAir(Attributes& attributes, const painted3d::RenderSettings& air)
     char buffer[64];
     std::snprintf(buffer, sizeof(buffer), "#%02X%02X%02X %.6g", byte(air.haze.r), byte(air.haze.g), byte(air.haze.b), air.hazeHalf);
     put(attributes, kAir, buffer);
+}
+
+namespace {
+
+/// Leaves \a name out, or writes \a text for it.
+void putOrDrop(Attributes& attributes, const char* name, const std::string& text)
+{
+    if (!text.empty())
+        put(attributes, name, text);
+    else
+        attributes.erase(std::remove_if(attributes.begin(), attributes.end(), [&](const auto& entry) { return entry.first == name; }),
+            attributes.end());
+}
+
+/// The keyframe that has \a says before or on a frame, and the one after.
+template <typename Says>
+std::pair<const Frame*, const Frame*> around(const Layer& layer, double frame, const Says& says)
+{
+    const Frame* before = nullptr;
+    const Frame* after = nullptr;
+    for (const Frame* each : layer.frames)
+    {
+        if (!each || !says(*each))
+            continue;
+        if (each->index <= frame && (!before || each->index > before->index))
+            before = each;
+        if (each->index > frame && (!after || each->index < after->index))
+            after = each;
+    }
+    return {before, after};
+}
+
+} // namespace
+
+bool strokesKeyed(const Frame& frame)
+{
+    return attribute(frame.extraAttributes, kStrokes) != nullptr;
+}
+
+StrokeLook strokeLookOf(const Frame& frame)
+{
+    StrokeLook look;
+    const std::string* held = attribute(frame.extraAttributes, kStrokes);
+    double v[5];
+    int moves = 1;
+    if (!held || std::sscanf(held->c_str(), "%lf %lf %lf %lf %lf %d", &v[0], &v[1], &v[2], &v[3], &v[4], &moves) < 5
+        || !std::all_of(std::begin(v), std::end(v), [](double each) { return std::isfinite(each); }))
+        return look;
+    look.thickness = std::clamp(v[0], 0.0, 20.0);
+    look.wobble = std::clamp(v[1], 0.0, 10.0);
+    look.drawn = std::clamp(v[2], 0.0, 1.0);
+    look.turn = v[3];
+    look.rise = std::clamp(v[4], -90.0, 90.0);
+    look.moves = moves != 0;
+    return look;
+}
+
+void setStrokeLook(Attributes& attributes, const StrokeLook& look)
+{
+    char buffer[160];
+    std::snprintf(buffer, sizeof(buffer), "%.6g %.6g %.6g %.6g %.6g", look.thickness, look.wobble, look.drawn, look.turn, look.rise);
+    put(attributes, kStrokes, buffer + std::string(look.moves ? "" : " 0"));
+}
+
+StrokeLook strokeLookAt(const Layer& layer, double frame)
+{
+    const auto [before, after] = around(layer, frame, strokesKeyed);
+    if (!before)
+        return after ? strokeLookOf(*after) : StrokeLook();
+    const StrokeLook a = strokeLookOf(*before);
+    if (!after || !a.moves)
+        return a;
+    const StrokeLook b = strokeLookOf(*after);
+    double t = (frame - before->index) / (after->index - before->index);
+    if (before->tweenType == TweenType::Motion)
+        t = easeProgress(t, before->acceleration, before->hasCustomEase ? before->customEase : std::vector<Point>(), before->easeMethod);
+    const auto over = [t](double from, double to) { return from + (to - from) * t; };
+    return {std::max(over(a.thickness, b.thickness), 0.0), std::max(over(a.wobble, b.wobble), 0.0), std::clamp(over(a.drawn, b.drawn), 0.0, 1.0),
+        over(a.turn, b.turn), std::clamp(over(a.rise, b.rise), -90.0, 90.0), true};
+}
+
+void keyStrokes(CommandStack& commands, Layer& layer, int frame, const StrokeLook& look)
+{
+    edit(commands, layer, frame, "3D Strokes", [look](Attributes& held) { setStrokeLook(held, look); });
+}
+
+int freshDrawing(const Layer& layer, const std::vector<painted3d::SurfaceStroke>& strokes)
+{
+    int most = 0;
+    for (const Frame* each : layer.frames)
+        most = std::max(most, each ? drawingOf(*each) : 0);
+    // Those rubbed out too, which an undo may bring back.
+    for (const painted3d::SurfaceStroke& stroke : strokes)
+        most = std::max(most, static_cast<int>(std::min<uint32_t>(stroke.drawing, INT32_MAX - 1)));
+    return most + 1;
+}
+
+void keyDrawing(CommandStack& commands, Layer& layer, int frame, int drawing, const char* name)
+{
+    edit(commands, layer, frame, name, [drawing](Attributes& held) { setDrawing(held, drawing); });
+}
+
+StrokeMotion strokeMotionOf(const Layer& layer)
+{
+    StrokeMotion motion;
+    const std::string* held = attribute(layer.extraAttributes, kMotion);
+    int together = 0;
+    if (held && std::sscanf(held->c_str(), "%d %d", &motion.boil, &together) == 2)
+        motion.together = together != 0;
+    motion.boil = std::clamp(motion.boil, 0, 1000);
+    return motion;
+}
+
+void setStrokeMotion(Attributes& attributes, const StrokeMotion& motion)
+{
+    putOrDrop(attributes, kMotion,
+        motion.boil == 0 && !motion.together ? std::string() : std::to_string(motion.boil) + (motion.together ? " 1" : " 0"));
+}
+
+int drawingOf(const Frame& frame)
+{
+    const std::string* held = attribute(frame.extraAttributes, kDrawing);
+    return held ? std::max(std::atoi(held->c_str()), 0) : -1;
+}
+
+void setDrawing(Attributes& attributes, int drawing)
+{
+    putOrDrop(attributes, kDrawing, drawing < 0 ? std::string() : std::to_string(drawing));
+}
+
+namespace {
+
+bool saysDrawing(const Frame& frame)
+{
+    return drawingOf(frame) >= 0;
+}
+
+} // namespace
+
+uint32_t drawingAt(const Layer& layer, double frame)
+{
+    const Frame* before = around(layer, frame, saysDrawing).first;
+    return before ? static_cast<uint32_t>(drawingOf(*before)) : 0;
+}
+
+uint32_t drawingBefore(const Layer& layer, double frame)
+{
+    const Frame* now = around(layer, frame, saysDrawing).first;
+    return now ? drawingAt(layer, now->index - 0.5) : 0;
+}
+
+uint32_t drawingAfter(const Layer& layer, double frame)
+{
+    const Frame* after = around(layer, frame, saysDrawing).second;
+    return after ? static_cast<uint32_t>(drawingOf(*after)) : 0;
+}
+
+painted3d::RenderSettings settingsAt(const Layer& layer, double frame)
+{
+    painted3d::RenderSettings settings = airOf(layer);
+    const StrokeLook look = strokeLookAt(layer, frame);
+    const StrokeMotion motion = strokeMotionOf(layer);
+    settings.thickness = look.thickness;
+    settings.wobble = look.wobble;
+    settings.boil = motion.boil > 0 && look.wobble > 0.0 ? static_cast<uint32_t>(std::max(std::floor(frame / motion.boil), 0.0)) + 1 : 0;
+    settings.drawn = look.drawn;
+    settings.each = motion.together ? 1.0 : 0.05;
+    const double turn = look.turn * kPi / 180.0;
+    const double rise = look.rise * kPi / 180.0;
+    settings.light = {std::sin(turn) * std::cos(rise), std::sin(rise), std::cos(turn) * std::cos(rise)};
+    settings.drawing = drawingAt(layer, frame);
+    return settings;
+}
+
+bool modelLined(const Layer& layer, size_t item)
+{
+    return recordIn(layer.extraAttributes, item, 'n') == nullptr;
+}
+
+void setModelLined(Attributes& attributes, size_t item, bool on)
+{
+    setRecord(attributes, item, 'n', on ? "" : "1");
+}
+
+LineStyle lineStyleOf(const Layer& layer)
+{
+    LineStyle style;
+    const std::string* held = attribute(layer.extraAttributes, kLines);
+    unsigned rgb = 0;
+    double width = 0.0;
+    int outlines = 0;
+    int creases = 0;
+    char brush[80] = {};
+    if (!held || std::sscanf(held->c_str(), "#%x %lf %d %d %79s", &rgb, &width, &outlines, &creases, brush) < 4 || !std::isfinite(width))
+        return style;
+    style.color = {static_cast<float>(rgb >> 16 & 255) / 255.0f, static_cast<float>(rgb >> 8 & 255) / 255.0f, static_cast<float>(rgb & 255) / 255.0f};
+    style.width = std::clamp(width, 0.1, 500.0);
+    style.outlines = outlines != 0;
+    style.creases = creases != 0;
+    style.brush = brush;
+    const std::string* items = attribute(layer.extraAttributes, kItems);
+    for (size_t at = 0; items && at < items->size();)
+    {
+        unsigned item = 0;
+        char kind = 0;
+        if (std::sscanf(items->c_str() + at, "%u %c", &item, &kind) == 2 && kind == 'n')
+            style.without.push_back(item);
+        const size_t end = items->find(';', at);
+        at = end == std::string::npos ? items->size() : end + 1;
+    }
+    std::sort(style.without.begin(), style.without.end());
+    return style;
+}
+
+void setLineStyle(Attributes& attributes, const LineStyle& style)
+{
+    LineStyle plain;
+    plain.without = style.without;
+    if (style == plain)
+        return putOrDrop(attributes, kLines, {});
+    const auto byte = [](float v) { return static_cast<unsigned>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f)); };
+    char buffer[160];
+    std::snprintf(buffer, sizeof(buffer), "#%02X%02X%02X %.6g %d %d", byte(style.color.r), byte(style.color.g), byte(style.color.b), style.width,
+        style.outlines, style.creases);
+    put(attributes, kLines, buffer + (style.brush.empty() ? std::string() : ' ' + style.brush));
 }
 
 // Scenes -------------------------------------------------------------------

@@ -2,9 +2,13 @@
 
 #include "../edit/scene3d.h"
 
+#include <QColor>
 #include <QImage>
+#include <QPainterPath>
 
 #include <memory>
+#include <utility>
+#include <vector>
 
 class QPainter;
 class QString;
@@ -40,6 +44,8 @@ struct Shown
     QImage image;
     std::shared_ptr<painted3d::CardPicture> card;
     bool isNull() const { return !card && image.isNull(); }
+    int width() const;
+    int height() const;
 };
 
 /// Whether what is painted with \a painter now is drawn by the graphics card
@@ -49,6 +55,11 @@ bool onCard(const QPainter& painter, fla::scene3d::Scene& scene);
 /// with \a card.
 Shown show(fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera, const painted3d::RenderSettings& air,
     const painted3d::PictureOptions& options, bool card);
+/// The lines along the edges of the scene's models, as \a camera sees them,
+/// in its picture's pixels.
+using Lines = std::vector<std::pair<QPainterPath, QColor>>;
+Lines linesOf(const fla::Document& document, fla::scene3d::Scene& scene, const painted3d::Pose& pose, const painted3d::Camera& camera,
+    const fla::scene3d::LineStyle& style, const painted3d::RenderSettings& settings);
 /// Puts \a shown in \a rect.
 void put(QPainter& painter, const QRectF& rect, const Shown& shown);
 

@@ -71,9 +71,9 @@
 <dl class="defs">
   <dt>Brush</dt><dd><strong>Bristles</strong> has streaks in it, <strong>Flat</strong> is one even color, and <strong>Grass and fur</strong> makes strokes that stand off the surface. <kbd>[</kbd> and <kbd>]</kbd> change the size, and <kbd>Ctrl</kbd>-click takes a color from the picture.</dd>
   <dt>Erase (<kbd>E</kbd>)</dt><dd>Rubs out whole strokes, the ones on top. <kbd>B</kbd> goes back to painting.</dd>
-  <dt>Model color (<kbd>T</kbd>)</dt><dd>Gives each stroke the model's own color, from its material or texture, at the spot where the stroke begins. The stroke keeps that one color to its end, so begin a new one where the color changes.</dd>
+  <dt>Options &rsaquo; Model Color (<kbd>T</kbd>)</dt><dd>Gives each stroke the model's own color, from its material or texture, at the spot where the stroke begins. The stroke keeps that one color to its end, so begin a new one where the color changes.</dd>
   <dt>Where it paints (<kbd>A</kbd>)</dt><dd><strong>On surface</strong> keeps strokes on the model. <strong>Above surface</strong> holds them some way off it, by <strong>Height</strong>, and lets them run past its outline, for leaves, fur and ragged edges. <strong>In the air</strong> paints on a level facing you, as far off as the model is where the stroke begins, for smoke, branches and birds.</dd>
-  <dt>One object</dt><dd>Keeps each stroke to the object it begins on, so paint for a wall does not land on the roof in front of it.</dd>
+  <dt>Options &rsaquo; Keep to One Object</dt><dd>Keeps each stroke to the object it begins on, so paint for a wall does not land on the roof in front of it.</dd>
   <dt>From Camera (<kbd>C</kbd>)</dt><dd>Looks through the layer's camera on the current frame. The dimmed sides are outside the stage.</dd>
   <dt>Set Camera (<kbd>K</kbd>)</dt><dd>Puts the camera where you are looking from, as a keyframe on the current frame.</dd>
 </dl>
@@ -92,6 +92,18 @@
   <dt>Delete (<kbd>Backspace</kbd>)</dt><dd>Takes them away.</dd>
 </dl>
 
+<h3 id="fill-strokes">Filling an object with strokes</h3>
+
+<p>Paint two or three strokes on an object, pick them with <strong>Strokes</strong>, and press <strong>Fill</strong> (<kbd>Shift</kbd>+<kbd>F</kbd>). Phoenix paints the rest of the object with more like them. They follow its curves at the angle yours do, so bark painted along a trunk runs along it on every side, and level boards stay level round a house. Colors and sizes vary a little from stroke to stroke, and with several strokes picked it mixes them.</p>
+
+<p>Fill paints right over what is there, so use it for a first coat and add the rest by hand. With <strong>Model Color</strong> on, each new stroke takes the color of the model under it. One undo takes them all away.</p>
+
+<h3 id="shadow-strokes">Strokes that react to light</h3>
+
+<p>In the <strong>Options</strong> menu, <strong>Only in Shadow</strong> makes strokes that show where the surface is turned away from the light, such as hatching, and <strong>Only in Light</strong> makes strokes for the bright side. Paint them all over the object. As the model turns or the light moves, each one comes and goes in its place. With strokes picked, the same menu changes those.</p>
+
+<p>The light comes from where <strong>Light turn</strong> and <strong>Rise</strong> say, under <a href="#stroke-look">3D Strokes</a>. It looks at which way a surface faces and nothing else, so one model does not cast a shadow on another.</p>
+
 <h3 id="paint-show">What to see while you paint</h3>
 
 <p>The <strong>Show</strong> menu has:</p>
@@ -103,6 +115,38 @@
   <dt>Bare Spots (<kbd>O</kbd>)</dt><dd>Marks in pink every place the camera will see unpainted at some moment of the shot, so you paint those and leave the rest. The marks go as you paint over them. Turn it off and on to look again after you move the camera.</dd>
   <dt>Turn Round (<kbd>Space</kbd>)</dt><dd>Keeps turning the view round the model.</dd>
 </dl>
+
+<h2 id="stroke-look">Strokes that move by themselves</h2>
+
+<p>The <strong>3D Strokes</strong> section on the Frame tab changes how the paint looks without touching what you painted:</p>
+
+<dl class="defs">
+  <dt>Thickness</dt><dd>How thick all the strokes are, of what they were painted.</dd>
+  <dt>Wobble</dt><dd>How far they stray from where they were painted, for a loose, hand-made look.</dd>
+  <dt>Boil every</dt><dd>Has them stray another way every so many frames, so that the painting shimmers as if it were painted anew. 2 or 3 suits most scenes. It needs some Wobble.</dd>
+  <dt>Drawn</dt><dd>How much of the painting is there. Set it to 0% on one keyframe and to 100% on a later one, and the scene paints itself, stroke by stroke in the order you painted. <strong>Draw all at once</strong> has every stroke grow at the same time instead.</dd>
+  <dt>Light turn, Rise</dt><dd>Where the light for <a href="#shadow-strokes">strokes that react to it</a> comes from: round the scene, and up over it. Keyframe the turn to have shadows sweep across as the sun goes by.</dd>
+</dl>
+
+<p>All but Boil every and Draw all at once are kept on the keyframe, and change bit by bit up to the next one that has other numbers. To have them stay until then, turn off <strong>Go over to the next keyframe</strong>. The Paint window always shows the strokes as you painted them.</p>
+
+<h3 id="scene-lines">Outlines and creases</h3>
+
+<p>Under <strong>3D Lines</strong>, <strong>Outlines</strong> draws a line round every object as the camera sees it, and <strong>Creases</strong> one along each corner where surfaces meet at an angle. They are worked out again on every frame, so they need no painting. Choose their <strong>Color</strong> and <strong>Width</strong>, and a <strong>Brush</strong>: a plain pen, or any line brush of Phoenix's or of your document's.</p>
+
+<p>Lines go over the paint and take the haze and the wobble that the strokes have. To leave a model out, such as the ground, choose it under <strong>3D Models</strong> and turn off <strong>Lines</strong> there.</p>
+
+<h2 id="drawings">Painting frame by frame</h2>
+
+<p>Some things are better drawn anew than moved: flames, splashes, a blinking eye. For those, a scene can have drawings that show in turn, on top of the paint that is always there.</p>
+
+<ol>
+  <li>In the Paint window, go to the frame where the first should begin and choose <span class="menu-path">Drawing &rsaquo; New Drawing</span> (<kbd>Shift</kbd>+<kbd>N</kbd>). Paint it. The strokes are on the model as always, so the camera can move round them.</li>
+  <li>Go to a later frame and choose New Drawing again, or <strong>Duplicate Drawing</strong> (<kbd>Shift</kbd>+<kbd>D</kbd>) to start from a copy. The one before stops showing there.</li>
+  <li>Turn on <strong>Onion Skin</strong> (<kbd>Shift</kbd>+<kbd>O</kbd>) to see the drawings before and after faintly. On the stage, the timeline's onion skin button shows them too.</li>
+</ol>
+
+<p>Each drawing begins on a keyframe of the scene's layer, so move or delete that keyframe to change its timing. <kbd>,</kbd> and <kbd>.</kbd> go to the drawing before and after. <strong>No Drawing from Here</strong> ends the last one. While a drawing shows, everything you paint goes on it; turn on <strong>Paint on All Frames</strong> to add to the paint that is always there.</p>
 
 <h2 id="model-materials">Showing the model</h2>
 

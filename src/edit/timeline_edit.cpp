@@ -459,6 +459,8 @@ Frame* insertKeyframe(Layer& layer, int index, bool blank)
     // A 3D scene's camera is where it was, tweened or not.
     const bool filmed = scene3d::isScene(layer);
     const scene3d::Shot shot = filmed ? scene3d::shotToKey(layer, index) : scene3d::Shot();
+    const bool styled = filmed && std::any_of(layer.frames.begin(), layer.frames.end(), [](const Frame* each) { return each && scene3d::strokesKeyed(*each); });
+    const scene3d::StrokeLook strokes = styled ? scene3d::strokeLookAt(layer, index) : scene3d::StrokeLook();
 
     Frame* span = spanAt(layer, index);
     const bool inside = span != nullptr;
@@ -551,6 +553,8 @@ Frame* insertKeyframe(Layer& layer, int index, bool blank)
     {
         scene3d::setShot(frame->extraAttributes, shot);
         scene3d::goOnAs(layer, *frame);
+        if (styled)
+            scene3d::setStrokeLook(frame->extraAttributes, strokes);
     }
     layer.frames.push_back(frame);
     sortFrames(layer);

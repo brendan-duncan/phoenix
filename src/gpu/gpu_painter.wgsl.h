@@ -13,7 +13,10 @@ struct Frame {
     focal: f32, cx: f32, cy: f32, near: f32,
     width: f32, height: f32, depthScale: f32, hazeHalf: f32,
     haze: vec4f,
-    bristleRanks: u32, occlusion: u32, pictureScale: f32,
+    bristleRanks: u32, occlusion: u32, pictureScale: f32, thickness: f32,
+    wobble: f32, boil: u32, drawn: f32, each: f32,
+    light: vec4f,
+    drawing: u32, alone: u32, strokes: f32, nearer: f32,
 }
 struct Dab {
     at: vec3f, stroke: u32,
@@ -27,9 +30,12 @@ struct Dab {
 struct Stroke {
     color: vec3f, opacity: f32,
     first: u32, count: u32, part: u32, seed: u32,
-    grain: f32, haze: f32, facing: f32, traits: u32, // bristles, 256 when standing, 512 when hidden
+    grain: f32, haze: f32, facing: f32, traits: u32, // bristles, 256 when standing, 512 when hidden,
+    // 2048 when only in shadow and 4096 when only lit
     // Its number among the strokes of its part.
     rank: u32,
+    // And of all, and the drawing it is in, or 0.
+    place: u32, drawing: u32,
 }
 // A dab as the camera sees it: nothing of it shows when show is 0, and under
 // 0 it is only out of the picture.
@@ -214,12 +220,43 @@ fn lying(dab: Dab, on: Instance) -> Lying {
         size * stretch, unpack2x16float(dab.lift).x * stretch);
 }
 
-fn projected(kept: Dab, on: Instance) -> Seen {
+// A number from 0 to 1 that goes over slowly from one dab to the next.
+fn drift(seed: u32, dab: u32, which: u32) -> f32 {
+    let first = dab / 2u;
+    let a = noise(seed, 4096u + first * 3u + which);
+    return mix(a, noise(seed, 4096u + (first + 1u) * 3u + which), smoothstep(0.0, 1.0, f32(dab) * 0.5 - f32(first)));
+}
+
+fn projected(index: u32, on: Instance) -> Seen {
     var none: Seen;
+    let kept = dabs[index];
     let stroke = strokes[kept.stroke];
     if ((stroke.traits & 512u) != 0u) { return none; }
+    if ((stroke.drawing != 0u || frame.alone != 0u) && stroke.drawing != frame.drawing) { return none; }
     let standing = (stroke.traits & 256u) != 0u;
-    let dab = lying(kept, on);
+    var dab = lying(kept, on);
+    let which = index - stroke.first;
+    if (frame.drawn < 1.0) {
+        // Up to where it is drawn, which may be between two dabs.
+        let share = (frame.drawn - f32(stroke.place) / frame.strokes * (1.0 - frame.each)) / frame.each;
+        let last = min(share, 1.0) * f32(stroke.count - 1u);
+        if (share <= 0.0 || f32(which) >= last + 1.0) { return none; }
+        if (f32(which) > last) {
+            let before = lying(dabs[index - 1u], on);
+            let t = last - (f32(which) - 1.0);
+            let start = before.at + before.normal * before.lift;
+            dab.at = mix(start, dab.at + dab.normal * dab.lift, t) - dab.normal * dab.lift;
+            dab.size = mix(before.size, dab.size, t);
+        }
+    }
+    dab.size *= frame.thickness;
+    if (frame.wobble > 0.0) {
+        let seed = stroke.seed + frame.boil * 0x9E37u;
+        let stray = frame.wobble * min(dab.size.x, dab.size.y);
+        dab.at += dab.along * ((drift(seed, which, 0u) - 0.5) * stray)
+            + cross(dab.normal, dab.along) * ((drift(seed, which, 1u) - 0.5) * stray);
+        dab.size *= 1.0 + frame.wobble * 0.8 * (drift(seed, which, 2u) - 0.5);
+    }
     let size = dab.size;
     let ground = dab.at - frame.eye.xyz;
     let rough = turned(ground + dab.normal * dab.lift);
@@ -239,6 +276,10 @@ fn projected(kept: Dab, on: Instance) -> Seen {
     let at = rough;
     var show = smoothstep(0.0, 0.6 * reach, rough.z - reach - frame.near);
     if (!standing) { show *= smoothstep(0.0, 0.14, dot(normal, -normalize(ground))); }
+    if ((stroke.traits & 6144u) != 0u) {
+        let lit = smoothstep(-0.1, 0.3, dot(normal, frame.light.xyz));
+        show *= select(1.0 - lit, lit, (stroke.traits & 4096u) != 0u);
+    }
     if (show <= 0.02) { return none; }
     let w = 1.0 / at.z;
     let scale = frame.focal * w;
@@ -247,6 +288,10 @@ fn projected(kept: Dab, on: Instance) -> Seen {
     // The tip lies on the surface; seen from the camera it is an ellipse.
     let u = turned(along * (size.x * 0.5));
     let v = turned(cross(normal, along) * (size.y * 0.5));
+    if (frame.nearer > 0.0 && at.z + length(vec2f(u.z, v.z)) > frame.nearer) {
+        none.show = -1.0;
+        return none;
+    }
     let m0 = (u.xy - at.xy * w * u.z) * scale;
     let m1 = (v.xy - at.xy * w * v.z) * scale;
     let e = (m0.x + m1.y) * 0.5;
@@ -268,7 +313,7 @@ fn projected(kept: Dab, on: Instance) -> Seen {
 @compute @workgroup_size(256) fn project(@builtin(global_invocation_id) id: vec3u) {
     if (id.x >= table.dabs) { return; }
     let on = table.items[instanceOfDab(id.x)];
-    seen[id.x] = projected(dabs[id.x - on.seenFirst + on.dabFirst], on);
+    seen[id.x] = projected(id.x - on.seenFirst + on.dabFirst, on);
 }
 
 fn addWide(piece: vec2u) {
@@ -435,7 +480,7 @@ struct Point {
 }
 @fragment fn lookFragment(point: Point) -> @location(0) vec4f {
     let texel = textureSample(picture, around, point.spot);
-    if (texel.a < point.cutoff) { discard; }
+    if (texel.a < point.cutoff || (frame.nearer > 0.0 && point.depth > frame.nearer)) { discard; }
     var color = point.color * texel.rgb;
     let way = point.normal / max(length(point.normal), 1e-9);
     color *= 0.9 + 0.1 * dot(way, normalize(vec3f(0.7, 0.8, 0.4)));

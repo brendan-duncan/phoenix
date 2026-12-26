@@ -457,6 +457,8 @@ private slots:
     /// scene, or \a painting in the painting window's, or in a new one.
     void add3DShape(int shape, bool painting = false);
     bool new3DScene(painted3d::Model model, const QString& base, QString& error);
+    painted3d::RenderSettings paint3DSettings() const;
+    void draw3DFrameByFrame(int what);
     /// Laying out the scene in the painting window: what is done there to
     /// the models picked.
     std::vector<painted3d::SurfaceStroke> bare3DSpots();

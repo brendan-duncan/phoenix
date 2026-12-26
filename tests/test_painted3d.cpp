@@ -4,6 +4,8 @@
 #include "../src/paint3d/bare.h"
 #include "../src/paint3d/easel.h"
 #include "../src/paint3d/edges.h"
+#include "../src/paint3d/fill.h"
+#include "../src/paint3d/lines.h"
 #include "../src/paint3d/painted3d.h"
 #include "../src/paint3d/painter.h"
 #include "../prototypes/painted3d/village.h"
@@ -1273,4 +1275,217 @@ TEST(painted3d_guide_shows_the_edges_of_triangles)
     }
     CHECK(darker > 50 && darker < covered / 4);
     CHECK(std::abs(darker - lines) < darker / 3);
+}
+
+namespace {
+
+size_t covered(const Model& model, const std::vector<SurfaceStroke>& strokes, const Camera& view, const RenderSettings& settings)
+{
+    std::string error;
+    const Picture picture = makeCpuPainter(model, strokes)->render(view, settings, nullptr, {}, error);
+    size_t many = 0;
+    for (size_t i = 3; i < picture.rgba.size(); i += 4)
+        many += picture.rgba[i] > 127;
+    return many;
+}
+
+} // namespace
+
+TEST(painted3d_strokes_are_thickened_and_drawn_bit_by_bit)
+{
+    const Model wall = walls({{0.0, 3.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    const std::vector<SurfaceStroke> strokes = paintedOn(wall, view);
+    RenderSettings settings;
+    const double plain = static_cast<double>(covered(wall, strokes, view, settings));
+    CHECK(plain > 400.0);
+    settings.thickness = 2.0;
+    CHECK(covered(wall, strokes, view, settings) > plain * 1.7);
+    settings.thickness = 0.0;
+    CHECK(covered(wall, strokes, view, settings) == 0u);
+    settings = {};
+    settings.drawn = 0.0;
+    CHECK(covered(wall, strokes, view, settings) == 0u);
+    settings.drawn = 0.5;
+    settings.each = 1.0;
+    const double half = static_cast<double>(covered(wall, strokes, view, settings));
+    CHECK(half > plain * 0.35 && half < plain * 0.7);
+    // One after the other: only the first of two.
+    std::vector<SurfaceStroke> two = strokes;
+    two.push_back(strokes.front());
+    for (SurfaceDab& dab : two.back().dabs.own())
+        dab.v *= 0.2f;
+    settings.each = 0.05;
+    settings.drawn = 0.3;
+    CHECK(covered(wall, two, view, settings) == static_cast<size_t>(plain));
+}
+
+TEST(painted3d_strokes_wobble_and_keep_still_between)
+{
+    const Model wall = walls({{0.0, 3.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    const std::vector<SurfaceStroke> strokes = paintedOn(wall, view);
+    const auto drawn = [&](double wobble, uint32_t boil) {
+        RenderSettings settings;
+        settings.wobble = wobble;
+        settings.boil = boil;
+        std::string error;
+        return makeCpuPainter(wall, strokes)->render(view, settings, nullptr, {}, error).rgba;
+    };
+    CHECK(drawn(0.0, 0) == drawn(0.0, 5));
+    CHECK(drawn(0.6, 1) == drawn(0.6, 1));
+    CHECK(drawn(0.6, 1) != drawn(0.6, 2));
+    CHECK(drawn(0.6, 1) != drawn(0.0, 1));
+}
+
+TEST(painted3d_strokes_show_by_their_light_and_drawing)
+{
+    const Model wall = walls({{0.0, 3.0}});
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    std::vector<SurfaceStroke> strokes = paintedOn(wall, view);
+    RenderSettings settings;
+    settings.light = {0.0, 0.0, 1.0};
+    const size_t plain = covered(wall, strokes, view, settings);
+    strokes.front().light = SurfaceStroke::Light::Lit;
+    CHECK(covered(wall, strokes, view, settings) == plain);
+    settings.light = {0.0, 0.0, -1.0};
+    CHECK(covered(wall, strokes, view, settings) == 0u);
+    strokes.front().light = SurfaceStroke::Light::Shadow;
+    CHECK(covered(wall, strokes, view, settings) == plain);
+
+    strokes.front().light = SurfaceStroke::Light::Any;
+    strokes.front().drawing = 2;
+    CHECK(covered(wall, strokes, view, settings) == 0u);
+    CHECK(strokeAt(wall, strokes, view, 160.0, 90.0, nullptr, settings) == -1);
+    settings.drawing = 2;
+    CHECK(covered(wall, strokes, view, settings) == plain);
+    CHECK(strokeAt(wall, strokes, view, 160.0, 90.0, nullptr, settings) == 0);
+    // Alone, those in no drawing are left out.
+    settings.alone = true;
+    CHECK(covered(wall, strokes, view, settings) == plain);
+    strokes.front().drawing = 0;
+    CHECK(covered(wall, strokes, view, settings) == 0u);
+    // Nearer than the wall there is nothing, and farther all of it.
+    settings = {};
+    settings.nearer = 4.0;
+    CHECK(covered(wall, strokes, view, settings) == 0u);
+    settings.nearer = 6.0;
+    CHECK(covered(wall, strokes, view, settings) == plain);
+}
+
+TEST(painted3d_light_and_drawings_are_kept_in_files)
+{
+    const Model wall = walls({{0.0, 3.0}});
+    std::vector<SurfaceStroke> strokes = paintedOn(wall, cameraFrom({0.0, 0.0, 5.0}));
+    // As before when none is used, for versions that know nothing of them.
+    CHECK(encodePainting(strokes, wall.triangles.size()).substr(0, 8) == std::string("PAINT3D1"));
+    strokes.push_back(strokes.front());
+    strokes.back().light = SurfaceStroke::Light::Shadow;
+    strokes.back().drawing = 7;
+    const std::string bytes = encodePainting(strokes, wall.triangles.size());
+    CHECK(bytes.substr(0, 8) == std::string("PAINT3D2"));
+    std::vector<SurfaceStroke> read;
+    std::string error;
+    CHECK(decodePainting(bytes, wall, read, error));
+    CHECK(read.size() == strokes.size());
+    CHECK(read.size() == strokes.size() && read.back().light == SurfaceStroke::Light::Shadow && read.back().drawing == 7
+        && read.front().light == SurfaceStroke::Light::Any && read.front().drawing == 0 && read.back().dabs.size() == strokes.back().dabs.size());
+}
+
+TEST(painted3d_lines_go_round_models)
+{
+    Model box = shapeModel(Shape::Box, 2.0);
+    const Camera view = cameraFrom({4.0, 3.0, 5.0});
+    std::vector<ModelEdges> edges;
+    for (const Item& item : box.items)
+        edges.push_back(edgesOf(box, item));
+    const auto seen = [&](LineOptions options, double nearer = 0.0) {
+        RenderSettings settings;
+        settings.nearer = nearer;
+        double length = 0.0;
+        for (const ModelLine& line : linesSeen(box, edges, view, depthBuffer(box, view), options, settings))
+            for (size_t i = 1; i < line.points.size(); ++i)
+                length += std::hypot(line.points[i].x - line.points[i - 1].x, line.points[i].y - line.points[i - 1].y);
+        return length;
+    };
+    LineOptions options;
+    options.creases = false;
+    const double round = seen(options);
+    CHECK(round > 100.0);
+    // And three corners more between the sides that are seen.
+    options.creases = true;
+    const double all = seen(options);
+    CHECK(all > round * 1.2 && all < round * 1.9);
+    CHECK(seen(options, 0.5) == 0.0);
+    options.without = {0};
+    CHECK(seen(options) == 0.0);
+}
+
+TEST(painted3d_fills_an_object_with_strokes_like_some)
+{
+    const Model pillar = shapeModel(Shape::Cylinder, 2.0);
+    const Camera view = cameraFrom({0.0, 1.0, 5.0});
+    const std::vector<SurfaceStroke> examples = paintedOn(pillar, view);
+    CHECK(examples.size() == 1u);
+    FillOptions options;
+    const std::vector<SurfaceStroke> made = filledLike(pillar, examples, 0, options);
+    CHECK(made.size() > 30 && made.size() < 2000);
+    // The same again for the same seed.
+    const std::vector<SurfaceStroke> again = filledLike(pillar, examples, 0, options);
+    CHECK(again.size() == made.size() && again.back().seed == made.back().seed);
+    // Round the pillar, on all sides of it, level as the one there is.
+    size_t level = 0;
+    size_t aside = 0;
+    size_t behind = 0;
+    for (const SurfaceStroke& stroke : made)
+    {
+        const Vec3 a = pillar.at(stroke.dabs.front());
+        const Vec3 b = pillar.at(stroke.dabs.back());
+        if (std::fabs(pillar.normal(stroke.dabs.front().triangle).y) > 0.5)
+            continue;
+        ++aside;
+        level += std::fabs(a.y - b.y) < 0.1;
+        behind += a.z < -0.3;
+        for (const SurfaceDab& dab : stroke.dabs)
+            CHECK(std::fabs(std::hypot(pillar.at(dab).x, pillar.at(dab).z) - 1.0) < 0.02);
+    }
+    CHECK(level == aside && behind * 4 > aside);
+    std::vector<SurfaceStroke> all = examples;
+    all.insert(all.end(), made.begin(), made.end());
+    const std::vector<float> depths = depthBuffer(pillar, view);
+    const size_t model = static_cast<size_t>(std::count_if(depths.begin(), depths.end(), [](float d) { return d > 0.0f; }));
+    CHECK(covered(pillar, all, view, {}) > model * 85 / 100);
+}
+
+TEST(painted3d_paint_goes_over_to_an_edited_model)
+{
+    const Camera view = cameraFrom({0.0, 0.0, 5.0});
+    Model wall = walls({{0.0, 3.0}, {-4.0, 3.0}});
+    wall.parts[1].name = "behind";
+    const std::vector<SurfaceStroke> strokes = paintedOn(wall, view);
+    // The same wall a little nearer, its objects the other way round and cut
+    // into triangles another way.
+    Model edited = walls({{-4.0, 3.0}, {0.05, 3.2}});
+    edited.parts[0].name = "behind";
+    std::swap(edited.triangles[2].a, edited.triangles[2].b);
+    std::swap(edited.triangles[2].b, edited.triangles[2].c);
+    size_t lost = 9;
+    const std::vector<SurfaceStroke> moved = repainted(wall, edited, strokes, &lost);
+    CHECK(lost == 0u);
+    CHECK(moved.size() == strokes.size());
+    if (moved.size() == strokes.size() && !moved.empty())
+    {
+        CHECK(moved.front().part == 1u);
+        for (size_t i = 0; i < moved.front().dabs.size(); ++i)
+        {
+            const Vec3 by = edited.at(moved.front().dabs[i]) - wall.at(strokes.front().dabs[i]);
+            CHECK(std::fabs(by.x) < 1e-3 && std::fabs(by.y) < 1e-3 && std::fabs(by.z - 0.05) < 1e-3);
+        }
+        const double before = static_cast<double>(covered(wall, strokes, view, {}));
+        const double after = static_cast<double>(covered(edited, moved, view, {}));
+        CHECK(std::fabs(after - before) < before * 0.05);
+    }
+    // Nothing is near what is far off.
+    const Model away = walls({{40.0, 3.0}});
+    CHECK(repainted(wall, away, strokes, &lost).empty() && lost == strokes.size());
 }

@@ -5750,45 +5750,74 @@ void PhoenixView::drawScene3D(QPainter& painter, const fla::Layer& layer, const 
     else if (_scene3DGuides && !_exporting && !_movie && !_maskPass)
         options.guide = look == fla::scene3d::ModelLook::Materials ? painted3d::Guide::Materials : painted3d::Guide::Clay;
     options.fine = _exporting;
-    const painted3d::RenderSettings air = fla::scene3d::airOf(layer);
     const double at = state.frame->index + state.offset + _subframe;
+    const painted3d::RenderSettings settings = fla::scene3d::settingsAt(layer, at);
+    const fla::scene3d::LineStyle style = fla::scene3d::lineStyleOf(layer);
+    const bool skinned = _onionSkin && !_exporting && !_movie && !_maskPass && !(_player && _player->isPlaying());
     const fla::scene3d::Shot shot = fla::scene3d::shotAt(fla::scene3d::cameraLayer(layer), at);
     const painted3d::Pose pose = fla::scene3d::poseAt(layer, *scene->model, at, document->frameRate, &scene->held);
-    const QString how = QString("%1 %2 %3 %4 %5 %6 %7").arg(static_cast<int>(options.guide)).arg(options.fine).arg(air.hazeHalf).arg(air.haze.r)
-                            .arg(air.haze.g).arg(air.haze.b).arg(scene3d_picture::epoch());
+    const QString how = QString("%1 %2 %3 %4").arg(static_cast<int>(options.guide)).arg(options.fine).arg(skinned).arg(scene3d_picture::epoch());
 
     const bool card = scene3d_picture::onCard(painter, *scene);
-    scene3d_picture::Shown shown;
+    const Scene3DPicture* shown = nullptr;
     for (size_t i = 0; i < _scene3DPictures.size(); ++i)
     {
         const Scene3DPicture& held = _scene3DPictures[i];
         if (held.scene.lock() == scene && held.revision == scene->revision() && held.shot == shot && held.pose == pose && held.size == size &&
-            held.part.contains(needed) && held.how == how && (held.shown.card != nullptr) == card)
+            held.part.contains(needed) && held.how == how && held.settings == settings && held.style == style && (held.shown.card != nullptr) == card)
         {
-            shown = held.shown;
-            part = held.part;
             std::rotate(_scene3DPictures.begin(), _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i),
                 _scene3DPictures.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            shown = &_scene3DPictures.front();
             break;
         }
     }
-    if (shown.isNull())
+    if (!shown)
     {
         const auto less = [&](int length) { return std::max(1, qRound(length * coarse)); };
-        const painted3d::Camera camera = shot.camera(less(size.width()), less(size.height()));
-        shown = scene3d_picture::show(*scene, pose,
-            part == whole ? camera : camera.part(qRound(part.x() * coarse), qRound(part.y() * coarse), less(part.width()), less(part.height())), air,
-            options, card);
-        if (shown.isNull())
+        painted3d::Camera camera = shot.camera(less(size.width()), less(size.height()));
+        if (part != whole)
+            camera = camera.part(qRound(part.x() * coarse), qRound(part.y() * coarse), less(part.width()), less(part.height()));
+        Scene3DPicture made{scene, scene->revision(), shot, pose, size, part, how, settings, style, {}, {}, {}};
+        made.shown = scene3d_picture::show(*scene, pose, camera, settings, options, card);
+        if (made.shown.isNull())
             return;
-        _scene3DPictures.insert(_scene3DPictures.begin(), {scene, scene->revision(), shot, pose, size, part, how, shown});
+        made.lines = scene3d_picture::linesOf(*document, *scene, pose, camera, style, settings);
+        if (skinned)
+            for (const uint32_t other : {fla::scene3d::drawingBefore(layer, at), fla::scene3d::drawingAfter(layer, at)})
+                if (other != 0 && other != settings.drawing)
+                {
+                    painted3d::RenderSettings alone = settings;
+                    alone.drawing = other;
+                    alone.alone = true;
+                    made.skins.push_back(scene3d_picture::show(*scene, pose, camera, alone, {}, card));
+                }
+        _scene3DPictures.insert(_scene3DPictures.begin(), std::move(made));
+        shown = &_scene3DPictures.front();
         if (_scene3DPictures.size() > 4)
             _scene3DPictures.pop_back();
     }
     painter.save();
     painter.setRenderHint(QPainter::SmoothPixmapTransform, true);
-    scene3d_picture::put(painter, QRectF(part.x() * stage.width() / size.width(), part.y() * stage.height() / size.height(),
-        part.width() * stage.width() / size.width(), part.height() * stage.height() / size.height()), shown);
+    const QRectF place(shown->part.x() * stage.width() / size.width(), shown->part.y() * stage.height() / size.height(),
+        shown->part.width() * stage.width() / size.width(), shown->part.height() * stage.height() / size.height());
+    scene3d_picture::put(painter, place, shown->shown);
+    if (!shown->skins.empty())
+    {
+        const double opacity = painter.opacity();
+        painter.setOpacity(opacity * _onionOpacity * 0.7);
+        for (const scene3d_picture::Shown& skin : shown->skins)
+            scene3d_picture::put(painter, place, skin);
+        painter.setOpacity(opacity);
+    }
+    if (!shown->lines.empty())
+    {
+        painter.setRenderHint(QPainter::Antialiasing, true);
+        painter.translate(place.topLeft());
+        painter.scale(place.width() / shown->shown.width(), place.height() / shown->shown.height());
+        for (const auto& [path, color] : shown->lines)
+            painter.fillPath(path, color);
+    }
     painter.restore();
 }
 

@@ -46,9 +46,7 @@ public:
         }
         // What is under the paint, where it shows: the model, and the paper
         // under that. The model at twice the size, so its edges are smooth.
-        Camera twice = camera;
-        twice.width *= 2;
-        twice.height *= 2;
+        const Camera twice = camera.times(2);
         const bool shown = options.guide != Guide::None || options.wire;
         Picture model = shown ? guidePicture(_model, twice, options.guide, settings, options.wire ? 2.0 : 0.0) : Picture();
         for (size_t i = 0; options.guide == Guide::None && i < model.rgba.size(); i += 4)

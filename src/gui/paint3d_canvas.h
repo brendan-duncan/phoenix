@@ -53,6 +53,10 @@ public:
     bool materials = false;
     /// And the edges of its triangles.
     bool wire = false;
+    /// The drawings to show faintly besides the one there is, and whether
+    /// strokes are painted on all of them.
+    std::vector<uint32_t> skins;
+    bool onAllDrawings = false;
     /// The stage's width over its height, to mark what a camera takes in.
     double aspect = 0.0;
     Handles handles = Handles::Move;
@@ -86,6 +90,7 @@ public:
     const fla::scene3d::ScenePtr& scene() const { return _scene; }
     void setOrbit(const painted3d::Orbit& orbit);
     void setAir(const painted3d::RenderSettings& air);
+    const painted3d::RenderSettings& air() const { return _air; }
     /// The ways keyframed models and the camera go, shown while placing: a
     /// point for each frame, and the keyframes, where they are seen.
     struct Way
@@ -154,6 +159,10 @@ public:
     void recolorChosen();
     void thickenChosen(double by);
     void eraseChosen();
+    /// Has them show in that light, or paints their object full of strokes
+    /// like them and says how many that was.
+    void lightChosen(painted3d::SurfaceStroke::Light light);
+    size_t fillLikeChosen();
 
     /// Whether a keyframe on a way is picked.
     bool shaping() const { return _tool == Tool::Place && pickedKnot(); }

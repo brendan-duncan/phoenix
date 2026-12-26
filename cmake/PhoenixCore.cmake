@@ -165,6 +165,7 @@ set(PHOENIX_CORE_SOURCES
 set(PHOENIX_CORE_FILE_SOURCES
     edit/node_graph.cpp
     edit/scene3d.cpp
+    edit/scene3d_lines.cpp
     paint3d/painted3d.cpp
     paint3d/painter.cpp
     paint3d/rig.cpp
@@ -173,6 +174,8 @@ set(PHOENIX_CORE_FILE_SOURCES
     paint3d/arrange.cpp
     paint3d/bare.cpp
     paint3d/edges.cpp
+    paint3d/fill.cpp
+    paint3d/lines.cpp
     edit/psd_import.cpp
     edit/motion_object.cpp
     edit/ik_pose.cpp

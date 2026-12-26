@@ -626,6 +626,57 @@ int tryBoth()
     check("a cut out leaf is drawn the same", {}, {false, Guide::Materials}, 0.03);
     check("and as clay", {}, {false, Guide::Clay}, 0.03);
     check("and hides as much of the paint", {}, {}, 0.03);
+    // Everything that is done to strokes as they are drawn.
+    std::vector<SurfaceStroke> mixed = painting.strokes();
+    for (size_t i = 0; i < mixed.size(); ++i)
+    {
+        mixed[i].light = static_cast<SurfaceStroke::Light>(i % 3);
+        mixed[i].drawing = static_cast<uint32_t>(i % 4 == 3 ? 1 + i % 2 : 0);
+    }
+    if (!card->change(mixed, 0, error))
+    {
+        std::printf("FAILED: the strokes were not taken: %s\n", error.c_str());
+        return failed + 1;
+    }
+    const auto same = [&](const char* what, const RenderSettings& air) {
+        const auto cpu = makeCpuPainter(model, mixed);
+        const Picture a = cpu->render(view, air, nullptr, {}, error);
+        const Picture b = card->render(view, air, nullptr, {}, error);
+        // By more than a smooth edge is: there is little else here.
+        const double off = unlike(a, b, 130);
+        size_t covered = 0;
+        for (size_t i = 3; i < a.rgba.size(); i += 4)
+            covered += a.rgba[i] > 0;
+        const bool good = covered > 500 && off < 0.03;
+        failed += !good;
+        std::printf("%s: %s (%.2f%% off, %zu pixels)\n", good ? "ok" : "FAILED", what, off * 100.0, covered);
+    };
+    RenderSettings settings;
+    settings.light = {0.6, 0.6, 0.1};
+    same("a part: as it is", {});
+    same("a part: light from the side", settings);
+    settings.light = {0.2, 0.3, 0.9};
+    settings.thickness = 0.5;
+    same("a part: thin strokes", settings);
+    settings.thickness = 1.6;
+    settings.wobble = 0.8;
+    settings.boil = 3;
+    same("a part: strokes that wobble", settings);
+    settings = {};
+    settings.drawn = 0.43;
+    same("a part: half drawn", settings);
+    settings.each = 1.0;
+    same("a part: half of each drawn", settings);
+    settings = {};
+    settings.drawing = 2;
+    same("a part: a drawing", settings);
+    settings.alone = true;
+    same("a part: a drawing alone", settings);
+    settings = {};
+    settings.nearer = 6.4;
+    same("a part: only what is near", settings);
+    if (!card->change(painting.strokes(), 0, error))
+        return failed + 1;
     // The middle of a picture four times as large, and all of that.
     const Camera large = orbit.camera(2560, 1440);
     const Picture all = card->render(large, {}, nullptr, {false, Guide::Materials}, error);

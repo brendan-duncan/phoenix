@@ -13,6 +13,8 @@ struct Color
     float r = 0.0f;
     float g = 0.0f;
     float b = 0.0f;
+
+    bool operator==(const Color&) const = default;
 };
 
 /// How a picture goes on past its edges.
